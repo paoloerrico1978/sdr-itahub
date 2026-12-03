@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(scripts/ponte-bridge outbox:*)",
+      "Bash(scripts/ponte-bridge ack:*)",
+      "Bash(scripts/ponte-bridge inbox:*)",
+      "Bash(./scripts/ponte-bridge outbox:*)",
+      "Bash(./scripts/ponte-bridge ack:*)",
+      "Bash(./scripts/ponte-bridge inbox:*)"
+    ]
+  }
+}
