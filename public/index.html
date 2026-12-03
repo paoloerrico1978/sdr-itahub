@@ -159,10 +159,10 @@ a.phone{color:var(--fg);text-decoration:none}
 .task.done .tx{text-decoration:line-through;color:var(--muted)}
 .task .meta{grid-column:2;font-size:12px;color:var(--muted)}
 .task .late{color:var(--bad);font-weight:600}
-.tform{display:grid;grid-template-columns:1fr 130px 130px 120px 100px auto;gap:8px}
-.tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr;gap:8px}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
+.tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 .tedit{display:grid;grid-template-columns:2fr 1.3fr 1fr 1.3fr auto auto;gap:6px;margin-top:6px}
-@media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}}
+@media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
 @media (max-width:640px){.tform{grid-template-columns:1fr 1fr}.tform #tTxt{grid-column:1/-1}.tform button{grid-column:1/-1}}
 .tform input[type=text],.tform input[type=time],.goalset input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
@@ -977,7 +977,7 @@ function planWho(t){
 // ---------- task ----------
 function allTasks(){ const m=new Map(S.taskRecent); for(const [k,v] of S.taskOpen) m.set(k,v); return m; }
 function taskLink(t){
-  if(t.cid){ const c=S.byId.get(t.cid); if(c) return '<a href="#c-'+esc(t.cid)+'">'+esc(nome(c))+(c.az?' · '+esc(c.az):'')+'</a>'; }
+  if(t.cid){ const c=S.byId.get(t.cid); if(c){ const a=S.az.get(t.aid||c.aid); return '👤 <a href="#c-'+esc(t.cid)+'">'+esc(nome(c))+'</a>'+(a?' · 🏢 <a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':(c.az?' · '+esc(c.az):'')); } }
   if(t.aid){ const a=S.az.get(t.aid); if(a) return '<a href="#a-'+esc(t.aid)+'">'+esc(a.nome)+'</a>'; }
   return "";
 }
@@ -992,7 +992,7 @@ function taskRow(id,t){
 }
 function taskEditForm(id,t){
   const fc=t.cid?S.byId.get(t.cid):null;
-  return '<div class="tedit" data-tef="'+esc(id)+'"><input type="text" id="teTxt" maxlength="300" value="'+esc(t.testo||"")+'" aria-label="Motivazione"><input type="text" id="teChi" list="tCList2" maxlength="160" value="'+esc(t.chi||(fc?cLabel(fc):""))+'" placeholder="Contatto" aria-label="Contatto"><datalist id="tCList2"></datalist><input type="text" id="teTel" maxlength="40" inputmode="tel" value="'+esc(t.tel||"")+'" placeholder="Numero" aria-label="Numero"><input type="text" id="teEm" maxlength="120" inputmode="email" value="'+esc(t.em||"")+'" placeholder="Email" aria-label="Email"><button type="button" class="btn pri mini" id="teSave">Salva</button><button type="button" class="btn mini" id="teX">Annulla</button></div>';
+  return '<div class="tedit" data-tef="'+esc(id)+'"><input type="text" id="teTxt" maxlength="300" value="'+esc(t.testo||"")+'" aria-label="Motivazione"><input type="text" id="teChi" list="tCList2" maxlength="160" value="'+esc(t.chi||(fc?cLabel(fc):""))+'" placeholder="Contatto" aria-label="Contatto"><datalist id="tCList2"></datalist><input type="text" id="teTel" maxlength="40" inputmode="tel" value="'+esc(t.tel||"")+'" placeholder="Numero" aria-label="Numero"><input type="text" id="teEm" maxlength="120" inputmode="email" value="'+esc(t.em||"")+'" placeholder="Email" aria-label="Email"><button type="button" class="btn pri mini" id="teSave">Salva</button><button type="button" class="btn mini" id="teX">Annulla</button></div><div class="tprev" id="tePrev"></div>';
 }
 function wireTaskEdit(){
   app.querySelectorAll("[data-tedit]").forEach(b=>b.addEventListener("click",()=>{ S.tEdit=b.dataset.tedit; S.teDraft=null; render(true); }));
@@ -1001,6 +1001,7 @@ function wireTaskEdit(){
   $("#teChi").addEventListener("focus",()=>fillCList($("#tCList2")),{once:true});
   const D=S.teDraft&&S.teDraft.id===id?S.teDraft:(S.teDraft={id});
   for(const k of ["teTxt","teChi","teTel","teEm"]){ const el=$("#"+k); if(D[k]!=null) el.value=D[k]; el.addEventListener("input",e=>D[k]=e.target.value); }
+  wireCPick($("#teChi"),$("#teTel"),$("#teEm"),$("#tePrev"),()=>{ D.teTel=$("#teTel").value; D.teEm=$("#teEm").value; });
   $("#teX").addEventListener("click",()=>{ S.tEdit=""; render(true); });
   $("#teSave").addEventListener("click",async()=>{
     const testo=$("#teTxt").value.trim(); if(!testo){ toast("Scrivi la motivazione"); return; }
@@ -1019,17 +1020,33 @@ function wireTaskEdit(){
 }
 function sortTasks(arr){ return arr.sort((a,b)=>(a[1].fatto?1:0)-(b[1].fatto?1:0)||a[1].giorno.localeCompare(b[1].giorno)||(a[1].ora||"99").localeCompare(b[1].ora||"99")); }
 function taskForm(ref){
-  return '<div class="tform"><select id="tTipo" aria-label="Tipo di task">'+TIPI.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select><input type="text" id="tTxt" placeholder="Es. richiamare il responsabile acquisti" maxlength="300" aria-label="Task"><select id="tCamp" aria-label="Campagna"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select><input type="date" id="tDay" aria-label="Giorno"><select id="tMom" aria-label="Momento"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select><input type="time" id="tTime" aria-label="Ora (facoltativa)"><button class="btn pri" id="tAdd">Aggiungi</button></div>'+taskExtra(ref);
+  return '<div class="tform"><select id="tTipo" aria-label="Tipo di task">'+TIPI.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select><input type="text" id="tTxt" placeholder="Es. richiamare il responsabile acquisti" maxlength="300" aria-label="Task"><select id="tCamp" aria-label="Campagna"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select><input type="date" id="tDay" aria-label="Giorno"><select id="tMom" aria-label="Momento"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select><input type="time" id="tTime" aria-label="Ora (facoltativa)"></div>'+taskExtra(ref);
 }
 function taskExtra(ref){
   return '<div class="tform2">'+(ref&&ref.cid?'<span class="mini muted" style="align-self:center">Collegato a questo contatto. Puoi aggiungere un altro numero o email.</span>':'<input type="text" id="tChi" list="tCList" maxlength="160" placeholder="Contatto: cerca in Ponte o scrivi un nome" aria-label="Contatto"><datalist id="tCList"></datalist>')
-    +'<input type="text" id="tTel" maxlength="40" inputmode="tel" placeholder="Numero (facoltativo)" aria-label="Numero di telefono"><input type="text" id="tEm" maxlength="120" inputmode="email" placeholder="Email (facoltativa)" aria-label="Email"></div>';
+    +'<input type="text" id="tTel" maxlength="40" inputmode="tel" placeholder="Numero (facoltativo)" aria-label="Numero di telefono"><input type="text" id="tEm" maxlength="120" inputmode="email" placeholder="Email (facoltativa)" aria-label="Email"><button class="btn pri" id="tAdd">Aggiungi</button></div><div class="tprev" id="tPrev"></div>';
 }
 // contatto scelto nel form task: "Nome Cognome · Azienda" -> contatto di Ponte, altrimenti testo libero
 function cLabel(c){ return nome(c)+(c.az?' · '+c.az:''); }
 function fillCList(dl){ if(dl.dataset.ok) return; const seen=new Set(); let h=""; for(const c of S.byId.values()){ if(isSopp(c.id)) continue; const l=cLabel(c); if(seen.has(l)) continue; seen.add(l); h+='<option value="'+esc(l)+'">'; } dl.innerHTML=h; dl.dataset.ok="1"; }
 function findCByLabel(v){ v=String(v||"").trim(); if(!v) return null; for(const c of S.byId.values()) if(cLabel(c)===v&&!isSopp(c.id)) return c; return null; }
 function cleanEm(v){ v=String(v||"").trim().slice(0,120); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)?v:""; }
+function cPreview(c){
+  if(!c) return "";
+  const a=S.az.get(c.aid);
+  return '👤 <a href="#c-'+esc(c.id)+'">Scheda di '+esc(nome(c))+'</a>'+(c.t?' <span class="muted">('+esc(c.t)+')</span>':'')
+    +(a?' · 🏢 <a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a> <span class="muted">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</span>'+(a.web?' · <a href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':''):(c.az?' · '+esc(c.az):''));
+}
+// quando si sceglie un contatto dalla tendina: riempie numero ed email e mostra i link alle schede
+function wireCPick(inp,tel,em,prev,onFill){
+  const go=()=>{ const c=findCByLabel(inp.value);
+    if(c){ for(const [el,v] of [[tel,c.tel],[em,c.em]]){ if(!el.value||el.dataset.auto){ el.value=v||""; if(v) el.dataset.auto="1"; else delete el.dataset.auto; } } }
+    else { if(tel.dataset.auto){ tel.value=""; delete tel.dataset.auto; } if(em.dataset.auto){ em.value=""; delete em.dataset.auto; } }
+    if(prev) prev.innerHTML=cPreview(c); if(onFill) onFill(); };
+  inp.addEventListener("input",go); inp.addEventListener("change",go);
+  tel.addEventListener("input",()=>delete tel.dataset.auto); em.addEventListener("input",()=>delete em.dataset.auto);
+  if(prev&&inp.value) prev.innerHTML=cPreview(findCByLabel(inp.value));
+}
 function taskInfo(t){
   const bits=[];
   if(t.chi) bits.push('👤 '+esc(t.chi));
@@ -1058,7 +1075,7 @@ function wireTasks(ref){
   $("#tTime").addEventListener("change",e=>taskDraft.time=e.target.value);
   $("#tTxt").addEventListener("keydown",e=>{ if(e.key==="Enter") add.click(); });
   for(const [sel,k] of [["#tChi","chi"],["#tTel","tel"],["#tEm","em"]]){ const el=$(sel); if(!el) continue; el.value=taskDraft[k]||""; el.addEventListener("input",e=>taskDraft[k]=e.target.value); el.addEventListener("keydown",e=>{ if(e.key==="Enter") add.click(); }); }
-  const chi=$("#tChi"); if(chi) chi.addEventListener("focus",()=>fillCList($("#tCList")),{once:true});
+  const chi=$("#tChi"); if(chi){ chi.addEventListener("focus",()=>fillCList($("#tCList")),{once:true}); wireCPick(chi,$("#tTel"),$("#tEm"),$("#tPrev"),()=>{ taskDraft.tel=$("#tTel").value; taskDraft.em=$("#tEm").value; }); }
   add.addEventListener("click",async()=>{
     const testo=$("#tTxt").value.trim(); const giorno=$("#tDay").value||today(); const ora=$("#tTime").value||""; const campagna=$("#tCamp").value||""; const momento=ora?(ora<"13:00"?"mattina":"pomeriggio"):$("#tMom").value;
     if(!testo){ toast("Scrivi cosa devi ricordarti"); return; }
