@@ -220,7 +220,7 @@ a.phone{color:var(--fg);text-decoration:none}
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱<span id="phoneSt"></span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
+  <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none"><span id="phoneSt">📱</span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
 <main class="wrap" id="app">
@@ -1521,7 +1521,11 @@ function renderInstalla(){
 // Sul computer il 📞 non apre FaceTime: manda il numero al telefono abbinato (notifica push + pagina /telefono).
 const IS_MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 S.phone={devices:[],loaded:false};
-async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } const el=$("#phoneSt"); if(el) el.textContent=S.phone.devices.length?" ✓":""; return S.phone; }
+// Chiama con: "phone" = il numero va al cellulare (mai FaceTime), "computer" = link tel: del computer (FaceTime / app Telefono)
+function callMode(){ let m=""; try{ m=localStorage.getItem("ponteCallMode")||""; }catch(e){} return m==="computer"?"computer":"phone"; }
+function setCallMode(m){ try{ localStorage.setItem("ponteCallMode",m); }catch(e){} phoneBadge(); }
+function phoneBadge(){ const el=$("#phoneSt"); if(!el) return; if(IS_MOBILE){ el.textContent="📱"; return; } el.textContent=callMode()==="computer"?"💻 Chiama col Mac":(S.phone.devices.length?"📱 Chiama col cell ✓":"📱 Chiama col cell"); const l=$("#phoneLink"); if(l) l.title=callMode()==="computer"?"Le chiamate partono da questo computer (FaceTime). Clicca per cambiare.":"Le chiamate partono dal cellulare. Clicca per cambiare o abbinare il telefono."; }
+async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } phoneBadge(); return S.phone; }
 function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(d.length<6) return null; return S.contacts.find(c=>c.tel&&String(c.tel).replace(/\D/g,"").slice(-9)===d)||null; }
 async function sendToPhone(tel,c){
   const a=c&&c.aid?S.az.get(c.aid):null;
@@ -1531,24 +1535,40 @@ async function sendToPhone(tel,c){
   catch(e){ toast(e.message); }
 }
 document.addEventListener("click",e=>{
-  const l=e.target.closest&&e.target.closest('a[href^="tel:"]'); if(!l||IS_MOBILE||!S.phone.devices.length) return;
+  const l=e.target.closest&&e.target.closest('a[href^="tel:"]'); if(!l||IS_MOBILE||callMode()==="computer") return;
   e.preventDefault();
   const tel=decodeURIComponent(l.getAttribute("href").slice(4));
   const cid=l.dataset.call||(l.closest("[data-cid]")&&l.closest("[data-cid]").dataset.cid);
-  sendToPhone(tel,(cid&&S.byId.get(cid))||contactByTel(tel));
+  const c=(cid&&S.byId.get(cid))||contactByTel(tel);
+  if(S.phone.devices.length) sendToPhone(tel,c);
+  else noPhoneModal(tel,c);
 },true);
+// Nessun telefono abbinato: niente FaceTime, mostro il QR del numero e come abbinare il cellulare
+function noPhoneModal(tel,c){
+  const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Chiama col cellulare");
+  m.innerHTML='<div class="box"><h2></h2><div class="qr" id="qrBox">Caricamento…</div><div class="phone"></div><div class="mini muted">Inquadra il QR col cellulare e tocca il numero. Per farlo squillare direttamente sul telefono, abbina il cellulare una volta sola.</div><div class="pager" style="justify-content:center"><a class="btn pri" href="#telefono" id="qrPair">📱 Abbina il cellulare</a><button class="btn" id="qrMac">Chiama da questo Mac</button><button class="btn" id="qrClose">Chiudi</button></div></div>';
+  m.querySelector("h2").textContent=c?nome(c):"Chiama"; m.querySelector(".phone").textContent=tel;
+  const close=()=>{ m.remove(); document.removeEventListener("keydown",esck); }; const esck=e=>{ if(e.key==="Escape") close(); };
+  m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#qrClose").addEventListener("click",close); m.querySelector("#qrPair").addEventListener("click",close);
+  m.querySelector("#qrMac").addEventListener("click",()=>{ close(); location.href=telHref(tel); });
+  document.addEventListener("keydown",esck); document.body.appendChild(m); m.querySelector("#qrClose").focus();
+  loadQR().then(()=>{ const box=m.querySelector("#qrBox"); box.textContent=""; new window.QRCode(box,{text:telHref(tel),width:220,height:220,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); }).catch(()=>{ m.querySelector("#qrBox").textContent=""; });
+}
 function renderTelefono(){
   const url=location.origin+"/telefono"; const devs=S.phone.devices;
-  let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama dal telefono</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
+  let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama col cellulare</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
+  const mode=callMode();
+  if(!IS_MOBILE) h+='<div class="panel stack"><h2>Quando clicchi un numero, chiama con</h2><div class="chips" id="cmode"><button type="button" class="chip" data-m="phone" aria-pressed="'+(mode==="phone")+'">📱 Il mio cellulare</button><button type="button" class="chip" data-m="computer" aria-pressed="'+(mode==="computer")+'">💻 Questo computer (FaceTime)</button></div><div class="mini muted">'+(mode==="phone"?(devs.length?'Il numero arriva come notifica sul cellulare abbinato.':'Nessun cellulare abbinato ancora: finché non lo abbini, cliccando un numero vedi un QR da inquadrare col telefono.'):'Il numero si apre con l\'app del Mac (FaceTime o Telefono via iPhone).')+' La scelta vale per questo computer.</div></div>';
   h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Abbina il tuo telefono (una volta sola)')+'</h2>';
   h+='<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Sul telefono Android apri <b>Chrome</b> e inquadra questo QR (o vai su <b>'+esc(url)+'</b>).</li><li>Entra con la tua email e password di Ponte.</li><li>Tocca <b>Attiva le chiamate dal computer</b> e consenti le notifiche.</li><li>Facoltativo: menu ⋮ › <b>Aggiungi a schermata Home</b>, così hai l\'icona di Ponte.</li></ol>';
   h+='<div class="qr" id="phQr" style="align-self:flex-start;background:#fff;padding:10px;border-radius:12px">Caricamento…</div>';
   if(devs.length){ h+='<div class="list">'+devs.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="rt"><button class="btn mini" data-rmdev="'+d.id+'">Rimuovi</button></span><span class="sub">abbinato il '+esc(fmtDT(d.created_at))+(d.last_ok?' · ultima notifica '+esc(fmtDT(d.last_ok)):'')+'</span></div>').join("")+'</div>';
     h+='<div class="pager"><button class="btn pri" id="phTest">Manda una prova al telefono</button></div>'; }
-  else h+='<div class="mini muted">Finché nessun telefono è abbinato, il 📞 sul computer funziona come prima.</div>';
+  else h+='<div class="mini muted">Finché non lo abbini, cliccando un numero vedi un QR da inquadrare col cellulare (niente FaceTime).</div>';
   h+='</div><div class="panel stack"><h2>Come si usa</h2><div class="muted">Premi 📞 accanto a un contatto (scheda task, scheda azienda, contatti). Sul telefono compare “📞 Chiama Nome”: toccala e si apre il compositore col numero. Se tieni aperta la pagina Telefono di Ponte, il numero compare anche lì con un tasto verde grande. L\'esito lo segni sul computer, come sempre.</div></div></div>';
   app.innerHTML=h;
   loadQR().then(()=>{ const b=$("#phQr"); if(!b) return; b.textContent=""; new window.QRCode(b,{text:url,width:180,height:180,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); }).catch(()=>{ const b=$("#phQr"); if(b) b.textContent=url; });
+  const cm=$("#cmode"); if(cm) cm.addEventListener("click",e=>{ const b=e.target.closest("[data-m]"); if(!b) return; setCallMode(b.dataset.m); toast(b.dataset.m==="phone"?"Le chiamate partono dal cellulare":"Le chiamate partono da questo computer"); renderTelefono(); });
   const t=$("#phTest"); if(t) t.addEventListener("click",async()=>{ t.disabled=true; try{ const r=await CRM.api("POST","/api/phone/call",{tel:"+39 000 000 0000",test:true}); toast(r.sent?"Prova inviata: guarda il telefono":"Il telefono non ha ricevuto la prova"); }catch(e){ toast(e.message); } t.disabled=false; });
   app.querySelectorAll("[data-rmdev]").forEach(b=>b.addEventListener("click",async()=>{ try{ await CRM.api("POST","/api/phone/unsubscribe",{id:b.dataset.rmdev}); await phoneStatus(); renderTelefono(); }catch(e){ toast(e.message); } }));
   if(!S.phone._polling){ S.phone._polling=true; const iv=setInterval(async()=>{ if(route()!=="telefono"){ clearInterval(iv); S.phone._polling=false; return; } const n=S.phone.devices.length; await phoneStatus(); if(S.phone.devices.length!==n) renderTelefono(); },5000); }
