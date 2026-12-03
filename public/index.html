@@ -1471,25 +1471,31 @@ function editUser(u){
 const STANDALONE=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 let installEv=null;
 if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});
-addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEv=e; const l=$("#instLink"); if(l) l.hidden=false; });
+addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEv=e; const l=$("#instLink"); if(l) l.hidden=false; if(route()==="installa"&&S.loaded) renderInstalla(); });
 addEventListener("appinstalled",()=>{ installEv=null; const l=$("#instLink"); if(l) l.hidden=true; toast("Ponte installato"); });
 { const l=document.getElementById("instLink"); if(l&&!STANDALONE) l.hidden=false; }
-function whichDevice(){ const u=navigator.userAgent; if(/iPhone|iPad|iPod/.test(u)) return "ios"; if(/Android/.test(u)) return "android"; if(/Macintosh/.test(u)&&/Safari\//.test(u)&&!/Chrome|Chromium|Edg\//.test(u)) return "macsafari"; return "desktop"; }
+function whichDevice(){ const u=navigator.userAgent; if(/iPhone|iPad|iPod/.test(u)) return "ios"; if(/Android/.test(u)) return "android"; if(/Macintosh/.test(u)&&/Safari\//.test(u)&&!/Chrome|Chromium|Edg\/|Firefox/.test(u)) return "macsafari"; if(/Firefox\//.test(u)) return "firefox"; if(/Edg\//.test(u)) return "edge"; return "desktop"; }
+const BROWSER_L={desktop:"Chrome",edge:"Edge",macsafari:"Safari sul Mac",android:"Chrome su Android",ios:"Safari su iPhone",firefox:"Firefox"};
+async function installNow(){ const e=installEv; if(!e){ location.hash="#installa"; return; } e.prompt(); const r=await e.userChoice.catch(()=>null); installEv=null; if(r&&r.outcome==="accepted") toast("Ponte installato: lo trovi tra le app"); if(route()==="installa") renderInstalla(); }
+document.addEventListener("click",e=>{ const l=e.target.closest&&e.target.closest("#instLink"); if(!l||!installEv) return; e.preventDefault(); installNow(); });
 function renderInstalla(){
   const dev=whichDevice();
   const steps={
-    desktop:['<b>Mac o PC con Chrome o Edge</b>','Clicca l\'icona ⊕ “Installa” a destra nella barra dell\'indirizzo (o il tasto qui sotto, se compare).','Ponte si apre in una finestra sua, con l\'icona nel Dock (Mac) o nella barra delle applicazioni (Windows).'],
-    macsafari:['<b>Mac con Safari</b>','Menu <b>File › Aggiungi al Dock…</b> (Safari 17 o successivo).','Conferma il nome “Ponte”: l\'icona compare nel Dock e si apre come un\'app.'],
+    desktop:['<b>Mac o PC con Chrome</b>','Clicca i tre puntini <b>⋮</b> in alto a destra di Chrome.','Scegli <b>Trasmetti, salva e condividi › Installa Ponte…</b> (nelle versioni meno recenti: <b>Installa Ponte…</b> direttamente nel menu) e conferma <b>Installa</b>.','Ponte si apre in una finestra sua; sul Mac lo trovi in Launchpad e puoi tenerlo nel Dock (tasto destro sull\'icona › Opzioni › Mantieni nel Dock).'],
+    edge:['<b>Mac o PC con Edge</b>','Clicca i tre puntini <b>⋯</b> in alto a destra.','Scegli <b>App › Installa questo sito come app</b> e conferma.'],
+    firefox:['<b>Firefox</b>','Firefox sul computer non installa le web app.','Apri Ponte con <b>Chrome</b> o <b>Safari</b> e segui i passaggi di quel browser.'],
+    macsafari:['<b>Mac con Safari</b>','Nella barra dei menu in alto dello schermo clicca <b>File</b>.','Scegli <b>Aggiungi al Dock…</b> e poi <b>Aggiungi</b>. Serve Safari 17 o successivo (macOS Sonoma): se la voce non c\'è, usa Chrome.','L\'icona di Ponte compare nel Dock e si apre come un\'app.'],
     android:['<b>Android con Chrome</b>','Menu ⋮ › <b>Installa app</b> (o “Aggiungi a schermata Home”), oppure il tasto qui sotto se compare.','Apri Ponte dall\'icona; per far squillare il telefono dal computer vai poi su 📱 Telefono.'],
     ios:['<b>iPhone o iPad con Safari</b>','Tocca il tasto Condividi (il quadrato con la freccia in su).','Scegli <b>Aggiungi alla schermata Home</b> e conferma “Ponte”. Le notifiche su iPhone funzionano solo dall\'app installata così.']
   };
-  const order=[dev].concat(["desktop","macsafari","android","ios"].filter(k=>k!==dev));
+  const order=[dev].concat(["desktop","macsafari","edge","android","ios"].filter(k=>k!==dev));
   let h='<div class="stack" style="max-width:640px"><div style="display:flex;gap:14px;align-items:center"><img src="/icon-192.png" width="64" height="64" alt="" style="border-radius:14px"><div><h1>Installa Ponte</h1><div class="muted">Ponte diventa un\'app sul computer e sul telefono: icona sua, finestra sua, sempre a portata.</div></div></div>';
   if(STANDALONE) h+='<div class="banner">Stai già usando Ponte come app installata 👍</div>';
-  h+='<div class="panel stack"><h2>Su questo dispositivo</h2><ol style="margin:0;padding-left:20px;line-height:1.7">'+steps[dev].slice(1).map(x=>'<li>'+x+'</li>').join("")+'</ol>'+(installEv?'<div><button class="btn pri" id="doInstall">⬇ Installa Ponte</button></div>':'')+'</div>';
+  if(installEv) h+='<div class="panel stack"><h2>Installa con un clic</h2><div><button class="btn pri" id="doInstall" style="font-size:16px;padding:12px 20px">⬇ Installa Ponte adesso</button></div><div class="mini muted">Chrome ti chiede conferma: premi <b>Installa</b>.</div></div>';
+  h+='<div class="panel stack"><h2>'+(installEv?'Oppure a mano':'Su questo browser')+' <span class="muted mini">· stai usando '+esc(BROWSER_L[dev]||"un browser")+'</span></h2><ol style="margin:0;padding-left:20px;line-height:1.7">'+steps[dev].slice(1).map(x=>'<li>'+x+'</li>').join("")+'</ol></div>';
   h+='<div class="panel stack"><h2>Sugli altri dispositivi</h2>'+order.slice(1).map(k=>'<div><div>'+steps[k][0]+'</div><ol style="margin:4px 0 0;padding-left:20px;line-height:1.6" class="muted">'+steps[k].slice(1).map(x=>'<li>'+x+'</li>').join("")+'</ol></div>').join("")+'<div class="mini muted">Indirizzo da aprire: <b>'+esc(location.origin)+'</b></div></div></div>';
   app.innerHTML=h;
-  const b=$("#doInstall"); if(b) b.addEventListener("click",async()=>{ const e=installEv; if(!e) return; e.prompt(); const r=await e.userChoice.catch(()=>null); installEv=null; renderInstalla(); if(r&&r.outcome==="accepted") toast("Ponte installato"); });
+  const b=$("#doInstall"); if(b) b.addEventListener("click",installNow);
 }
 
 // ---------- Chiama dal telefono ----------
