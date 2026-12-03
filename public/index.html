@@ -171,6 +171,17 @@ a.phone{color:var(--fg);text-decoration:none}
 .own.free{font-weight:500}
 .tipo{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px;background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .tipo.t-richiama{background:#fff4e5;color:#a15c00;box-shadow:none}.tipo.t-azienda{background:#efe8ff;color:#5b2bd1;box-shadow:none}.tipo.t-contatto{background:#e6f6ee;color:#13795b;box-shadow:none}.tipo.t-sopprimere{background:var(--bad-soft);color:var(--bad);box-shadow:none}.tipo.t-nonint{background:#e8f1fb;color:#1f5fa8;box-shadow:none}.tipo.t-ae{background:#fde8f3;color:#a3216b;box-shadow:none}.tipo.t-noshow{background:var(--bad-soft);color:var(--bad);box-shadow:none}
+.rtag{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.02em;margin-right:4px;vertical-align:1px;color:#fff}
+.rtag.r-mkt{background:#c2255c}.rtag.r-com{background:#d9480f}.rtag.r-tech{background:#1864ab}
+.item.prio,.dc.prio{box-shadow:inset 5px 0 0 #c2255c;background:color-mix(in srgb,#c2255c 8%,var(--surface))}
+.dcn .rtag{display:inline-block;width:auto;align-self:flex-start;margin-left:4px}
+.dc.prio.on{box-shadow:inset 5px 0 0 #c2255c,0 0 0 2px var(--accent)}
+.plan-h{display:flex;align-items:baseline;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.plan-h b{font-size:15px}.plan-h .bar{flex:1;max-width:160px}
+.plan-i{display:grid;grid-template-columns:52px 1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:10px;text-decoration:none;color:inherit}
+.plan-i:hover{background:var(--line-soft)}.plan-i .tm{font-variant-numeric:tabular-nums;font-weight:700;color:var(--muted)}
+.plan-i .tm.fix{color:var(--accent)}.plan-i.done{opacity:.55}.plan-i.done .tx{text-decoration:line-through}
+.plan-i.now{background:var(--accent-soft)}.plan-i .tx{min-width:0;overflow-wrap:anywhere}
 .nocamp{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--bad-soft);color:var(--bad)}
 .s-sopp{background:var(--bg);color:var(--muted);text-decoration:line-through}
 .dhead{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -259,6 +270,17 @@ function fmtT(iso){ try{ return new Date(iso).toLocaleTimeString("it-IT",{hour:"
 function fmtD(d){ try{ const [y,m,g]=d.split("-"); return new Date(+y,+m-1,+g).toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"}); }catch(e){ return d; } }
 function telHref(n){ return "tel:"+String(n).replace(/[^\d+]/g,""); }
 function nome(c){ return ((c.n||"")+" "+(c.c||"")).trim()||"Senza nome"; }
+// Ruoli da chiamare per primi: marketing, comunicazione, tech (dal ruolo del contatto)
+const RUOLI={mkt:"Marketing",com:"Comunicazione",tech:"Tech"};
+const RUOLI_RX={mkt:/marketing|\bbrand|e-?commerce|\bdigital|\bcontent|social|\badv\b|advertis|growth|lead gen|\bcmo\b|merchandis/i,
+  com:/communicat|comunicaz|ufficio stampa|\bpress\b|public relation|\bpr\b|relazioni esterne|media relation|portavoce/i,
+  tech:/\bit\b|\bict\b|sistemi informativi|informatic|\bcto\b|\bcio\b|\bciso\b|software|develop|sviluppat|programm[ae]t|sistemista|\bsystem|network|\bweb\b|\bdata\b|devops|cloud|cyber|security|infrastruct|infrastruttur|full.?stack|front.?end|back.?end|\brpa\b/i};
+const _ruoliC=new Map();
+function ruoli(c){ const t=(c&&c.t)||""; if(!t) return []; let r=_ruoliC.get(t); if(!r){ r=Object.keys(RUOLI_RX).filter(k=>RUOLI_RX[k].test(t)); _ruoliC.set(t,r); } return r; }
+function isPrio(c){ return ruoli(c).length>0; }
+function ruoliTag(c){ return ruoli(c).map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""); }
+function azPrio(a){ return !!(a&&a.contacts.some(c=>isPrio(c)&&!isSopp(c.id))); }
+function prioSort(list){ return list.slice().sort((x,y)=>(isPrio(y)?1:0)-(isPrio(x)?1:0)); }
 function bucketOf(id){ return (parseInt(id.replace(/\D/g,""),10)||0)%BUCKETS; }
 function who(uid){ if(!uid) return "—"; if(uid===S.uid) return "tu"; return S.names[uid]||"collega"; }
 function whoFull(uid){ if(!uid) return "—"; return S.names[uid]||(uid===S.uid?"tu":"collega"); }
@@ -454,13 +476,15 @@ function filtC(){
     if(F.reg && (c.reg||"Altro")!==F.reg) return false;
     if(F.tel && !c.tel) return false;
     if(F.mine && (!s||s.by!==S.uid)) return false;
+    if(F.prio && !isPrio(c)) return false;
     if(q){ const hay=(nome(c)+" "+(c.az||"")+" "+(c.cit||"")+" "+(c.t||"")+" "+(c.set||"")+" "+(c.tel||"")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
   const cmp={az:(a,b)=>(a.az||"").localeCompare(b.az||"","it"),nome:(a,b)=>nome(a).localeCompare(nome(b),"it"),
     recenti:(a,b)=>((S.stato.get(b.id)||{}).ultimo||"").localeCompare((S.stato.get(a.id)||{}).ultimo||""),
     richiamo:(a,b)=>((S.stato.get(a.id)||{}).richiamo||"9").localeCompare((S.stato.get(b.id)||{}).richiamo||"9")}[F.sort];
-  if(cmp) out.sort(cmp); return out;
+  if(cmp) out.sort(cmp);
+  return F.sort==="az"?out.sort((a,b)=>(a.az||"").localeCompare(b.az||"","it")||(isPrio(b)?1:0)-(isPrio(a)?1:0)):out;
 }
 function renderContatti(){
   const F=S.fc;
@@ -470,12 +494,12 @@ function renderContatti(){
     h+='<select id="st" aria-label="Stato"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorati (tutti)</option><option value="ricOggi">Richiami in scadenza</option>'+ESITI_C.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.contacts)+'</select>';
     h+='<select id="sort" aria-label="Ordina"><option value="az">Ordina per azienda</option><option value="nome">Ordina per nome</option><option value="recenti">Lavorati di recente</option><option value="richiamo">Data richiamo</option></select></div>';
-    h+='<div style="display:flex;gap:16px;flex-wrap:wrap"><label class="chk"><input type="checkbox" id="tel"> Solo con cellulare</label><label class="chk"><input type="checkbox" id="mine"> Ultimo contatto fatto da me</label></div><div id="items"></div></div>';
+    h+='<div style="display:flex;gap:16px;flex-wrap:wrap"><label class="chk"><input type="checkbox" id="tel"> Solo con cellulare</label><label class="chk"><input type="checkbox" id="mine"> Ultimo contatto fatto da me</label><label class="chk"><input type="checkbox" id="prio"> Solo marketing, comunicazione, tech</label></div><div id="items"></div></div>';
     app.innerHTML=h;
-    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#sort").value=F.sort; $("#tel").checked=F.tel; $("#mine").checked=F.mine;
+    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#sort").value=F.sort; $("#tel").checked=F.tel; $("#mine").checked=F.mine; $("#prio").checked=!!F.prio;
     $("#q").addEventListener("input",e=>{F.q=e.target.value;F.show=50;saveF();renderContatti();});
     ["st","reg","sort"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.value;F.show=50;saveF();renderContatti();}));
-    ["tel","mine"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.checked;F.show=50;saveF();renderContatti();}));
+    ["tel","mine","prio"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.checked;F.show=50;saveF();renderContatti();}));
   } else if(document.activeElement!==$("#q")){ $("#q").value=F.q; $("#st").value=F.st; }
   const res=filtC(); $("#cnt").textContent=res.length+" di "+S.contacts.length;
   const box=$("#items");
@@ -493,7 +517,7 @@ function contactItem(c,inCompany){
   else if(s&&s.ultimo) right+='<span>'+esc(fmtDT(s.ultimo))+'</span>';
   const l1=inCompany?[c.t,c.sen].filter(Boolean).join(" · "):[c.t,c.az].filter(Boolean).join(" · ");
   const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">📞 '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
-  return '<div class="item"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a></span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
+  return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
 }
 
 // ---------- storico ----------
@@ -531,7 +555,7 @@ function renderAzienda(aid){
   h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Contatti</span><b>'+a.contacts.length+'</b><span class="mini muted">'+lav+' lavorati</span></div><div class="kpi"><span class="lbl">Chiamate fatte</span><b>'+callsA(aid)+'</b><span class="mini muted">'+(s.chiamate||0)+' al centralino</span></div><div class="kpi"><span class="lbl">Dipendenti</span><b>'+(a.dip!=null?a.dip:"—")+'</b><span class="mini muted">da Apollo</span></div></div>';
   h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
-  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+a.contacts.filter(c=>!isSopp(c.id)).map(c=>contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>')).join("")+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+prioSort(a.contacts.filter(c=>!isSopp(c.id))).map(c=>contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>')).join("")+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Feedback azienda</h2>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito azienda</div><div class="chips" id="chips">'+ESITI_A.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
   h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
@@ -719,9 +743,9 @@ function workedOn(aid,day){
 }
 function takenToday(day){ const set=new Set(); for(const l of S.oggiAll().values()) if(l.day===day&&l.uid!==S.uid) l.aziende.forEach(a=>set.add(a)); return set; }
 function plannedToday(day){ const out=[]; if(!S.assign) return out; for(const [aid,a] of S.assign) if(a&&a.uid===S.uid&&a.giorno&&a.giorno<=day&&stA(aid)==="nuovo"&&S.az.has(aid)) out.push(aid); return out; }
-async function buildList(adjust){
+async function buildList(adjust,extra){
   if(!S.uid){ toast("Serve l'accesso con il tuo account per creare la lista"); return; }
-  const day=today(), n=goalFor(day), mine=myList(day);
+  const day=today(), mine=myList(day); const n=Math.max(goalFor(day),(mine&&mine.target)||0)+(extra||0);
   const taken=takenToday(day);
   let keep=[];
   if(mine&&adjust){ keep=mine.aziende.slice(); const worked=keep.filter(a=>workedOn(a,day)); const rest=keep.filter(a=>!workedOn(a,day)); keep=worked.concat(rest).slice(0,Math.max(n,worked.length)); }
@@ -734,13 +758,15 @@ async function buildList(adjust){
   const planOf=aid=>{ const a=S.assign&&S.assign.get(aid); return a&&a.uid===S.uid&&a.giorno?a:null; };
   const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid)&&!(planOf(a.aid)&&planOf(a.aid).giorno>day));
   const mineFirst=a=>{ const p=planOf(a.aid); return p?(p.momento==="pomeriggio"?1:0):ownerOf(a.aid)===S.uid?2:3; }, telFirst=a=>a.contacts.some(c=>c.tel)?0:1;
-  fresh.sort((x,y)=>mineFirst(x)-mineFirst(y)||telFirst(x)-telFirst(y));
+  const prioFirst=a=>azPrio(a)?0:1;
+  fresh.sort((x,y)=>mineFirst(x)-mineFirst(y)||telFirst(x)-telFirst(y)||prioFirst(x)-prioFirst(y));
   // quelle pianificate per oggi (o rimaste indietro) entrano tutte, anche oltre l'obiettivo
   for(const a of fresh){ if(planOf(a.aid)&&!keep.includes(a.aid)) keep.push(a.aid); }
   // non prendere aziende già in liste aperte di altri giorni del collega
   const otherOpen=new Set(); for(const l of S.oggiAll().values()) if(l.uid!==S.uid) l.aziende.forEach(a=>otherOpen.add(a));
   for(const a of fresh){ if(keep.length>=n) break; if(!otherOpen.has(a.aid)) keep.push(a.aid); }
-  try{ await S.db.collection("oggi").doc(myListId(day)).set({uid:S.uid,day,target:n,aziende:keep,creata:(mine&&mine.creata)||new Date().toISOString(),aggiornata:new Date().toISOString()}); toast(mine?"Lista aggiornata":"Lista di oggi pronta: "+keep.length+" aziende"); }
+  try{ await S.db.collection("oggi").doc(myListId(day)).set({uid:S.uid,day,target:n,aziende:keep,creata:(mine&&mine.creata)||new Date().toISOString(),aggiornata:new Date().toISOString()});
+    const nt=await planTasks(keep,day); toast((mine?"Piano aggiornato":"Piano di oggi pronto")+": "+keep.length+" aziende"+(nt?", "+nt+" nuove chiamate in coda":"")); }
   catch(e){ failSave(e); }
 }
 function goalsSummary(){
@@ -750,6 +776,84 @@ function goalsSummary(){
   let h='<div class="panel stack"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa</span></div><div class="rows">';
   for(const l of lists){ const done=l.aziende.filter(a=>workedOn(a,day)).length; const tot=l.aziende.length||1; h+='<div class="row"><span>'+esc(whoFull(l.uid))+'</span><div class="bar"><i class="c-'+(done>=l.aziende.length?"demo":"int")+'" style="width:'+Math.min(100,done/tot*100)+'%"></i></div><span class="n">'+done+'/'+l.aziende.length+'</span></div>'; }
   return h+'</div></div>';
+}
+
+// ---------- piano di lavoro del giorno ----------
+// Ogni azienda della lista diventa un task "Chiamare <azienda>", così chiamate e task stanno in un'unica coda a orari.
+const PLAN={per:15,slots:[["09:00","13:00"],["14:00","18:00"]]};
+async function planTasks(aids,day){
+  const open=new Set(); for(const t of allTasks().values()) if(!t.fatto&&t.by===S.uid&&t.aid&&tipoOf(t)==="azienda") open.add(t.aid);
+  let n=0;
+  for(const aid of aids){
+    if(open.has(aid)||workedOn(aid,day)) continue; const a=S.az.get(aid); if(!a) continue;
+    const pl=S.assign&&S.assign.get(aid); const id="pl_"+aid+"_"+day.replace(/-/g,"");
+    const d={tipo:"azienda",testo:"Chiamare "+a.nome,giorno:day,ora:"",momento:(pl&&pl.uid===S.uid&&pl.momento)||"",campagna:(pl&&pl.uid===S.uid&&pl.campagna)||"",fatto:false,by:S.uid,creato:new Date().toISOString(),aid,noAttio:true,piano:true};
+    await S.db.collection("task").doc(id).set(d); S.taskOpen.set(id,d); n++;
+  }
+  return n;
+}
+const hm2m=s=>{ const [h,m]=String(s).split(":"); return (+h)*60+(+m||0); };
+const m2hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+// Priorità dentro la coda: in ritardo, no show e task degli AE, richiami, poi aziende con marketing/comunicazione/tech
+function planRank(t){
+  const day=today(); const k=tipoOf(t); let r=t.giorno<day?0:10;
+  r+=({noshow:0,ae:1,richiama:2,nonint:3,contatto:4,sopprimere:4,azienda:5})[k]??4;
+  if(k==="azienda"&&!azPrio(S.az.get(t.aid))) r+=1;
+  if(k==="richiama"&&t.cid&&isPrio(S.byId.get(t.cid))) r-=0.5;
+  return r;
+}
+function taskWorked(t){ return tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,today())&&!t.fatto; }
+function dayPlan(){
+  const day=today(); const D=new Date(); const nowM=D.getHours()*60+D.getMinutes();
+  const mine=[...allTasks()].filter(([id,t])=>t.by===S.uid&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day)));
+  const done=mine.filter(([id,t])=>t.fatto||taskWorked(t)), open=mine.filter(([id,t])=>!t.fatto&&!taskWorked(t));
+  const step=60/PLAN.per; const out=[];
+  // minuti di lavoro disponibili (da adesso, se la giornata è iniziata)
+  const slots=[]; for(const [a,b] of PLAN.slots){ let s0=hm2m(a), e=hm2m(b); if(nowM>s0) s0=Math.min(e,Math.ceil(nowM/step)*step); for(let m=s0;m+step<=e;m+=step) slots.push(m); }
+  const used=new Set();
+  // 1) task con orario fisso: restano alla loro ora
+  const fixed=open.filter(([id,t])=>t.ora).sort((a,b)=>a[1].ora.localeCompare(b[1].ora));
+  for(const [id,t] of fixed){ const m=hm2m(t.ora); let at=slots.find(x=>x>=m-step/2&&!used.has(x)); if(at==null) at=Math.max(m,0); else used.add(at); out.push({id,t,m:at,fix:true,late:m<nowM-step}); }
+  // 2) gli altri riempiono i posti liberi: mattina prima, pomeriggio dopo le 14
+  const flex=open.filter(([id,t])=>!t.ora).sort((a,b)=>planRank(a[1])-planRank(b[1])||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
+  const pm=hm2m(PLAN.slots[1][0]);
+  const free=slots.filter(x=>!used.has(x));
+  const amQ=flex.filter(([id,t])=>momentoOf(t)!=="pomeriggio"), pmQ=flex.filter(([id,t])=>momentoOf(t)==="pomeriggio");
+  const freeAm=free.filter(x=>x<pm), freePm=free.filter(x=>x>=pm);
+  const rest=[];
+  amQ.forEach((x,i)=>{ if(i<freeAm.length) out.push({id:x[0],t:x[1],m:freeAm[i]}); else rest.push(x); });
+  const pmFree=freePm.slice(); const pmAll=pmQ.concat(rest);
+  pmAll.forEach((x,i)=>{ out.push({id:x[0],t:x[1],m:i<pmFree.length?pmFree[i]:null}); });
+  out.sort((a,b)=>(a.m??99999)-(b.m??99999));
+  const doneItems=done.map(([id,t])=>({id,t,done:true,m:t.fattoAt?(new Date(t.fattoAt).getHours()*60+new Date(t.fattoAt).getMinutes()):null}));
+  return {items:out,done:doneItems,cap:slots.length,nowM,step};
+}
+function planPanel(){
+  const P=dayPlan(); const day=today();
+  const nOpen=P.items.length, nDone=P.done.length;
+  const over=P.items.filter(x=>x.m==null).length;
+  const need=Math.max(0,P.cap-nOpen);
+  let h='<div class="panel stack"><div class="toolbar"><h2>Il mio piano di oggi</h2><span class="muted mini">'+PLAN.per+' chiamate l\'ora · '+nDone+' fatte · '+nOpen+' da fare</span>'+(nOpen?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare</a>':'')+'</div>';
+  if(!nOpen&&!nDone) return h+'<div class="muted">Nessuna chiamata in programma. Prepara il piano qui sopra.</div></div>';
+  if(need>0&&S.canWrite&&P.cap>0) h+='<div class="banner">Per stare a '+PLAN.per+' chiamate l\'ora fino alle '+PLAN.slots[1][1]+' ne mancano '+need+'. <button class="btn mini" id="fillPlan">Aggiungi '+need+' aziende</button></div>';
+  if(over) h+='<div class="banner">'+over+' chiamate non stanno nella giornata: restano in coda in fondo.</div>';
+  const byH=new Map();
+  for(const x of P.items){ const k=x.m==null?"oltre":m2hm(Math.floor(x.m/60)*60); if(!byH.has(k)) byH.set(k,[]); byH.get(k).push(x); }
+  const curH=Math.floor(P.nowM/60)*60;
+  for(const [k,arr] of byH){
+    const lab=k==="oltre"?"Oltre l'orario":k+"–"+m2hm(hm2m(k)+60);
+    h+='<div class="plan-h"><b>'+lab+'</b><span class="muted mini">'+arr.length+' chiamate</span><div class="bar"><i class="c-int" style="width:'+Math.min(100,arr.length/PLAN.per*100)+'%"></i></div></div><div>';
+    for(const x of arr){ const t=x.t; const isNow=k!=="oltre"&&hm2m(k)===curH;
+      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" href="#lavora/'+esc(x.id)+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
+    h+='</div>';
+  }
+  if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
+  return h+'</div>';
+}
+function planWho(t){
+  if(tipoOf(t)==="azienda"&&t.aid){ const a=S.az.get(t.aid); if(!a) return ""; const p=a.contacts.filter(c=>isPrio(c)&&!isSopp(c.id)); const ks=[...new Set(p.flatMap(c=>ruoli(c)))]; return p.length?' <span class="mini muted">· '+p.length+(p.length===1?' contatto prioritario':' contatti prioritari')+'</span> '+ks.map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""):' <span class="mini muted">· '+a.contacts.length+' contatti</span>'; }
+  if(t.cid){ const c=S.byId.get(t.cid); return c?' '+ruoliTag(c):""; }
+  return "";
 }
 
 // ---------- task ----------
@@ -877,15 +981,11 @@ function isSopp(cid){ const s=S.stato.get(cid); return !!(s&&s.soppresso); }
 function noCampOf(cid){ const s=S.stato.get(cid); return (s&&s.noCamp)||{}; }
 function noCampTxt(cid){ const m=noCampOf(cid); const k=Object.keys(m); return k.length?k.map(c=>'<span class="nocamp">No '+esc(c)+' · '+esc(fmtD(m[c]))+'</span>').join(" "):""; }
 const MOM_ORD={mattina:0,giornata:1,pomeriggio:2};
-function dialQueue(){
-  const day=today();
-  return [...allTasks()].filter(([id,t])=>t.by===S.uid&&!t.fatto&&t.giorno<=day)
-    .sort((a,b)=>(a[1].giorno<day?0:1)-(b[1].giorno<day?0:1)||MOM_ORD[momentoOf(a[1])]-MOM_ORD[momentoOf(b[1])]||(a[1].ora||"99").localeCompare(b[1].ora||"99")||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
-}
+function dialQueue(){ return dayPlan().items.map(x=>[x.id,x.t]); }
 function taskContacts(t){
   let a=t.aid?S.az.get(t.aid):null; const fc0=t.cid?S.byId.get(t.cid):null;
   if(!a&&fc0) a=S.az.get(fc0.aid);
-  let list=a?a.contacts.slice():(fc0?[fc0]:[]);
+  let list=a?prioSort(a.contacts):(fc0?[fc0]:[]);
   if(fc0){ list=list.filter(c=>c.id!==fc0.id); list.unshift(fc0); }
   return {a,list};
 }
@@ -907,7 +1007,7 @@ function renderLavora(tid){
   const camp=t.campagna||"";
   const visible=list.filter(c=>!isSopp(c.id)||c.id===t.cid); const hiddenN=list.length-visible.length;
   const st=D.st[tid]||(D.st[tid]={cid:"",esito:"",ric:"",ricOra:"",nota:"",done:true,doneTouched:false,retryCamp:"",retryDay:"",showNew:false,sopConfirm:false});
-  if(!st.cid||!visible.some(c=>c.id===st.cid)){ const best=visible.find(c=>c.tel&&!(camp&&noCampOf(c.id)[camp]))||visible[0]; st.cid=best?best.id:""; }
+  if(!st.cid||!visible.some(c=>c.id===st.cid)){ const ok=c=>c.tel&&!(camp&&noCampOf(c.id)[camp])&&stC(c.id)!=="no"; const best=(t.cid&&visible.find(c=>c.id===t.cid))||visible.find(c=>ok(c)&&isPrio(c))||visible.find(ok)||visible[0]; st.cid=best?best.id:""; }
   const sel=st.cid?S.byId.get(st.cid):null;
   resolveNames([t.assegnatoDa].filter(Boolean));
   let h='<div class="stack dial">';
@@ -925,7 +1025,7 @@ function renderLavora(tid){
   if(!visible.length) h+='<div class="muted">Nessun contatto per questa azienda. Aggiungine uno qui sotto o usa la <a href="#a-'+esc(a?a.aid:"")+'">scheda azienda</a>.</div>';
   for(const c of visible){
     const s=S.stato.get(c.id)||{}; const blocked=camp&&noCampOf(c.id)[camp];
-    h+='<div class="dc'+(c.id===st.cid?' on':'')+(blocked||isSopp(c.id)?' dim':'')+'" data-cid="'+esc(c.id)+'"><div class="dcn"><b>'+esc(nome(c))+'</b>'+(c.nuovo?' <span class="tipo t-contatto">nuovo</span>':'')+'<div class="mini muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div><div class="mini">'+pillC(stC(c.id))+(s.tentativi?' <span class="muted">'+s.tentativi+' chiamate</span>':'')+' '+noCampTxt(c.id)+'</div></div>'
+    h+='<div class="dc'+(isPrio(c)?' prio':'')+(c.id===st.cid?' on':'')+(blocked||isSopp(c.id)?' dim':'')+'" data-cid="'+esc(c.id)+'"><div class="dcn"><b>'+esc(nome(c))+'</b> '+ruoliTag(c)+(c.nuovo?' <span class="tipo t-contatto">nuovo</span>':'')+'<div class="mini muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div><div class="mini">'+pillC(stC(c.id))+(s.tentativi?' <span class="muted">'+s.tentativi+' chiamate</span>':'')+' '+noCampTxt(c.id)+'</div></div>'
       +(c.tel?'<a class="btn pri dcall" href="'+esc(telHref(c.tel))+'" data-call="'+esc(c.id)+'">📞 '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')+'</div>';
   }
   h+='</div>';
@@ -1032,47 +1132,38 @@ async function restoreContact(c){
 function renderOggi(){
   const day=today(); const n=goalFor(day); const mine=myList(day);
   let h='<div class="stack"><div><h1>Oggi</h1><div class="muted">'+esc(new Date().toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}))+'</div></div>';
-  // obiettivo e lista
+  // obiettivo e preparazione del piano
   h+='<div class="panel stack">';
-  if(!mine&&n===0){ h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">Nessuna lista</div><div class="muted">Per oggi non è previsto un obiettivo di aziende.</div></div>'; }
-  else if(!mine){
-    h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">'+n+' aziende</div><div class="muted">La lista non è ancora pronta. Prendo prima le aziende rimaste da ieri, poi quelle assegnate a te, poi quelle libere con un cellulare, senza sovrapporti ai colleghi.</div></div>';
-    h+='<div>'+(S.canWrite?'<button class="btn pri" id="mkList">Crea la mia lista di oggi</button>':'<span class="muted">Accesso in sola lettura.</span>')+'</div>';
+  if(!mine){
+    h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">'+(n?n+' aziende':'Nessun obiettivo')+'</div><div class="muted">Il piano mette insieme richiami, task degli AE e aziende da chiamare, a orari, '+PLAN.per+' chiamate l\'ora. Prima le aziende rimaste da ieri e quelle assegnate a te, poi le libere; dentro ogni azienda prima marketing, comunicazione e tech.</div></div>';
+    h+='<div>'+(S.canWrite?'<button class="btn pri" id="mkList">Prepara il mio piano di oggi</button>':'<span class="muted">Accesso in sola lettura.</span>')+'</div>';
   } else {
     const done=mine.aziende.filter(a=>workedOn(a,day));
     const pct=mine.aziende.length?done.length/mine.aziende.length*100:0;
-    h+='<div class="goal"><div class="sec-t"><span class="lbl">Obiettivo di oggi</span><span class="muted mini">lista creata '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+done.length+' / '+mine.aziende.length+' aziende</div><div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
+    h+='<div class="goal"><div class="sec-t"><span class="lbl">Aziende di oggi</span><span class="muted mini">piano creato '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+done.length+' / '+mine.aziende.length+' aziende</div><div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
     const missing=plannedToday(day).filter(aid=>!mine.aziende.includes(aid));
-    if(missing.length && S.canWrite) h+='<div class="banner">Ti sono state assegnate '+missing.length+' aziende per oggi che non sono ancora nella lista. <button class="btn mini" id="fixList">Aggiungile</button></div>';
-    else if(S.canWrite && (mine.aziende.length<n || (mine.aziende.length>n && !mine.aziende.some(aid=>{ const pl=S.assign&&S.assign.get(aid); return pl&&pl.uid===S.uid&&pl.giorno; })))) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna la lista</button></div>';
-    const todo=mine.aziende.filter(a=>!workedOn(a,day));
-    h+='<div class="pager">'+(todo.length?'<a class="btn pri" href="#a-'+esc(todo[0])+'">Inizia dalla prossima ('+todo.length+' rimaste)</a>':'')+'</div>';
-    h+='<div class="list">';
-    for(const aid of todo.concat(done)){ const a=S.az.get(aid); if(!a) continue; const w=workedOn(aid,day); const tel=a.contacts.filter(c=>c.tel).length;
-      const pl=S.assign&&S.assign.get(aid); const plt=pl&&pl.uid===S.uid&&pl.giorno&&pl.giorno<=day?' <span class="mini muted">'+(pl.campagna?'<span class="camp">'+esc(pl.campagna)+'</span>':'')+esc(pl.momento||"")+'</span>':'';
-      h+='<a class="item" href="#a-'+esc(aid)+'"><span class="nm">'+(w?'<span class="done-mark">✓</span> ':'')+esc(a.nome)+plt+'</span><span class="rt">'+pillA(stA(aid))+'</span><span class="sub">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+tel+' con cellulare</span></a>'; }
-    h+='</div>';
+    const openAz=new Set([...allTasks().values()].filter(t=>!t.fatto&&t.by===S.uid&&tipoOf(t)==="azienda").map(t=>t.aid));
+    const noTask=mine.aziende.filter(aid=>!workedOn(aid,day)&&!openAz.has(aid)).length;
+    if(missing.length && S.canWrite) h+='<div class="banner">Ti sono state assegnate '+missing.length+' aziende per oggi che non sono ancora nel piano. <button class="btn mini" id="fixList">Aggiungile</button></div>';
+    else if(noTask && S.canWrite) h+='<div class="banner">'+noTask+' aziende della lista non sono ancora nel piano. <button class="btn mini" id="fixList">Mettile nel piano</button></div>';
+    else if(S.canWrite && mine.aziende.length<n) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna il piano</button></div>';
   }
   h+='</div>';
-  // task del giorno
-  const tasks=sortTasks([...allTasks()].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day))));
+  if(S.uid) h+=planPanel();
+  // task: nuovo task e prossimi giorni
   const future=sortTasks([...S.taskOpen].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&t.giorno>day)).slice(0,10);
-  resolveNames(tasks.concat(future).flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
-  const nOpen=tasks.filter(([id,t])=>!t.fatto&&t.by===S.uid).length;
-  h+='<div class="panel stack"><div class="toolbar"><h2>Task di oggi</h2>'+(nOpen?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare ('+nOpen+')</a>':'')+'<label class="chk"><input type="checkbox" id="allT"'+(S.showAllTasks?' checked':'')+'> Anche quelli del collega</label></div>';
-  for(const [m,lab] of [["mattina","Mattina"],["pomeriggio","Pomeriggio"],["giornata","In giornata"]]){
-    const part=tasks.filter(([id,t])=>momentoOf(t)===m);
-    if(m==="giornata"&&!part.length) continue;
-    h+='<div class="slot"><h3>'+lab+'</h3><span class="muted mini">'+part.filter(x=>!x[1].fatto).length+' da fare</span></div>';
-    h+= part.length?'<div class="list">'+part.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted mini">Niente in programma.</div>';
-  }
+  const coll=S.showAllTasks?sortTasks([...allTasks()].filter(([id,t])=>t.by!==S.uid&&!t.fatto&&t.giorno<=day)):[];
+  resolveNames(future.concat(coll).flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
+  h+='<div class="panel stack"><div class="toolbar"><h2>Aggiungi un task</h2><label class="chk"><input type="checkbox" id="allT"'+(S.showAllTasks?' checked':'')+'> Mostra i task dei colleghi</label></div>';
   if(S.canWrite) h+=taskForm();
+  if(coll.length) h+='<h3>Task di oggi dei colleghi</h3><div class="list">'+coll.map(([id,t])=>taskRow(id,t)).join("")+'</div>';
   if(future.length) h+='<h3>Prossimi giorni</h3><div class="list">'+future.map(([id,t])=>taskRow(id,t)).join("")+'</div>';
   h+='</div>';
   h+='</div>';
   app.innerHTML=h;
   const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
   const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
+  const fp=$("#fillPlan"); if(fp) fp.addEventListener("click",()=>{ fp.disabled=true; const P=dayPlan(); buildList(true,Math.max(0,P.cap-P.items.length)); });
   $("#allT").addEventListener("change",e=>{ S.showAllTasks=e.target.checked; renderOggi(); });
   wireTasks(null);
 }

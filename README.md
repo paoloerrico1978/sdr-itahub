@@ -114,3 +114,9 @@ DATABASE_URL=postgres://... ADMIN_USERNAME=admin ADMIN_PASSWORD=password123 npm 
 ```
 
 Apri http://localhost:3000.
+
+## Piano di lavoro del giorno (Oggi)
+- "Prepara il mio piano di oggi" crea la lista aziende e trasforma ogni azienda in un task "Chiamare <azienda>" (`pl_<aid>_<yyyymmdd>`, non va ad Attio). Richiami, task degli AE, no show e aziende stanno in un'unica coda a orari: 15 chiamate l'ora (una ogni 4 minuti), 9-13 e 14-18, a partire da adesso.
+- I task con un orario restano alla loro ora; gli altri riempiono i posti liberi in quest'ordine: in ritardo, no show, task AE, richiami, aziende con contatti marketing/comunicazione/tech, altre aziende. Quelli del pomeriggio vanno dopo le 14.
+- Se il piano ha meno chiamate dei posti fino alle 18, il tasto "Aggiungi N aziende" allarga la lista. "Inizia a chiamare" apre la scheda task nello stesso ordine.
+- Ruoli prioritari: dal ruolo del contatto (marketing, comunicazione, tech) il CRM mette un tag colorato e una banda laterale, li mostra per primi nella scheda azienda e nella scheda task, e preferisce le aziende che li hanno quando prepara la lista. In Contatti c'è il filtro "Solo marketing, comunicazione, tech".
