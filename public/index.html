@@ -220,7 +220,7 @@ a.phone{color:var(--fg);text-decoration:none}
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><a href="#installa" id="instLink" class="btn mini" title="Installa Ponte come app" style="padding:5px 9px;text-decoration:none" hidden>⬇ App</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱<span id="phoneSt"></span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
+  <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱<span id="phoneSt"></span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
 <main class="wrap" id="app">
@@ -713,16 +713,108 @@ function buildReport(day){
   txt+="\nAvanzamento totale: "+lavA+"/"+totA+" aziende lavorate, "+lavC+"/"+S.contacts.length+" contatti lavorati.\n";
   return {txt,calls,per,demo};
 }
+// ---------- Report per admin: chiamate, esiti, demo, produttività, AE ----------
+S.rep=S.rep||{from:"",to:"",dstato:""};
+function daysBetween(a,b){ const out=[]; const d=new Date(b+"T12:00:00"); const s=new Date(a+"T12:00:00"); while(d>=s&&out.length<400){ out.push(ymd(d)); d.setDate(d.getDate()-1); } return out; }
+function csvDl(name,rows){ const c=rows.map(r=>r.map(x=>{ const v=String(x==null?"":x); return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(";")).join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+c],{type:"text/csv;charset=utf-8"})); a.download=name+".csv"; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }
+function repTable(key,title,sub,head,rows,foot){
+  S.repT=S.repT||{}; S.repT[key]=[head].concat(rows).concat(foot?[foot]:[]);
+  const isNum=x=>typeof x==="number"||/^-?\d+(\.\d+)?%?$|^—$/.test(String(x));
+  const numCol=head.map((_,i)=>i>0&&rows.length>0&&rows.every(r=>isNum(r[i])));
+  const cl=i=>numCol[i]?' class="r"':'';
+  let h='<div class="panel stack"><div class="toolbar"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="mini muted">'+sub+'</div>':'')+'</div><button class="btn mini" data-csv="'+key+'">Scarica CSV</button></div><div style="overflow-x:auto"><table class="tbl"><thead><tr>'+head.map((x,i)=>'<th'+cl(i)+'>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>';
+  if(!rows.length) h+='<tr><td colspan="'+head.length+'" class="muted">Nessun dato nel periodo.</td></tr>';
+  for(const r of rows) h+='<tr>'+r.map((x,i)=>'<td'+cl(i)+'>'+(x&&x.html?x.html:esc(x))+'</td>').join("")+'</tr>';
+  if(foot&&rows.length) h+='<tr style="font-weight:700">'+foot.map((x,i)=>'<td'+cl(i)+'>'+esc(x)+'</td>').join("")+'</tr>';
+  return h+'</tbody></table></div></div>';
+}
+function adminReport(){
+  const R=S.rep; const to=R.to||today(); const from=R.from||ymd(new Date(Date.now()-13*864e5));
+  const days=daysBetween(from,to); const inP=d=>d>=from&&d<=to;
+  const evs=allEvents().filter(ev=>ev.at&&inP(dayOf(ev.at)));
+  const calls=evs.filter(isCall);
+  const sdrs=[...new Set(calls.map(e=>e.by).filter(Boolean))]; resolveNames(sdrs);
+  const nm=u=>u?teamName(u):"—";
+  sdrs.sort((a,b)=>nm(a).localeCompare(nm(b),"it"));
+  let h='';
+  // 1) chiamate per giorno
+  const cd=new Map(); for(const e of calls){ const d=dayOf(e.at); const m=cd.get(d)||{}; m[e.by||"?"]=(m[e.by||"?"]||0)+1; m._=(m._||0)+1; cd.set(d,m); }
+  const rows1=days.filter(d=>cd.has(d)).map(d=>[fmtD(d)].concat(sdrs.map(u=>cd.get(d)[u]||0)).concat([cd.get(d)._]));
+  h+=repTable("chiamate","Chiamate per giorno","contatti e centralino",["Giorno"].concat(sdrs.map(nm)).concat(["Totale"]),rows1,["Totale"].concat(sdrs.map(u=>calls.filter(e=>e.by===u).length)).concat([calls.length]));
+  // 2) esiti per giorno
+  const ek=ESITI_C.map(e=>e.k); const ed=new Map();
+  for(const e of calls){ if(e.kind!=="c"||!e.esito) continue; const k=e.esito==="app"?"demo":e.esito; const d=dayOf(e.at); const m=ed.get(d)||{}; m[k]=(m[k]||0)+1; ed.set(d,m); }
+  const rows2=days.filter(d=>ed.has(d)).map(d=>[fmtD(d)].concat(ek.map(k=>ed.get(d)[k]||0)));
+  h+=repTable("esiti","Esiti delle chiamate per giorno","solo chiamate ai contatti",["Giorno"].concat(ESITI_C.map(e=>e.t)),rows2,["Totale"].concat(ek.map(k=>[...ed.values()].reduce((s,m)=>s+(m[k]||0),0))));
+  // 3) demo per giorno
+  const demos=[...(S.demo||new Map()).entries()];
+  const dd=new Map(); const bump=(d,k)=>{ const m=dd.get(d)||{crm:0,attio:0,sdr:0}; m[k]++; dd.set(d,m); };
+  for(const e of calls) if(e.kind==="c"&&(e.esito==="demo"||e.esito==="app")) bump(dayOf(e.at),"crm");
+  for(const [,d] of demos) if(d.creata&&inP(dayOf(d.creata))){ bump(dayOf(d.creata),"attio"); if(d.sdr) bump(dayOf(d.creata),"sdr"); }
+  const rows3=days.filter(d=>dd.has(d)).map(d=>[fmtD(d),dd.get(d).crm,dd.get(d).attio,dd.get(d).sdr]);
+  h+=repTable("demogiorno","Demo prese per giorno","“Demo fissata” segnata dagli SDR e demo arrivate da Attio (calic)",["Giorno","Segnate dagli SDR","Create in Attio","di cui attribuite a un SDR"],rows3,["Totale"].concat(["crm","attio","sdr"].map(k=>[...dd.values()].reduce((s,m)=>s+m[k],0))));
+  // 4) produttività SDR
+  const tasks=[...allTasks().values()];
+  const prod=new Set(sdrs); demos.forEach(([,d])=>{ if(d.sdr&&d.creata&&inP(dayOf(d.creata))) prod.add(d.sdr); }); tasks.forEach(t=>{ if(t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))&&t.by) prod.add(t.by); });
+  const rows4=[...prod].sort((a,b)=>nm(a).localeCompare(nm(b),"it")).map(u=>{
+    const mine=calls.filter(e=>e.by===u); const dset=new Map();
+    for(const e of mine){ const d=dayOf(e.at); const x=dset.get(d)||[e.at,e.at]; if(e.at<x[0]) x[0]=e.at; if(e.at>x[1]) x[1]=e.at; dset.set(d,x); }
+    const ore=[...dset.values()].reduce((s,x)=>s+(new Date(x[1])-new Date(x[0]))/36e5,0);
+    const cc=mine.filter(e=>e.kind==="c"); const risp=cc.filter(e=>e.esito&&!["nr","err"].includes(e.esito)).length;
+    const contatti=new Set(cc.map(e=>e.id)).size; const az=new Set(evs.filter(e=>e.by===u).map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
+    const inter=cc.filter(e=>e.esito==="int").length, dem=cc.filter(e=>e.esito==="demo"||e.esito==="app").length;
+    const demA=demos.filter(([,d])=>d.sdr===u&&d.creata&&inP(dayOf(d.creata))).length;
+    const tk=tasks.filter(t=>t.by===u&&t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))).length;
+    const gg=dset.size;
+    return [nm(u),gg,mine.length,gg?Math.round(mine.length/gg):0,ore.toFixed(1),contatti,cc.length?Math.round(risp/cc.length*100)+"%":"—",az,inter,dem,demA,tk];
+  });
+  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da non risponde o numero errato",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Interessati","Demo segnate","Demo in Attio","Task chiusi"],rows4);
+  // 5) AE
+  const aeM=new Map();
+  for(const [,d] of demos){ if(!(d.creata&&inP(dayOf(d.creata)))) continue; const k=d.ae||("n:"+(d.ae_nome||"—")); const m=aeM.get(k)||{nome:d.ae?teamName(d.ae):(d.ae_nome||"—"),tot:0,attiva:0,fatta:0,saltata:0,riprogrammare:0,verificare:0,persa:0}; m.tot++; m[d.stato]=(m[d.stato]||0)+1; aeM.set(k,m); }
+  const rows5=[...aeM.values()].sort((a,b)=>b.tot-a.tot).map(m=>[m.nome,m.tot,m.attiva,m.fatta,m.saltata,m.riprogrammare,m.verificare,m.persa]);
+  h+=repTable("ae","Demo assegnate agli AE","demo create nel periodo, per stato attuale",["AE","Assegnate","In programma","Fatte","No show","Da riprogrammare","Esito mancante","Annullate/perse"],rows5);
+  // 6) tabella demo
+  const tById=new Map([...allTasks()]);
+  const sel=R.dstato;
+  const list=demos.filter(([,d])=>(d.creata&&inP(dayOf(d.creata)))||(d.meeting&&inP(d.meeting))).filter(([,d])=>!sel||d.stato===sel).sort((a,b)=>(b[1].meeting||"").localeCompare(a[1].meeting||""));
+  const rows6=list.map(([id,d])=>{
+    const esitoData=d.stato==="fatta"||d.stato==="saltata"?(d.meeting?fmtD(d.meeting):""):d.stato==="persa"?(d.statoAt?fmtD(dayOf(d.statoAt)):""):d.stato==="riprogrammare"?"":"";
+    let rip=""; const tk=[...tById].find(([tid])=>tid.startsWith("noshow_"+id+"_"));
+    if(tk) rip=teamName(tk[1].by)+(tk[1].fatto?" ✓ fatto"+(tk[1].fattoAt?" il "+fmtD(dayOf(tk[1].fattoAt)):""):" · da fare");
+    const az=d.aid&&S.az.has(d.aid)?{html:'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>'}:(d.azienda||d.nome);
+    return [az,d.creata?fmtD(dayOf(d.creata)):"",d.sdr?teamName(d.sdr):"non attribuita",d.ae?teamName(d.ae):(d.ae_nome||"—"),{html:demoPill(d)},d.meeting?fmtD(d.meeting):"",esitoData,d.meetingPrec?fmtD(d.meetingPrec):(d.stato==="riprogrammare"&&d.meeting?fmtD(d.meeting):""),rip];
+  });
+  const csv6=rows6.map(r=>r.map((x,i)=>i===4?(DSTATO[list[rows6.indexOf(r)][1].stato]||[""])[0]:(x&&x.html?(list[rows6.indexOf(r)][1].azienda||""):x)));
+  h+='<div id="demoTbl">'+repTable("demo","Demo con esito","demo prese o in calendario nel periodo · data esito: fatta/no show = giorno della demo, annullata = giorno in cui è stata annullata in Attio",["Azienda","Presa il","SDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"],rows6)+'</div>';
+  S.repT.demo=[["Azienda","Presa il","SDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"]].concat(csv6);
+  return {h,from,to};
+}
+
 function renderReport(){
   const day=S.repDay||today();
   const r=buildReport(day);
-  let h='<div class="stack"><div class="toolbar"><h1>Report del giorno</h1><input type="date" id="repDay" style="width:auto" max="'+today()+'"></div>';
+  let h='<div class="stack"><div class="toolbar"><h1>Report</h1></div>';
+  if(S.isOwner){
+    const A=adminReport();
+    h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><b>Periodo</b><label class="lbl">dal <input type="date" id="rFrom" style="width:auto" max="'+today()+'"></label><label class="lbl">al <input type="date" id="rTo" style="width:auto" max="'+today()+'"></label><button class="btn mini" data-rp="0">Oggi</button><button class="btn mini" data-rp="6">7 giorni</button><button class="btn mini" data-rp="29">30 giorni</button><span class="sp"></span><label class="lbl">Stato demo <select id="rDst" style="width:auto"><option value="">Tutti</option>'+Object.keys(DSTATO).map(k=>'<option value="'+k+'">'+esc(DSTATO[k][0])+'</option>').join("")+'</select></label></div></div>';
+    h+=A.h; S.rep.from=A.from; S.rep.to=A.to;
+  }
+  h+='<div class="panel stack"><div class="toolbar"><h2>Testo del report del giorno</h2><input type="date" id="repDay" style="width:auto" max="'+today()+'"><button class="btn" id="copyRep">Copia testo</button></div>';
   h+='<div class="kpis k3"><div class="kpi hi"><span class="lbl">Chiamate</span><b>'+r.calls+'</b></div><div class="kpi"><span class="lbl">SDR attivi</span><b>'+Object.keys(r.per).length+'</b></div><div class="kpi"><span class="lbl">Demo fissate</span><b>'+r.demo.length+'</b></div></div>';
-  h+='<div class="panel stack"><div class="toolbar"><h2>Testo del report</h2><button class="btn" id="copyRep">Copia testo</button></div><pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div></div>';
+  h+='<pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div></div>';
   app.innerHTML=h;
   $("#repDay").value=day; $("#repTxt").textContent=r.txt;
   $("#repDay").addEventListener("change",e=>{ S.repDay=e.target.value; renderReport(); });
   $("#copyRep").addEventListener("click",()=>{ navigator.clipboard.writeText(r.txt).then(()=>toast("Report copiato"),()=>{ const rg=document.createRange(); rg.selectNodeContents($("#repTxt")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(rg); toast("Testo selezionato: copialo"); }); });
+  if(S.isOwner){
+    $("#rFrom").value=S.rep.from; $("#rTo").value=S.rep.to; $("#rDst").value=S.rep.dstato||"";
+    $("#rFrom").addEventListener("change",e=>{ S.rep.from=e.target.value; if(S.rep.to&&S.rep.from>S.rep.to) S.rep.to=S.rep.from; renderReport(); });
+    $("#rTo").addEventListener("change",e=>{ S.rep.to=e.target.value; if(S.rep.from&&S.rep.from>S.rep.to) S.rep.from=S.rep.to; renderReport(); });
+    $("#rDst").addEventListener("change",e=>{ S.rep.dstato=e.target.value; renderReport(); });
+    app.querySelectorAll("[data-rp]").forEach(b=>b.addEventListener("click",()=>{ S.rep.to=today(); S.rep.from=ymd(new Date(Date.now()-(+b.dataset.rp)*864e5)); renderReport(); }));
+    app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-"+b.dataset.csv+"-"+S.rep.from+"_"+S.rep.to,S.repT[b.dataset.csv])));
+  }
 }
 
 
@@ -1135,6 +1227,8 @@ async function restoreContact(c){
 function renderOggi(){
   const day=today(); const n=goalFor(day); const mine=myList(day);
   let h='<div class="stack"><div><h1>Oggi</h1><div class="muted">'+esc(new Date().toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}))+'</div></div>';
+  let instOff=false; try{ instOff=localStorage.getItem("ponteInstOff")==="1"; }catch(e){}
+  if(!STANDALONE&&!instOff) h+='<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><img src="/icon-192.png" width="28" height="28" alt="" style="border-radius:7px"><span>Installa Ponte come app sul computer e sul telefono.</span><a class="btn mini pri" href="#installa">⬇ Come installarla</a><button class="btn mini" id="instOff">Non ora</button></div>';
   // obiettivo e preparazione del piano
   h+='<div class="panel stack">';
   if(!mine){
@@ -1164,6 +1258,7 @@ function renderOggi(){
   h+='</div>';
   h+='</div>';
   app.innerHTML=h;
+  const io=$("#instOff"); if(io) io.addEventListener("click",()=>{ try{ localStorage.setItem("ponteInstOff","1"); }catch(e){} renderOggi(); });
   const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
   const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
   const fp=$("#fillPlan"); if(fp) fp.addEventListener("click",()=>{ fp.disabled=true; const P=dayPlan(); buildList(true,Math.max(0,P.cap-P.items.length)); });

@@ -155,6 +155,13 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       else if (/lost/i.test(doc.stage)) doc.stato = "persa";
       else if (doc.meeting && doc.meeting < today) doc.stato = "verificare";
       else doc.stato = "attiva";
+      // storia degli stati e data in cui è cambiato l'ultimo (per il report: fatta il, annullata il, ecc.)
+      const nowIso = new Date().toISOString();
+      const storia = Array.isArray(prev.storia) ? prev.storia.slice() : [];
+      if (prev.stato !== doc.stato) storia.push({ stato: doc.stato, at: nowIso, meeting: doc.meeting || "" });
+      doc.storia = storia.slice(-20);
+      doc.statoAt = prev.stato === doc.stato ? (prev.statoAt || doc.creata) : (prev.stato ? nowIso : doc.creata);
+      doc.meetingPrec = prev.meeting && doc.meeting && prev.meeting !== doc.meeting ? prev.meeting : (prev.meetingPrec || "");
       await putDoc("demo", id, doc); nd++;
       if (d.company_id && aid) await saveLink("company", aid, d.company_id);
       // No show o da riprogrammare: task per l'SDR che l'aveva presa (uno per esito)

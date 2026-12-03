@@ -130,3 +130,7 @@ Apri http://localhost:3000.
 ## App installabile (PWA)
 - Manifest `public/manifest.webmanifest`, icone `icon-192/512.png`, `apple-touch-icon.png`, service worker `public/sw.js` (pagina offline per le navigazioni; API mai in cache).
 - Nel CRM il tasto "⬇ App" in alto apre #installa con i passaggi per Mac (Chrome/Edge o Safari › Aggiungi al Dock), Android e iPhone.
+
+## Report per admin
+- Pagina Report, periodo a scelta (oggi, 7, 30 giorni o date libere), ogni tabella scaricabile in CSV: chiamate per giorno e per SDR, esiti per giorno, demo prese per giorno, produttività SDR, demo per AE, demo con esito (data demo, data esito, data originale se spostata, SDR con il task per rifissarla).
+- Le demo che arrivano da Attio ora tengono la storia degli stati (`storia`, `statoAt`, `meetingPrec`).
