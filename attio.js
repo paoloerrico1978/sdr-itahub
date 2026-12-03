@@ -161,7 +161,7 @@ async function handle(job) {
     return;
   }
   if (job.kind === "task_status") {
-    const id = await link("task", p.tid);
+    const id = p.attio_id || await link("task", p.tid);
     if (!id) { const err = new Error("Task non ancora creato in Attio"); err.retry = true; throw err; }
     await call("PATCH", "/tasks/" + id, { data: { is_completed: !!p.done } });
   }
@@ -180,6 +180,8 @@ async function onWrite({ col, id, prev, next, user }) {
     }
   }
   // i richiami nati da un esito "Da richiamare" hanno già il loro task su Attio
+  // task arrivati da Attio: si rimanda solo il "fatto"
+  if (col === "task" && next && next.attio_id && prev && !!prev.fatto !== !!next.fatto) await enqueue("task_status", { tid: id, attio_id: next.attio_id, done: !!next.fatto });
   if (col === "task" && next && !next.noAttio) {
     if (!prev) await enqueue("task_create", { tid: id, task: next, user: u });
     else if (!!prev.fatto !== !!next.fatto) await enqueue("task_status", { tid: id, done: !!next.fatto });

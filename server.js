@@ -37,7 +37,7 @@ const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
-  contatti: "admin", assegna: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
+  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
 };
 
 async function migrate() {
@@ -518,7 +518,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       const prev = tr[0] ? tr[0].data : null;
       if (prev && prev.fatto) continue;
-      const task = { tipo: "azienda", testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: plan.campagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
+      const task = { tipo: "azienda", noAttio: true, testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: plan.campagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
       await putDoc("task", tid, task, client); taskCount++;
       if (!prev) newTasks.push({ tid, task, uid });
     }
@@ -532,6 +532,10 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   }
   res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
+
+// ---------- Ponte Attio via connettore (senza chiave API) ----------
+const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
+app.get("/api/bridge/status", needAdmin, wrap(async (req, res) => res.json(await bridgeApi.status())));
 
 // ---------- Attio (admin) ----------
 app.get("/api/attio/status", needAdmin, wrap(async (req, res) => res.json(await attio.status())));

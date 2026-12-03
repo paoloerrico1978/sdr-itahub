@@ -170,7 +170,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .own.me{background:var(--accent-soft);color:var(--accent);box-shadow:none}
 .own.free{font-weight:500}
 .tipo{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px;background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
-.tipo.t-richiama{background:#fff4e5;color:#a15c00;box-shadow:none}.tipo.t-azienda{background:#efe8ff;color:#5b2bd1;box-shadow:none}.tipo.t-contatto{background:#e6f6ee;color:#13795b;box-shadow:none}.tipo.t-sopprimere{background:var(--bad-soft);color:var(--bad);box-shadow:none}.tipo.t-nonint{background:#e8f1fb;color:#1f5fa8;box-shadow:none}
+.tipo.t-richiama{background:#fff4e5;color:#a15c00;box-shadow:none}.tipo.t-azienda{background:#efe8ff;color:#5b2bd1;box-shadow:none}.tipo.t-contatto{background:#e6f6ee;color:#13795b;box-shadow:none}.tipo.t-sopprimere{background:var(--bad-soft);color:var(--bad);box-shadow:none}.tipo.t-nonint{background:#e8f1fb;color:#1f5fa8;box-shadow:none}.tipo.t-ae{background:#fde8f3;color:#a3216b;box-shadow:none}.tipo.t-noshow{background:var(--bad-soft);color:var(--bad);box-shadow:none}
 .nocamp{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--bad-soft);color:var(--bad)}
 .s-sopp{background:var(--bg);color:var(--muted);text-decoration:line-through}
 .dhead{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -347,6 +347,7 @@ function renderDash(){
    +'<a class="kpi" href="#aziende" data-fa="demo"><span class="lbl">Demo fissate</span><b>'+ca.demo+'</b><span class="mini muted">'+ca.int+' aziende interessate</span></a>'
    +'</div>';
   h+=goalsSummary();
+  h+=demoPanel();
   h+='<div class="grid2"><div class="panel stack"><div class="sec-t"><h2>Aziende</h2><span class="muted mini">'+lavA+' lavorate su '+totA+'</span></div>'+bars(["nuovo",...ESITI_A.map(e=>e.k)],ca,totA,labA)+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti</h2><span class="muted mini">'+lavC+' lavorati su '+totC+'</span></div>'+bars(["nuovo",...ESITI_C.map(e=>e.k)],cc,totC,labC)+'</div></div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Chiamate per SDR</h2>';
@@ -801,8 +802,24 @@ async function toggleTask(id,done){
   catch(e){ failSave(e); render(true); }
 }
 
+// ---------- Demo da Attio (prese con calic) ----------
+function demoPanel(){
+  const all=[...(S.demo||new Map()).values()]; if(!all.length) return '<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio</span></div><div class="muted mini">Ancora nessuna demo arrivata da Attio. Si aggiornano ogni ora.</div></div>';
+  const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
+  const per=new Map(); for(const d of all){ const k=d.sdr||"_"; const p=per.get(k)||{oggi:0,sett:0,mese:0,tot:0,noshow:0}; const day=d.creata?dayOf(d.creata):""; p.tot++; if(day===t)p.oggi++; if(day>=wk)p.sett++; if(day>=mese)p.mese++; if(/no.?show/i.test(d.outcome||""))p.noshow++; per.set(k,p); }
+  let h='<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio, aggiornate ogni ora</span></div>';
+  h+='<table class="tbl"><thead><tr><th>Presa da</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Mese</th><th class="r">Totali</th><th class="r">No show</th></tr></thead><tbody>';
+  for(const [k,p] of [...per].sort((a,b)=>b[1].tot-a[1].tot)) h+='<tr><td>'+(k==="_"?'<span class="muted">Non attribuita</span>':esc(teamName(k)))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.mese+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.noshow+'</td></tr>';
+  h+='</tbody></table><h3>Ultime demo</h3><div class="list">';
+  for(const d of all.sort((a,b)=>(b.creata||"").localeCompare(a.creata||"")).slice(0,12)){
+    h+='<div class="item"><span class="nm">'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome))+'</span><span class="rt">'+(d.outcome?'<span class="pill'+(/no.?show/i.test(d.outcome)?' s-no':'')+'">'+esc(d.outcome)+'</span>':'<span class="pill">'+esc(d.stage||"")+'</span>')+'</span>'
+      +'<span class="sub">presa '+esc(d.creata?fmtDT(d.creata):"")+' da <b>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</b>'+(d.sdrFrom==="crm"?' <span class="muted">(dal CRM)</span>':'')+' · AE <b>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</b>'+(d.meeting?' · demo il '+esc(fmtD(d.meeting)):'')+(d.url?' · <a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</span></div>';
+  }
+  return h+'</div></div>';
+}
+
 // ---------- Tipi di task e scheda di lavoro (chiama e vai avanti) ----------
-const TIPI=[["richiama","Richiama"],["azienda","Nuova azienda"],["contatto","Nuovo contatto"],["sopprimere","Contatto da sopprimere"],["nonint","Non interessato: riprova"]];
+const TIPI=[["richiama","Richiama"],["azienda","Nuova azienda"],["contatto","Nuovo contatto"],["sopprimere","Contatto da sopprimere"],["nonint","Non interessato: riprova"],["ae","Da AE"],["noshow","No show"]];
 const LT=Object.fromEntries(TIPI);
 function tipoOf(t){ return t.tipo||(t.import?"azienda":(t.cid?"richiama":"")); }
 function tipoTag(t){ const k=tipoOf(t); return k?'<span class="tipo t-'+esc(k)+'">'+esc(LT[k]||k)+'</span>':''; }
@@ -848,7 +865,7 @@ function renderLavora(tid){
     +(prev?'<a class="btn mini" href="#lavora/'+esc(prev)+'" title="Freccia sinistra">◀ Prec.</a>':'<button class="btn mini" disabled>◀ Prec.</button>')
     +(next?'<a class="btn mini" href="#lavora/'+esc(next)+'" title="Freccia destra">Succ. ▶</a>':'<a class="btn mini" href="#lavora/fine">Fine ▶</a>')+'</div>';
   h+='<div class="panel stack"><div class="dhead">'+tipoTag(t)+(camp?'<span class="camp">'+esc(camp)+'</span>':'')+(t.fatto?'<span class="pill s-demo">Fatto</span>':'')+'<span class="mini muted">'+esc(t.giorno===today()?"oggi":fmtD(t.giorno))+' · '+esc(t.ora||({mattina:"mattina",pomeriggio:"pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.assegnatoDa?' · da '+esc(who(t.assegnatoDa)):'')+'</span></div>';
-  h+='<div class="dtitle">'+esc(t.testo)+'</div>';
+  h+='<div class="dtitle">'+esc(t.testo)+(t.url&&safeUrl(t.url)?' <a class="btn mini" href="'+esc(safeUrl(t.url))+'" target="_blank" rel="noopener">Apri in Attio</a>':'')+'</div>';
   if(a) h+='<div><a class="co-link" href="#a-'+esc(a.aid)+'"><b>'+esc(a.nome)+'</b></a> <span class="muted mini">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</span> '+pillA(stA(a.aid))+(a.web?' · <a class="mini" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'')+(a.lia?' · <a class="mini" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div>';
   if(tipoOf(t)==="sopprimere") h+='<div class="banner">Contatto da sopprimere: verifica e premi <b>Sopprimi contatto</b>. Da quel momento non verrà più proposto.</div>';
   if(tipoOf(t)==="nonint"&&t.cid&&noCampTxt(t.cid)) h+='<div class="banner">Questo contatto non era interessato a: '+noCampTxt(t.cid)+'. Ora lo richiami per <b>'+esc(camp||"un\'altra campagna")+'</b>.</div>';
@@ -1111,7 +1128,7 @@ async function inviteLink(u,btn){
 }
 async function loadAdm(){
   if(S.adm.loading) return; S.adm.loading=true;
-  try{ const [u,a]=await Promise.all([CRM.api("GET","/api/users"),CRM.api("GET","/api/attio/status")]); S.adm.users=u; S.adm.attio=a; }
+  try{ const [u,a,br]=await Promise.all([CRM.api("GET","/api/users"),CRM.api("GET","/api/attio/status"),CRM.api("GET","/api/bridge/status").catch(()=>null)]); S.adm.users=u; S.adm.attio=a; S.adm.bridge=br; }
   catch(e){ toast(e.message); }
   S.adm.loading=false; if(route().startsWith("admin")) render(true);
 }
@@ -1146,8 +1163,11 @@ function adminExtraHTML(sub){
   h+='<div class="panel stack"><div class="sec-t"><h2>Attio</h2><span class="muted mini">chiamate, esiti, note e task vengono copiati su Attio</span></div>';
   if(!a) h+='<div class="muted">Caricamento…</div>';
   else {
-    if(!a.configured) h+='<div class="banner">Non collegato: aggiungi la variabile ATTIO_API_KEY su Railway (vedi la guida nel README).</div>';
-    else h+='<div class="kpis"><div class="kpi"><span class="lbl">Inviati (24 h)</span><b>'+a.done24h+'</b><span class="mini muted">'+a.done+' in totale</span></div><div class="kpi"><span class="lbl">In coda</span><b>'+a.pending+'</b></div><div class="kpi"><span class="lbl">Errori</span><b>'+a.failed+'</b></div><div class="kpi"><span class="lbl">Stato</span><b style="font-size:18px">'+(a.paused?"In pausa":"Attivo")+'</b></div></div>';
+    const br=S.adm.bridge;
+    if(!a.configured&&br&&br.configured) h+='<div>Collegato tramite il <b>connettore Attio</b>: un giro ogni ora invia chiamate, note e task e riporta demo, no show e task degli AE.<div class="mini muted">Ultimo invio: '+esc(br.bridge_out?fmtDT(br.bridge_out):"mai")+' · ultima lettura da Attio: '+esc(br.bridge_in?fmtDT(br.bridge_in):"mai")+'</div></div>';
+    else if(!a.configured) h+='<div class="banner">Non collegato: manca il ponte con il connettore (variabile BRIDGE_TOKEN su Railway).</div>';
+    if(!a.configured&&br&&br.configured) h+='<div class="kpis"><div class="kpi"><span class="lbl">Inviati (24 h)</span><b>'+a.done24h+'</b><span class="mini muted">'+a.done+' in totale</span></div><div class="kpi"><span class="lbl">In coda</span><b>'+a.pending+'</b></div><div class="kpi"><span class="lbl">Errori</span><b>'+a.failed+'</b></div></div>';
+    else if(a.configured) h+='<div class="kpis"><div class="kpi"><span class="lbl">Inviati (24 h)</span><b>'+a.done24h+'</b><span class="mini muted">'+a.done+' in totale</span></div><div class="kpi"><span class="lbl">In coda</span><b>'+a.pending+'</b></div><div class="kpi"><span class="lbl">Errori</span><b>'+a.failed+'</b></div><div class="kpi"><span class="lbl">Stato</span><b style="font-size:18px">'+(a.paused?"In pausa":"Attivo")+'</b></div></div>';
     if(S.adm.test) h+='<div class="'+(S.adm.test.ok?'':'banner')+'">'+(S.adm.test.ok?'✅ Collegato al workspace <b>'+esc(S.adm.test.workspace)+'</b>':'Collegamento non riuscito: '+esc(S.adm.test.error||""))+'</div>';
     if(a.errors&&a.errors.length) h+='<div class="mini"><b>Ultimi errori</b><br>'+a.errors.map(e=>esc(fmtDT(e.created_at))+' · '+esc(e.kind)+' · '+esc((e.last_error||"").slice(0,200))).join('<br>')+'</div>';
     h+='<div class="pager"><button class="btn" id="atTest">Prova il collegamento</button><button class="btn" id="atRefresh">Aggiorna</button>'+(a.failed?'<button class="btn" id="atRetry">Riprova gli errori</button>':'')+'</div>';
@@ -1363,6 +1383,7 @@ async function boot(){
   },()=>{ clearTimeout(timer); app.innerHTML='<div class="panel empty">Impossibile leggere i contatti in questo momento.</div>'; });
   const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
   S.assign=new Map(); sub("assegna",S.assign);
+  S.demo=new Map(); sub("demo",S.demo);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
   sub("obiettivi",S.obiettivi);
   sub("config",S.config);

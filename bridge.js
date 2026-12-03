@@ -1,0 +1,186 @@
+"use strict";
+// Ponte con Attio senza chiave API: un agente con il connettore Attio dell'utente
+// legge da qui cosa inviare (outbox), conferma (ack) e porta dentro demo e task degli AE (inbox).
+// Protetto da BRIDGE_TOKEN (header Authorization: Bearer <token>).
+const crypto = require("crypto");
+
+const LC = { nr: "Non risponde", ric: "Da richiamare", int: "Interessato", demo: "Demo fissata", app: "Demo fissata", no: "Non interessato", nref: "Non è il referente", err: "Numero errato" };
+const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target" };
+const TZ = process.env.TZ_CRM || "Europe/Rome";
+
+function domainOf(url) {
+  if (!url) return "";
+  try { return new URL(/^https?:/i.test(url) ? url : "https://" + url).hostname.replace(/^www\./i, "").toLowerCase(); } catch (e) { return ""; }
+}
+function fmtRome(iso) { try { return new Date(iso).toLocaleString("it-IT", { timeZone: TZ, weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) { return iso; } }
+function romeDay(iso) { try { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); } catch (e) { return ""; } }
+function romeTime(iso) { try { return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)); } catch (e) { return ""; } }
+
+module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
+  const TOKEN = () => (process.env.BRIDGE_TOKEN || "").trim();
+  const auth = (req, res, next) => {
+    const t = TOKEN(); const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!t || got.length !== t.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(t))) return res.status(401).json({ error: "Token del ponte non valido" });
+    next();
+  };
+  const meta = async (k, v) => { await pool.query("INSERT INTO meta(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", [k, v]); };
+
+  async function allContacts() {
+    const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+    const out = []; rows.forEach(r => out.push(...(r.data.items || []))); return out;
+  }
+  async function link(kind, id) { const { rows } = await pool.query("SELECT attio_id FROM attio_links WHERE kind=$1 AND local_id=$2", [kind, id]); return rows[0] ? rows[0].attio_id : null; }
+  async function saveLink(kind, id, attioId) { if (!id || !attioId) return; await pool.query("INSERT INTO attio_links(kind,local_id,attio_id) VALUES($1,$2,$3) ON CONFLICT (kind,local_id) DO UPDATE SET attio_id=EXCLUDED.attio_id", [kind, id, attioId]); }
+
+  async function companyRef(aid, byAid) {
+    const c = byAid.get(aid); if (!c) return null;
+    return { local_id: aid, attio_id: await link("company", aid), name: c.az || "Senza azienda", domain: domainOf(c.web) || null };
+  }
+  async function personRef(c) {
+    if (!c) return null;
+    return { local_id: c.id, attio_id: await link("person", c.id), first_name: c.n || "", last_name: c.c || "", email: c.em || null, phone: c.tel || null, job_title: c.t || null, linkedin: c.li || null };
+  }
+
+  // Traduce un lavoro della coda in azioni semplici per l'agente
+  async function describe(job, byId, byAid) {
+    const p = job.payload; const sdr = { name: (p.user && p.user.name) || "SDR", attio_email: (p.user && p.user.attio_email) || null };
+    const base = { id: Number(job.id), kind: job.kind, created_at: job.created_at, sdr };
+    if (job.kind === "contact_event") {
+      const c = byId.get(p.cid); if (!c) return null;
+      const ev = p.ev; const esito = ev.esito ? (LC[ev.esito] || ev.esito) : "";
+      const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dall'SDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota SDR";
+      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
+        c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
+        ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR"].filter(x => x != null).join("\n");
+      const out = Object.assign(base, { company: await companyRef(c.aid, byAid), person: await personRef(c), note: { parent: "person", title, content, at: ev.at } });
+      if (ev.esito === "ric" && ev.richiamo) out.task = { local_id: "ric_" + job.id, attio_id: await link("task", "ric_" + job.id), content: "Richiamare " + ((c.n || "") + " " + (c.c || "")).trim() + " · " + (c.az || "") + (ev.nota ? " · " + ev.nota.replace(/\s+/g, " ").slice(0, 300) : ""), deadline_at: romeToISO(ev.richiamo, "09:00"), assignee_email: sdr.attio_email, link_to: ["company", "person"] };
+      return out;
+    }
+    if (job.kind === "company_event") {
+      const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) : "";
+      const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
+      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR"].filter(x => x != null).join("\n");
+      return Object.assign(base, { company: await companyRef(p.aid, byAid), person: null, note: { parent: "company", title, content, at: ev.at } });
+    }
+    if (job.kind === "task_create") {
+      const t = p.task; const c = t.cid ? byId.get(t.cid) : null;
+      const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora || !t.momento ? "" : " (" + t.momento + ")");
+      return Object.assign(base, { company: t.aid ? await companyRef(t.aid, byAid) : (c ? await companyRef(c.aid, byAid) : null), person: await personRef(c),
+        task: { local_id: p.tid, attio_id: await link("task", p.tid), content, deadline_at: romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), assignee_email: sdr.attio_email, done: !!t.fatto, link_to: ["company", "person"] } });
+    }
+    if (job.kind === "task_status") {
+      const id = p.attio_id || await link("task", p.tid);
+      return Object.assign(base, { status: { task_attio_id: id, done: !!p.done, local_id: p.tid } });
+    }
+    return null;
+  }
+
+  // ---------- OUTBOX: cosa mandare ad Attio ----------
+  app.get("/api/bridge/outbox", auth, wrap(async (req, res) => {
+    const limit = Math.min(200, parseInt(req.query.limit, 10) || 50);
+    const { rows } = await pool.query("SELECT * FROM attio_queue WHERE status='pending' ORDER BY id LIMIT $1", [limit]);
+    const contacts = await allContacts(); const byId = new Map(contacts.map(c => [c.id, c])); const byAid = new Map(); contacts.forEach(c => { if (!byAid.has(c.aid)) byAid.set(c.aid, c); });
+    const items = []; const skip = [];
+    for (const j of rows) { const d = await describe(j, byId, byAid); if (d) items.push(d); else skip.push(j.id); }
+    if (skip.length) await pool.query("UPDATE attio_queue SET status='done',done_at=now(),last_error='saltato: dati mancanti' WHERE id = ANY($1)", [skip]);
+    const { rows: c } = await pool.query("SELECT count(*)::int n FROM attio_queue WHERE status='pending'");
+    // Demo prese dagli SDR del CRM ma senza "sourced_by" in Attio: da scrivere sul deal
+    const { rows: dd } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted AND data->>'sdrFrom'='crm' AND COALESCE(data->>'sourcedWritten','')=''");
+    const { rows: us } = await pool.query("SELECT id,name,attio_email,username FROM users");
+    const byUid = new Map(us.map(u => ["u" + u.id, u]));
+    const deals = dd.map(r => { const u = byUid.get(r.data.sdr); return u ? { doc_id: r.id, deal_id: r.data.deal_id, sdr_name: u.name, sdr_email: u.attio_email || u.username } : null; }).filter(Boolean);
+    await meta("bridge_seen", new Date().toISOString());
+    res.json({ pending: c[0].n, items, deals });
+  }));
+
+  // ack: [{id, ok, error?, company_id?, person_id?, task_id?}]
+  app.post("/api/bridge/ack", auth, wrap(async (req, res) => {
+    const list = Array.isArray(req.body && req.body.results) ? req.body.results : [];
+    let done = 0, failed = 0;
+    for (const r of list) {
+      const { rows } = await pool.query("SELECT * FROM attio_queue WHERE id=$1", [r.id]); const j = rows[0]; if (!j) continue;
+      const p = j.payload;
+      if (r.company_id) { const aid = p.aid || (p.task && p.task.aid) || (p.cid && (await allContacts()).find(c => c.id === p.cid)?.aid); if (aid) await saveLink("company", aid, r.company_id); }
+      if (r.person_id && (p.cid || (p.task && p.task.cid))) await saveLink("person", p.cid || p.task.cid, r.person_id);
+      if (r.task_id) await saveLink("task", j.kind === "task_create" ? p.tid : "ric_" + j.id, r.task_id);
+      if (r.ok) { await pool.query("UPDATE attio_queue SET status='done',done_at=now(),last_error=NULL WHERE id=$1", [r.id]); done++; }
+      else { const att = j.attempts + 1; await pool.query("UPDATE attio_queue SET attempts=$2,status=$3,last_error=$4 WHERE id=$1", [r.id, att, att >= 5 ? "failed" : "pending", String(r.error || "errore").slice(0, 1000)]); failed++; }
+    }
+    for (const id of (Array.isArray(req.body && req.body.deals_done) ? req.body.deals_done : [])) {
+      await pool.query("UPDATE docs SET data=data||'{\"sourcedWritten\":\"1\"}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='demo' AND id=$1", [String(id)]);
+    }
+    await meta("bridge_out", new Date().toISOString());
+    res.json({ ok: true, done, failed });
+  }));
+
+  // ---------- INBOX: demo e task da Attio ----------
+  app.post("/api/bridge/inbox", auth, wrap(async (req, res) => {
+    const b = req.body || {}; const demos = Array.isArray(b.demos) ? b.demos.slice(0, 1000) : []; const tasks = Array.isArray(b.tasks) ? b.tasks.slice(0, 1000) : [];
+    const { rows: us } = await pool.query("SELECT id,name,username,attio_email,role FROM users WHERE active");
+    const uidByEmail = new Map(); const uidByName = new Map();
+    us.forEach(u => { uidByEmail.set(u.username.toLowerCase(), "u" + u.id); if (u.attio_email) uidByEmail.set(u.attio_email.toLowerCase(), "u" + u.id); uidByName.set(u.name.trim().toLowerCase(), "u" + u.id); });
+    const findUid = (email, name) => (email && uidByEmail.get(String(email).toLowerCase())) || (name && uidByName.get(String(name).trim().toLowerCase())) || null;
+    const contacts = await allContacts();
+    const aidByDomain = new Map(), aidByName = new Map(), cidByEmail = new Map();
+    contacts.forEach(c => { const d = domainOf(c.web); if (d) aidByDomain.set(d, c.aid); if (c.az) aidByName.set(c.az.trim().toLowerCase(), c.aid); if (c.em) cidByEmail.set(c.em.toLowerCase(), c); });
+    const { rows: links } = await pool.query("SELECT kind,local_id,attio_id FROM attio_links WHERE kind IN ('company','person','task')");
+    const local = new Map(links.map(l => [l.kind + ":" + l.attio_id, l.local_id]));
+    const matchCompany = x => (x && (local.get("company:" + x.company_id) || (x.company_domain && aidByDomain.get(String(x.company_domain).toLowerCase().replace(/^www\./, ""))) || (x.company_name && aidByName.get(String(x.company_name).trim().toLowerCase())))) || null;
+    const matchPerson = x => { const lid = x && local.get("person:" + x.person_id); if (lid) return contacts.find(c => c.id === lid) || null; return (x && x.person_email && cidByEmail.get(String(x.person_email).toLowerCase())) || null; };
+
+    // Chi ha preso la demo: campo "sourced_by" di Attio se c'è, altrimenti l'ultimo SDR che ha lavorato quell'azienda prima della prenotazione
+    async function lastWorker(aid, cid, before) {
+      const { rows } = await pool.query("SELECT data FROM docs WHERE col='stato' AND NOT deleted AND data->>'aid'=$1", [aid]);
+      let best = null;
+      for (const r of rows) for (const ev of (r.data.storico || [])) { if (!ev.by || (before && ev.at > before)) continue; const score = (r.data.cid === cid ? 1 : 0); if (!best || ev.at > best.at || (ev.at === best.at && score)) best = { at: ev.at, by: ev.by }; }
+      return best ? best.by : null;
+    }
+    let nd = 0, nt = 0;
+    const { rows: oldDemos } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted");
+    const prevDemo = new Map(oldDemos.map(r => [r.id, r.data]));
+    for (const d of demos) {
+      if (!d.deal_id) continue;
+      const id = "d_" + String(d.deal_id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+      const aid = matchCompany(d); const pc = matchPerson(d);
+      const prev = prevDemo.get(id) || {};
+      let sdr = findUid(d.sourced_by_email, d.sourced_by_name) || prev.sdr || null; let sdrFrom = sdr ? (prev.sdrFrom || "attio") : null;
+      if (!sdr && aid) { sdr = await lastWorker(aid, pc && pc.id, d.created_at); if (sdr) sdrFrom = "crm"; }
+      const doc = { deal_id: d.deal_id, nome: d.name || "", stage: d.stage || "", outcome: d.meeting_outcome || "", source: d.source || "", prodotti: d.products || [], creata: d.created_at || prev.creata || new Date().toISOString(),
+        meeting: d.meeting_date || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || "", url: d.url || "", aggiornata: new Date().toISOString() };
+      await putDoc("demo", id, doc); nd++;
+      if (d.company_id && aid) await saveLink("company", aid, d.company_id);
+      // No show: task per l'SDR che l'aveva presa
+      if (doc.outcome && /no.?show/i.test(doc.outcome) && sdr) {
+        const tid = "noshow_" + id;
+        const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
+        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: "No show: riprenotare la demo · " + (doc.azienda || doc.nome), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++; }
+      }
+    }
+    const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id));
+    for (const t of tasks) {
+      if (!t.task_id || crmTaskIds.has(t.task_id)) continue; // nati dal CRM
+      const sdr = (t.assignee_emails || []).map(e => findUid(e)).find(Boolean); if (!sdr) continue;
+      const tid = "attio_" + String(t.task_id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+      const { rows: ex } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
+      const prev = ex[0] ? ex[0].data : null;
+      const lk = (t.linked || [])[0] || {}; const aid = matchCompany(lk) || matchCompany((t.linked || []).find(x => x.company_id || x.company_name) || {}); const pc = matchPerson((t.linked || []).find(x => x.person_id || x.person_email) || {});
+      const giorno = t.deadline_at ? romeDay(t.deadline_at) : romeDay(new Date().toISOString()); const ora = t.deadline_at ? romeTime(t.deadline_at) : "";
+      const doc = Object.assign({}, prev || {}, { tipo: /no.?show/i.test(t.content || "") ? "noshow" : "ae", testo: String(t.content || "Task da Attio").slice(0, 300), giorno, ora: ora && ora !== "00:00" ? ora : "", momento: ora && ora >= "13:00" ? "pomeriggio" : "mattina", campagna: (prev && prev.campagna) || "",
+        by: sdr, assegnatoDa: findUid(t.created_by_email, t.created_by_name) || (prev && prev.assegnatoDa) || null, aid: aid || (pc && pc.aid) || null, cid: pc ? pc.id : null, attio_id: t.task_id, noAttio: true, origine: "attio", url: t.url || "" });
+      if (!prev) { doc.creato = t.created_at || new Date().toISOString(); doc.fatto = !!t.is_completed; }
+      else if (t.is_completed && !prev.fatto) { doc.fatto = true; doc.fattoAt = new Date().toISOString(); }
+      await putDoc("task", tid, doc); nt++;
+    }
+    await meta("bridge_in", new Date().toISOString());
+    res.json({ ok: true, demos: nd, tasks: nt });
+  }));
+
+  // Per il giro dell'agente: email degli utenti del CRM (per filtrare i task di Attio) e ultimi giri
+  app.get("/api/bridge/info", auth, wrap(async (req, res) => {
+    const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");
+    const { rows: m } = await pool.query("SELECT key,value FROM meta WHERE key LIKE 'bridge_%'");
+    res.json({ users: rows, last: Object.fromEntries(m.map(r => [r.key, r.value])) });
+  }));
+
+  return { status: async () => { const { rows: m } = await pool.query("SELECT key,value FROM meta WHERE key LIKE 'bridge_%'"); return Object.assign({ configured: !!TOKEN() }, Object.fromEntries(m.map(r => [r.key, r.value]))); } };
+};
