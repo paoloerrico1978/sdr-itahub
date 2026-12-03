@@ -154,7 +154,7 @@ async function handle(job) {
     const t = p.task; const linked = [];
     if (t.aid) { const co = await ensureCompany(t.aid); if (co) linked.push({ target_object: "companies", target_record_id: co }); }
     if (t.cid) { const c = await contactById(t.cid); if (c) { const pe = await ensurePerson(t.cid, c, linked[0] && linked[0].target_record_id); if (pe) linked.push({ target_object: "people", target_record_id: pe }); } }
-    const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora ? "" : " (" + (t.momento || "mattina") + ")");
+    const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora || !t.momento ? "" : " (" + t.momento + ")");
     const id = await createTask(content, romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), linked, p.user && p.user.attio_email);
     await saveLink("task", p.tid, id);
     if (t.fatto) await call("PATCH", "/tasks/" + id, { data: { is_completed: true } });

@@ -169,8 +169,15 @@ a.phone{color:var(--fg);text-decoration:none}
 .own{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .own.me{background:var(--accent-soft);color:var(--accent);box-shadow:none}
 .own.free{font-weight:500}
+.admnav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.admnav a{padding:6px 12px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
+.admnav a.on{background:var(--accent);color:#fff}
+.admcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.admcard{display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit}
+.admcard:hover{box-shadow:0 0 0 2px var(--accent)}
 .iplan{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .iplan label{display:flex;flex-direction:column;gap:4px}
+.dayrow{display:flex;gap:6px;align-items:center}.dayrow input{flex:1;min-width:0}
 .iplan .lbl{font-size:12px;color:var(--muted);font-weight:600}
 .item.sel{background:var(--accent-soft)}
 .item .pick{position:relative;z-index:2;width:20px;height:20px;accent-color:var(--accent);margin:0 10px 0 0;vertical-align:-4px}
@@ -261,14 +268,14 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 
 function render(force){
   const r=route();
-  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r;
+  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r==="import"?"admin":r;
   ["oggi","task","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
   if(r==="account") return renderAccount();
-  if(r==="admin") return renderAdmin();
+  if(r==="admin"||r.startsWith("admin/")) return renderAdmin(r.slice(6));
   if(r==="import") return renderImport();
-  if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin">Admin</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
+  if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
   if(!force && typing()){ setTimeout(schedule,4000); return; }
   if(r.startsWith("a-")) return renderAzienda(r.slice(2));
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
@@ -277,7 +284,6 @@ function render(force){
   if(r==="report") return renderReport();
   if(r==="oggi") return renderOggi();
   if(r==="task") return renderTaskPage();
-  if(r==="admin") return renderAdmin();
   return renderDash();
 }
 
@@ -671,7 +677,7 @@ function goalFor(day){
   const d=S.obiettivi.get("default"); return d&&Number.isFinite(d.n)?d.n:DEFAULT_GOAL;
 }
 function campagne(){ const c=S.config.get("campagne"); return c&&Array.isArray(c.list)&&c.list.length?c.list:["USER","Signitic"]; }
-function momentoOf(t){ if(t.ora) return t.ora<"13:00"?"mattina":"pomeriggio"; return t.momento==="pomeriggio"?"pomeriggio":"mattina"; }
+function momentoOf(t){ if(t.ora) return t.ora<"13:00"?"mattina":"pomeriggio"; return t.momento==="pomeriggio"?"pomeriggio":t.momento===""&&t.import?"giornata":"mattina"; }
 function myListId(day){ return day+"_"+S.uid; }
 function myList(day){ return S.uid?S.oggiAll().get(myListId(day)):null; }
 function workedOn(aid,day){
@@ -723,7 +729,7 @@ function taskLink(t){
 }
 function taskRow(id,t){
   const day=today(); const late=!t.fatto&&t.giorno<day;
-  const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+(momentoOf(t)==="mattina"?"in mattinata":"nel pomeriggio"));
+  const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+({mattina:"in mattinata",pomeriggio:"nel pomeriggio",giornata:"in giornata"})[momentoOf(t)]);
   const link=taskLink(t);
   return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+'</div>'
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
@@ -789,7 +795,7 @@ function renderOggi(){
     h+='<div class="pager">'+(todo.length?'<a class="btn pri" href="#a-'+esc(todo[0])+'">Inizia dalla prossima ('+todo.length+' rimaste)</a>':'')+'</div>';
     h+='<div class="list">';
     for(const aid of todo.concat(done)){ const a=S.az.get(aid); if(!a) continue; const w=workedOn(aid,day); const tel=a.contacts.filter(c=>c.tel).length;
-      const pl=S.assign&&S.assign.get(aid); const plt=pl&&pl.uid===S.uid&&pl.giorno&&pl.giorno<=day?' <span class="mini muted">'+(pl.campagna?'<span class="camp">'+esc(pl.campagna)+'</span>':'')+(pl.momento==="pomeriggio"?"pomeriggio":"mattina")+'</span>':'';
+      const pl=S.assign&&S.assign.get(aid); const plt=pl&&pl.uid===S.uid&&pl.giorno&&pl.giorno<=day?' <span class="mini muted">'+(pl.campagna?'<span class="camp">'+esc(pl.campagna)+'</span>':'')+esc(pl.momento||"")+'</span>':'';
       h+='<a class="item" href="#a-'+esc(aid)+'"><span class="nm">'+(w?'<span class="done-mark">✓</span> ':'')+esc(a.nome)+plt+'</span><span class="rt">'+pillA(stA(aid))+'</span><span class="sub">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+tel+' con cellulare</span></a>'; }
     h+='</div>';
   }
@@ -799,8 +805,9 @@ function renderOggi(){
   const future=sortTasks([...S.taskOpen].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&t.giorno>day)).slice(0,10);
   resolveNames(tasks.concat(future).flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   h+='<div class="panel stack"><div class="toolbar"><h2>Task di oggi</h2><label class="chk"><input type="checkbox" id="allT"'+(S.showAllTasks?' checked':'')+'> Anche quelli del collega</label></div>';
-  for(const [m,lab] of [["mattina","Mattina"],["pomeriggio","Pomeriggio"]]){
+  for(const [m,lab] of [["mattina","Mattina"],["pomeriggio","Pomeriggio"],["giornata","In giornata"]]){
     const part=tasks.filter(([id,t])=>momentoOf(t)===m);
+    if(m==="giornata"&&!part.length) continue;
     h+='<div class="slot"><h3>'+lab+'</h3><span class="muted mini">'+part.filter(x=>!x[1].fatto).length+' da fare</span></div>';
     h+= part.length?'<div class="list">'+part.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted mini">Niente in programma.</div>';
   }
@@ -843,11 +850,27 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-function renderAdmin(){
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["attio","Attio","Stato del collegamento e degli invii"]];
+function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
+function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
+  sub=(sub||"").replace(/^\//,"");
+  if(!ADM_PAGES.some(p=>p[0]===sub)){
+    if(!S.adm.users&&!S.adm.loading) loadAdm();
+    const info={utenti:S.adm.users?S.adm.users.filter(u=>u.active).length+' utenti attivi':'',obiettivi:goalFor(today())+' aziende oggi per SDR',campagne:campagne().length+' campagne',import:S.contacts.length+' contatti in '+S.azList.length+' aziende',attio:S.adm.attio?(S.adm.attio.configured?(S.adm.attio.failed?S.adm.attio.failed+' errori':'collegato'):'non collegato'):''};
+    let h='<div class="stack"><div><h1>Admin</h1><div class="muted">Solo gli admin vedono questa sezione. Scegli cosa gestire.</div></div><div class="admcards">';
+    for(const [k,l,d] of ADM_PAGES) h+='<a class="panel admcard" href="#admin/'+k+'"><h2>'+esc(l)+'</h2><span class="muted mini">'+esc(d)+'</span>'+(info[k]?'<b class="mini">'+esc(info[k])+'</b>':'')+'</a>';
+    app.innerHTML=h+'</div></div>'; return;
+  }
+  let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>'+admNav(sub);
+  if(sub==="obiettivi"||sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
+  h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
+}
+function adminCoreHTML(sub){
   const w=S.config.get("settimana")||{};
   const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];
-  let h='<div class="stack"><div><h1>Admin</h1><div class="muted">Obiettivi, campagne, utenti, import dei contatti e collegamento ad Attio. Solo gli admin vedono questa sezione.</div></div>';
+  let h='';
+  if(sub==="obiettivi"){
   h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno</h2><span class="muted mini">per ogni SDR, da lunedì a venerdì</span></div><div class="adm-week">';
   for(const [k,l] of days) h+='<label>'+l+'<input type="number" min="0" max="500" inputmode="numeric" data-wd="'+k+'" value="'+(Number.isFinite(w[k])?w[k]:"")+'" placeholder="'+goalFor("default")+'"></label>';
   h+='</div><div class="mini muted">Il sabato e la domenica non si crea nessuna lista. Un giorno lasciato vuoto usa il valore predefinito ('+goalFor("default")+').</div>';
@@ -856,23 +879,25 @@ function renderAdmin(){
   h+='<div class="panel stack"><div class="sec-t"><h2>Giorni speciali</h2><span class="muted mini">un numero diverso per una data precisa</span></div>';
   h+= exc.length?'<div class="list">'+exc.map(([k,v])=>'<div class="task"><span></span><div class="tx">'+esc(fmtD(k))+' · '+v.n+' aziende</div><div class="meta"><button class="btn mini" data-delx="'+esc(k)+'">Rimuovi</button></div></div>').join("")+'</div>':'<div class="muted mini">Nessun giorno speciale impostato.</div>';
   h+='<div class="adm-row"><input type="date" id="exDay" min="'+today()+'" style="width:auto"><input type="number" id="exN" min="0" max="500" placeholder="n." style="width:90px"><button class="btn" id="exAdd">Aggiungi</button></div></div>';
+  }
+  if(sub==="campagne"){
   h+='<div class="panel stack"><div class="sec-t"><h2>Campagne</h2><span class="muted mini">compaiono nella scelta della campagna di ogni task</span></div><div class="chips">'+campagne().map(c=>'<span class="chip" style="cursor:default">'+esc(c)+' <button class="btn mini" data-delc="'+esc(c)+'" aria-label="Rimuovi '+esc(c)+'" style="padding:2px 8px;margin-left:4px">×</button></span>').join("")+'</div>';
   h+='<div class="adm-row"><input type="text" id="newCamp" maxlength="40" placeholder="Nome nuova campagna"><button class="btn pri" id="campAdd">Aggiungi campagna</button></div></div>';
-  h+=adminExtraHTML();
-  h+='</div>';
-  app.innerHTML=h;
-  wireAdminExtra();
+  }
+  return h;
+}
+function wireAdminCore(){
   const cfg=k=>S.db.collection("config").doc(k);
   app.querySelectorAll("input[data-wd]").forEach(inp=>inp.addEventListener("change",async()=>{
     const cur={...(S.config.get("settimana")||{})}; const v=inp.value.trim();
     if(v==="") delete cur[inp.dataset.wd]; else cur[inp.dataset.wd]=Math.max(0,Math.min(500,parseInt(v,10)||0));
     try{ await cfg("settimana").set(cur); S.config.set("settimana",cur); toast("Obiettivo salvato"); }catch(e){ failSave(e); }
   }));
-  $("#defGoal").addEventListener("change",async e=>{ const n=Math.max(0,Math.min(500,parseInt(e.target.value,10)||0)); try{ await S.db.collection("obiettivi").doc("default").set({n,at:new Date().toISOString()}); toast("Valore predefinito salvato"); }catch(err){ failSave(err); } });
-  $("#exAdd").addEventListener("click",async()=>{ const d=$("#exDay").value, v=$("#exN").value.trim(); if(!d||v===""){ toast("Scegli la data e il numero"); return; } try{ await S.db.collection("obiettivi").doc(d).set({n:Math.max(0,Math.min(500,parseInt(v,10)||0)),at:new Date().toISOString()}); toast("Giorno speciale aggiunto"); }catch(e){ failSave(e); } });
+  if($("#defGoal")) $("#defGoal").addEventListener("change",async e=>{ const n=Math.max(0,Math.min(500,parseInt(e.target.value,10)||0)); try{ await S.db.collection("obiettivi").doc("default").set({n,at:new Date().toISOString()}); toast("Valore predefinito salvato"); }catch(err){ failSave(err); } });
+  if($("#exAdd")) $("#exAdd").addEventListener("click",async()=>{ const d=$("#exDay").value, v=$("#exN").value.trim(); if(!d||v===""){ toast("Scegli la data e il numero"); return; } try{ await S.db.collection("obiettivi").doc(d).set({n:Math.max(0,Math.min(500,parseInt(v,10)||0)),at:new Date().toISOString()}); toast("Giorno speciale aggiunto"); }catch(e){ failSave(e); } });
   app.querySelectorAll("[data-delx]").forEach(bt=>bt.addEventListener("click",async()=>{ try{ await S.db.collection("obiettivi").doc(bt.dataset.delx).delete(); toast("Rimosso"); }catch(e){ failSave(e); } }));
   const saveCamps=async list=>{ try{ await cfg("campagne").set({list}); S.config.set("campagne",{list}); toast("Campagne aggiornate"); render(true); }catch(e){ failSave(e); } };
-  $("#campAdd").addEventListener("click",()=>{ const v=$("#newCamp").value.trim(); if(!v) return; const l=campagne(); if(l.includes(v)){ toast("Campagna già presente"); return; } saveCamps(l.concat([v])); });
+  if($("#campAdd")) $("#campAdd").addEventListener("click",()=>{ const v=$("#newCamp").value.trim(); if(!v) return; const l=campagne(); if(l.includes(v)){ toast("Campagna già presente"); return; } saveCamps(l.concat([v])); });
   app.querySelectorAll("[data-delc]").forEach(bt=>bt.addEventListener("click",()=>saveCamps(campagne().filter(c=>c!==bt.dataset.delc))));
 }
 
@@ -899,11 +924,13 @@ async function loadAdm(){
   if(S.adm.loading) return; S.adm.loading=true;
   try{ const [u,a]=await Promise.all([CRM.api("GET","/api/users"),CRM.api("GET","/api/attio/status")]); S.adm.users=u; S.adm.attio=a; }
   catch(e){ toast(e.message); }
-  S.adm.loading=false; if(route()==="admin") render(true);
+  S.adm.loading=false; if(route().startsWith("admin")) render(true);
 }
-function adminExtraHTML(){
+function adminExtraHTML(sub){
   if(!S.adm.users&&!S.adm.loading) loadAdm();
-  let h='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">gli SDR vedono tutto tranne questa sezione</span></div>';
+  let h='';
+  if(sub==="utenti"){
+  h+='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">gli SDR vedono tutto tranne questa sezione</span></div>';
   if(!S.adm.users) h+='<div class="muted">Caricamento…</div>';
   else {
     h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Nome</th><th>Email di accesso</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead><tbody>';
@@ -916,10 +943,15 @@ function adminExtraHTML(){
   h+='<h3>Nuovo utente</h3><div class="adm-row"><input type="text" id="uUser" placeholder="Email di accesso" maxlength="180" autocapitalize="off" inputmode="email"><input type="text" id="uName" placeholder="Nome e cognome (facoltativo)" maxlength="80"><input type="text" id="uPass" placeholder="Password (facoltativa, min 8)" maxlength="100" autocomplete="new-password"></div>';
   h+='<div class="adm-row"><input type="text" id="uEmail" placeholder="Email su Attio, se diversa (per assegnare i task)" maxlength="120" autocapitalize="off"><select id="uRole" style="width:auto">'+roleOpts()+'</select><button class="btn pri" id="uAdd">Crea utente</button></div>';
   h+='<div class="mini muted">Se non metti la password, dopo aver creato l\'utente usa \"Link password\" e mandagli il link: sceglie lui la sua password.</div></div>';
+  }
+  if(sub==="import"){
 
   h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
   h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.<br>Dopo aver scelto il file vedi l\'elenco delle aziende che contiene e decidi tu quali assegnare e a chi, prima di importare. Se il file ha una colonna <b>Assegnato a</b> con l\'email della persona, la uso come punto di partenza.</div>';
   h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Continua</button></div><div id="impMsg" class="mini"></div></div>';
+  if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';
+  }
+  if(sub==="attio"){
 
   const a=S.adm.attio;
   h+='<div class="panel stack"><div class="sec-t"><h2>Attio</h2><span class="muted mini">chiamate, esiti, note e task vengono copiati su Attio</span></div>';
@@ -932,6 +964,7 @@ function adminExtraHTML(){
     h+='<div class="pager"><button class="btn" id="atTest">Prova il collegamento</button><button class="btn" id="atRefresh">Aggiorna</button>'+(a.failed?'<button class="btn" id="atRetry">Riprova gli errori</button>':'')+'</div>';
   }
   h+='</div>';
+  }
   return h;
 }
 let xlsxLib=null;
@@ -1009,8 +1042,9 @@ const RX_SIC=/sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agr
 const RX_SAR=/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function rget(r,names){ for(const n of names){ const k=Object.keys(r).find(k=>k.trim().toLowerCase()===n); if(k&&String(r[k]).trim()!=="") return String(r[k]).trim(); } return ""; }
 function nextWorkday(){ const d=new Date(); if(d.getHours()>=17) d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); return ymd(d); }
-function planTxt(g){ return g.owner&&g.day?'<span class="camp">'+esc(g.camp||"senza campagna")+'</span>'+esc(fmtD(g.day))+' · '+(g.mom==="pomeriggio"?"pomeriggio":"mattina"):""; }
-function setPlan(g,to,P){ g.owner=to; if(to){ g.camp=P.camp; g.day=P.day; g.mom=P.mom; } else { g.camp=""; g.day=""; g.mom=""; } }
+function hasPlan(g){ return !!(g.camp||g.day||g.mom); }
+function planTxt(g){ if(!hasPlan(g)) return ""; return (g.camp?'<span class="camp">'+esc(g.camp)+'</span>':'')+[g.day?esc(fmtD(g.day)):"",g.mom||""].filter(Boolean).join(" · ")+(g.day&&!g.owner?' <span class="muted">(senza SDR: nessun task)</span>':''); }
+function setPlan(g,to,P){ g.owner=to; g.camp=P.camp; g.day=P.day; g.mom=P.mom; }
 function prepImport(fname,rows){
   const groups=new Map(); const emailUid=new Map(); (S.team||[]).forEach(t=>{});
   for(const r of rows){
@@ -1041,29 +1075,30 @@ function impFiltered(){
 }
 function renderImport(){
   if(!S.isOwner){ location.hash="#oggi"; return; }
-  const I=S.imp; if(!I){ app.innerHTML='<div class="panel empty"><h2>Nessun file in preparazione</h2><p><a href="#admin">Torna in Admin</a> e scegli il file da importare.</p></div>'; return; }
+  const I=S.imp; if(!I){ app.innerHTML='<div class="panel empty"><h2>Nessun file in preparazione</h2><p><a href="#admin/import">Torna in Admin › Importa contatti</a> e scegli il file da importare.</p></div>'; return; }
   const F=I.f; const list=impFiltered();
   const nNew=I.groups.filter(g=>!g.aid).length, nOld=I.groups.length-nNew;
   const counts=new Map(); let free=0; for(const g of I.groups){ if(g.owner) counts.set(g.owner,(counts.get(g.owner)||0)+1); else free++; }
   const sdrs=(S.team||[]).filter(t=>t.active);
-  let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>';
+  let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
   h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
   for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(t.name)+': '+counts.get(t.id)+'</span>';
   h+='<span class="own free">Libere: '+free+'</span></div>';
-  const plans=new Map(); for(const g of I.groups) if(g.owner&&g.day){ const k=g.day+"|"+(g.mom||"mattina")+"|"+g.owner+"|"+(g.camp||""); plans.set(k,(plans.get(k)||0)+1); }
+  const plans=new Map(); let noSdr=0; for(const g of I.groups){ if(!g.owner&&hasPlan(g)) noSdr++; if(!(g.owner&&g.day)) continue; const k=g.day+"|"+(g.mom||"")+"|"+g.owner+"|"+(g.camp||""); plans.set(k,(plans.get(k)||0)+1); }
   if(plans.size){ h+='<div class="mini muted">Task che verranno creati per gli SDR:</div><div class="rows">';
-    for(const [k,n] of [...plans].sort((a,b)=>a[0].localeCompare(b[0]))){ const [d,m,u,c]=k.split("|"); h+='<div class="row"><span>'+esc(teamName(u))+'</span><span class="mini">'+(c?'<span class="camp">'+esc(c)+'</span>':'')+esc(fmtD(d))+' · '+m+'</span><span class="n">'+n+'</span></div>'; }
+    for(const [k,n] of [...plans].sort((a,b)=>a[0].localeCompare(b[0]))){ const [d,m,u,c]=k.split("|"); h+='<div class="row"><span>'+esc(teamName(u))+'</span><span class="mini">'+(c?'<span class="camp">'+esc(c)+'</span>':'')+esc(fmtD(d))+(m?' · '+m:'')+'</span><span class="n">'+n+'</span></div>'; }
     h+='</div>'; }
+  if(noSdr) h+='<div class="mini muted">'+noSdr+' aziende hanno campagna, data o orario ma nessun SDR: restano libere e non diventano task.</div>';
   h+='</div>';
   h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(t.name)+'</option>').join("")+'</select></div>';
   h+='<div class="panel stack"><div class="toolbar"><label class="chk"><input type="checkbox" id="iall"> Seleziona le '+list.length+' aziende filtrate</label><span class="muted mini">'+I.sel.size+' selezionate</span></div>';
   const P=I.plan;
   h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select></label>'
     +'<label><span class="lbl">Campagna</span><select id="icamp"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></label>'
-    +'<label><span class="lbl">Giorno dei task</span><input type="date" id="iday"></label>'
-    +'<label><span class="lbl">Orario</span><select id="imom"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
-  h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni azienda assegnata diventa un task "Chiamare …" per l\'SDR nel giorno e nell\'orario scelti, con la campagna.</span></div>';
+    +'<label><span class="lbl">Giorno dei task</span><span class="dayrow"><input type="date" id="iday"><button type="button" class="btn mini" id="inoday" title="Nessuna data">Nessuna</button></span></label>'
+    +'<label><span class="lbl">Orario</span><select id="imom"><option value="">Nessuno</option><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
+  h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni campo è facoltativo. Se scegli SDR e giorno, l\'azienda diventa un task "Chiamare …" per quell\'SDR in quel giorno, con orario e campagna se li indichi.</span></div>';
   h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(t.name)+'</button>').join("")+'</div>';
   h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button> <span class="mini muted">con la campagna, il giorno e l\'orario scelti sopra</span></div></div>';
   h+='<div class="list">';
@@ -1071,7 +1106,7 @@ function renderImport(){
     const cur=g.current&&!g.owner?' · ora di '+esc(teamName(g.current)):'';
     h+='<div class="item'+(I.sel.has(g.key)?' sel':'')+'"><span class="nm"><input type="checkbox" class="pick" data-k="'+esc(g.key)+'"'+(I.sel.has(g.key)?' checked':'')+'>'+esc(g.name)+'</span>'
       +'<span class="rt"><select class="iown" data-k="'+esc(g.key)+'" style="width:auto;padding:6px 8px;font-size:13px"><option value="">'+(g.aid&&g.current?'Lascia com\'è':'Libera')+'</option>'+ownerOpts(false)+'</select></span>'
-      +'<span class="sub">'+esc([g.set,g.cit,g.reg].filter(Boolean).join(" · "))+'</span><span class="sub">'+g.n+' contatti · '+g.tel+' con cellulare · '+(g.aid?'già nel CRM'+cur:'<b>nuova</b>')+'</span>'+(g.owner&&g.day?'<span class="sub">'+planTxt(g)+'</span>':'')+'</div>';
+      +'<span class="sub">'+esc([g.set,g.cit,g.reg].filter(Boolean).join(" · "))+'</span><span class="sub">'+g.n+' contatti · '+g.tel+' con cellulare · '+(g.aid?'già nel CRM'+cur:'<b>nuova</b>')+'</span>'+(hasPlan(g)?'<span class="sub">'+planTxt(g)+'</span>':'')+'</div>';
   }
   h+='</div>';
   if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
@@ -1081,7 +1116,8 @@ function renderImport(){
   $("#ito").value=P.to||""; $("#icamp").value=P.camp; $("#iday").value=P.day; $("#imom").value=P.mom;
   $("#ito").addEventListener("change",e=>P.to=e.target.value);
   $("#icamp").addEventListener("change",e=>P.camp=e.target.value);
-  $("#iday").addEventListener("change",e=>P.day=e.target.value||today());
+  $("#iday").addEventListener("change",e=>P.day=e.target.value||"");
+  $("#inoday").addEventListener("click",()=>{ P.day=""; $("#iday").value=""; });
   $("#imom").addEventListener("change",e=>P.mom=e.target.value);
   $("#iq").value=F.q; $("#ireg").value=F.reg; $("#ishow").value=F.show; $("#ionly").value=F.only;
   $("#iq").addEventListener("input",e=>{F.q=e.target.value; const pos=e.target.selectionStart; renderImport(); const i=$("#iq"); i.focus(); try{ i.setSelectionRange(pos,pos); }catch(x){} });
@@ -1090,15 +1126,15 @@ function renderImport(){
   $("#iall").addEventListener("change",e=>{ if(e.target.checked) list.forEach(g=>I.sel.add(g.key)); else list.forEach(g=>I.sel.delete(g.key)); renderImport(); });
   app.querySelectorAll(".pick[data-k]").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) I.sel.add(cb.dataset.k); else I.sel.delete(cb.dataset.k); renderImport(); }));
   const byKey=new Map(I.groups.map(g=>[g.key,g]));
-  app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ setPlan(byKey.get(sel.dataset.k),sel.value,P); renderImport(); }); });
-  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) setPlan(byKey.get(k),to,P); toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to)+" per "+fmtD(P.day)+" ("+P.mom+")":"lasciate libere")); I.sel.clear(); renderImport(); });
+  app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ byKey.get(sel.dataset.k).owner=sel.value; renderImport(); }); });
+  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) setPlan(byKey.get(k),to,P); toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to):"senza SDR")+[P.camp,P.day?fmtD(P.day):"",P.mom].filter(Boolean).map(x=>" · "+x).join("")); I.sel.clear(); renderImport(); });
   app.querySelectorAll("[data-split]").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.split; if(I.split.has(id)) I.split.delete(id); else I.split.add(id); renderImport(); }));
   $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>setPlan(byKey.get(k),people[i%people.length],P)); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
   const im=$("#imore"); if(im) im.addEventListener("click",()=>{ I.limit+=300; renderImport(); });
-  $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin"; });
+  $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin/import"; });
   $("#ido").addEventListener("click",async()=>{
     const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
-    const assignByCompany={}; for(const g of I.groups) if(g.owner) assignByCompany[g.key]=g.day?{uid:g.owner,campagna:g.camp||"",giorno:g.day,momento:g.mom||"mattina"}:g.owner;
+    const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
       const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany});
       await CRM.sync(); S.imp=null;

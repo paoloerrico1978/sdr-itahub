@@ -400,15 +400,22 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const abc = (req.body.assignByCompany && typeof req.body.assignByCompany === "object") ? req.body.assignByCompany : {};
   // Il valore può essere solo l'utente ("u3") oppure {uid, campagna, momento, giorno}: in quel caso nasce anche il task del giorno per l'SDR
   const planByKey = new Map(); const okUid = new Map();
+  // Ogni campo è facoltativo: SDR, giorno, orario e campagna possono mancare
   for (const [k, v] of Object.entries(abc)) {
-    const uid = v && typeof v === "object" ? v.uid : v;
-    if (!uid) continue;
-    if (!okUid.has(uid)) okUid.set(uid, await validUid(uid));
-    if (!okUid.get(uid)) continue;
+    const uid = (v && typeof v === "object" ? v.uid : v) || null;
+    if (uid) {
+      if (!okUid.has(uid)) okUid.set(uid, await validUid(uid));
+      if (!okUid.get(uid)) continue;
+    }
     const key = String(k).trim().toLowerCase();
-    chosen.set(key, uid);
-    if (v && typeof v === "object" && /^\d{4}-\d{2}-\d{2}$/.test(String(v.giorno || ""))) {
-      planByKey.set(key, { giorno: v.giorno, momento: v.momento === "pomeriggio" ? "pomeriggio" : "mattina", campagna: String(v.campagna || "").slice(0, 60) });
+    if (uid) chosen.set(key, uid);
+    if (v && typeof v === "object") {
+      const plan = {
+        giorno: /^\d{4}-\d{2}-\d{2}$/.test(String(v.giorno || "")) ? v.giorno : "",
+        momento: ["mattina", "pomeriggio"].includes(v.momento) ? v.momento : "",
+        campagna: String(v.campagna || "").slice(0, 60),
+      };
+      if (plan.giorno || plan.momento || plan.campagna) planByKey.set(key, plan);
     }
   }
   const planByAid = new Map(); const nameByAid = new Map();
@@ -431,7 +438,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const oe = pick(r, OWNER_COLS).toLowerCase();
       const exKey = (c.az || "Senza azienda").trim().toLowerCase();
       const ex = aidByName.get(exKey);
-      if (ex && chosen.has(exKey)) { assignByAid.set(ex, chosen.get(exKey)); if (planByKey.has(exKey)) { planByAid.set(ex, planByKey.get(exKey)); nameByAid.set(ex, c.az || "Senza azienda"); } }
+      if (ex && planByKey.has(exKey)) { planByAid.set(ex, planByKey.get(exKey)); nameByAid.set(ex, c.az || "Senza azienda"); }
+      if (ex && chosen.has(exKey)) assignByAid.set(ex, chosen.get(exKey));
       else if (ex && oe && uidByEmail.has(oe)) assignByAid.set(ex, uidByEmail.get(oe));
       else if (ex && oe) unknownOwners.add(oe);
       else if (ex && assignAll && !assignByAid.has(ex)) assignByAid.set(ex, assignAll);
@@ -444,7 +452,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const nk = (c.az || "Senza azienda").trim().toLowerCase();
     if (!aidByName.has(nk)) { maxA++; aidByName.set(nk, "a" + String(maxA).padStart(4, "0")); }
     c.aid = aidByName.get(nk);
-    if (chosen.has(nk)) { assignByAid.set(c.aid, chosen.get(nk)); if (planByKey.has(nk)) { planByAid.set(c.aid, planByKey.get(nk)); nameByAid.set(c.aid, c.az || "Senza azienda"); } }
+    if (planByKey.has(nk)) { planByAid.set(c.aid, planByKey.get(nk)); nameByAid.set(c.aid, c.az || "Senza azienda"); }
+    if (chosen.has(nk)) { assignByAid.set(c.aid, chosen.get(nk)); }
     else {
     const ownerEmail = pick(r, OWNER_COLS).toLowerCase();
     if (ownerEmail) { if (uidByEmail.has(ownerEmail)) assignByAid.set(c.aid, uidByEmail.get(ownerEmail)); else unknownOwners.add(ownerEmail); }
@@ -455,7 +464,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     fresh.push(c);
   }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
-  const newTasks = [];
+  const newTasks = []; let taskCount = 0;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -475,14 +484,17 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     // Aziende con campagna, giorno e momento: assegnazione + task "Chiamare <azienda>" per l'SDR in quel giorno
     const by = "u" + req.user.id, now = new Date().toISOString();
     for (const [aid, plan] of planByAid) {
-      const uid = assignByAid.get(aid);
-      await assignMany([aid], uid, by, client, plan);
+      // senza SDR scelto: tiene l'assegnazione che l'azienda ha già (o la lascia libera) e salva solo il piano
+      let uid = assignByAid.get(aid) || null;
+      if (!uid) { const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]); uid = (ar[0] && ar[0].data.uid) || null; }
+      await putDoc("assegna", aid, Object.assign({ uid, at: now, by }, plan), client);
+      if (!uid || !plan.giorno) continue;
       const tid = "imp_" + aid + "_" + plan.giorno.replace(/-/g, "");
       const { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       const prev = tr[0] ? tr[0].data : null;
       if (prev && prev.fatto) continue;
       const task = { testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: plan.campagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
-      await putDoc("task", tid, task, client);
+      await putDoc("task", tid, task, client); taskCount++;
       if (!prev) newTasks.push({ tid, task, uid });
     }
     await client.query("COMMIT");
@@ -493,7 +505,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const byId = new Map(us.map(u => ["u" + u.id, { name: u.name, attio_email: u.attio_email || (u.username.includes("@") ? u.username : null) }]));
     for (const t of newTasks) attio.onWrite({ col: "task", id: t.tid, prev: null, next: t.task, user: byId.get(t.uid) || null }).catch(e => console.error("attio enqueue", e.message));
   }
-  res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: planByAid.size, unknownOwners: [...unknownOwners].slice(0, 10) });
+  res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 
 // ---------- Attio (admin) ----------
