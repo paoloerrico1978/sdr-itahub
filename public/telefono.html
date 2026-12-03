@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CRM Telefono</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#783afb">
+<link rel="icon" href="/icon-192.png">
+<style>
+:root{--bg:#f8f9fc;--surface:#fff;--fg:#161a26;--muted:#646b7d;--line:#e0e3ec;--accent:#783afb;--accent-ink:#fff;--good:#1f7a3a;--good-bg:#1f9d4a;--warn-soft:#fdf0d9;--warn:#9a5b00;--bad:#c4321f}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0e1017;--surface:#171a24;--fg:#e9ebf3;--muted:#9ba1b4;--line:#2a2f3e;--accent:#a585ff;--accent-ink:#150a33;--good:#6fd08a;--good-bg:#1f9d4a;--warn-soft:#3a2a12;--warn:#f0b45a;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1017;--surface:#171a24;--fg:#e9ebf3;--muted:#9ba1b4;--line:#2a2f3e;--accent:#a585ff;--accent-ink:#150a33;--good:#6fd08a;--good-bg:#1f9d4a;--warn-soft:#3a2a12;--warn:#f0b45a;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,"system-ui","Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:0}
+.muted{color:var(--muted)}.mini{font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:12px 16px;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn:disabled{opacity:.5}
+.call{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:96px;border-radius:20px;background:var(--good-bg);color:#fff;font-size:26px;font-weight:800;text-decoration:none;box-shadow:0 6px 20px rgba(31,157,74,.35)}
+.who{font-size:24px;font-weight:800;overflow-wrap:anywhere}.num{font-size:20px;font-variant-numeric:tabular-nums}
+.ok{color:var(--good);font-weight:700}.ko{color:var(--bad);font-weight:700}
+.banner{background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:14px}
+.dev{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wait{text-align:center;padding:26px 8px}
+.pulse{width:14px;height:14px;border-radius:50%;background:var(--good-bg);display:inline-block;margin-right:8px;animation:p 1.6s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(31,157,74,.6)}70%{box-shadow:0 0 0 14px rgba(31,157,74,0)}100%{box-shadow:0 0 0 0 rgba(31,157,74,0)}}
+@media (prefers-reduced-motion: reduce){.pulse{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><div><h1>📱 Modalità telefono</h1><div class="muted mini" id="me"></div></div><a class="btn" href="/">Apri il CRM</a></div>
+  <div class="card" id="callCard"></div>
+  <div class="card" id="setup"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api=async(m,u,b)=>{ const r=await fetch(u,{method:m,headers:b?{"Content-Type":"application/json"}:{},body:b?JSON.stringify(b):undefined,credentials:"same-origin"}); if(r.status===401){ location.href="/login?dopo=telefono"; throw new Error("login"); } const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Errore"); return j; };
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let current=null, st={key:"",devices:[]}, mySub=null;
+const telHref=t=>"tel:"+String(t).replace(/[^\d+]/g,"");
+
+function showCall(c,auto){
+  if(!c||!c.tel) return;
+  current=c; if(c.id) ls.set("lastCall",String(c.id));
+  renderCall();
+  if(!c.test){ if(navigator.vibrate) navigator.vibrate([200,100,200]); if(auto) setTimeout(()=>{ location.href=telHref(c.tel); },150); }
+}
+function renderCall(){
+  const box=$("#callCard");
+  if(!current){ box.innerHTML='<div class="wait"><div><span class="pulse"></span><b>In attesa di una chiamata</b></div><div class="muted mini" style="margin-top:8px">Sul computer premi 📞 accanto a un contatto: il numero arriva qui e come notifica.</div></div>'; return; }
+  const c=current;
+  if(c.test){ box.innerHTML='<div class="wait"><div class="ok" style="font-size:20px">Prova riuscita 👍</div><div class="muted mini" style="margin-top:8px">Il telefono riceve le chiamate dal computer.</div></div>'; return; }
+  box.innerHTML='<div class="muted mini">Da chiamare adesso</div><div class="who">'+esc(c.nome||c.tel)+'</div>'+(c.az?'<div class="muted">'+esc(c.az)+'</div>':'')+'<div class="num">'+esc(c.tel)+'</div><a class="call" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><div class="muted mini">Finita la chiamata, segna l\'esito sul computer.</div>';
+}
+async function renderSetup(){
+  const box=$("#setup");
+  const supported="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+  let h='<h2 style="margin:0;font-size:18px">Notifiche dal computer</h2>';
+  if(!supported){ box.innerHTML=h+'<div class="banner">Questo browser non riceve notifiche push. Usa Chrome sul telefono Android. Puoi comunque tenere aperta questa pagina: il numero compare qui sopra.</div>'; return; }
+  const perm=Notification.permission;
+  const on=!!mySub&&perm==="granted"&&st.devices.some(d=>d.id===mySub.dbId||true);
+  if(perm==="denied") h+='<div class="banner">Le notifiche per questo sito sono bloccate. In Chrome: tocca il lucchetto accanto all\'indirizzo › Autorizzazioni › Notifiche › Consenti, poi ricarica.</div>';
+  h+='<div>'+(mySub&&perm==="granted"?'<span class="ok">✓ Attive su questo telefono</span>':'<span class="ko">Non attive su questo telefono</span>')+'</div>';
+  if(!(mySub&&perm==="granted")) h+='<button class="btn pri" id="enable">Attiva le chiamate dal computer</button>';
+  else h+='<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="test">Manda una prova</button><button class="btn" id="disable">Disattiva su questo telefono</button></div>';
+  h+='<div class="muted mini">Consiglio: dal menu ⋮ di Chrome scegli <b>Aggiungi a schermata Home</b>, così il CRM Telefono si apre come un\'app.</div>';
+  if(st.devices.length){ h+='<div class="mini muted">Telefoni abbinati al tuo account:</div>'; for(const d of st.devices) h+='<div class="dev"><span class="mini">'+esc(d.label||"Telefono")+'<br><span class="muted">dal '+esc(new Date(d.created_at).toLocaleDateString("it-IT"))+'</span></span><button class="btn mini" data-rm="'+d.id+'">Rimuovi</button></div>'; }
+  box.innerHTML=h;
+  const en=$("#enable"); if(en) en.addEventListener("click",enable);
+  const ts=$("#test"); if(ts) ts.addEventListener("click",async()=>{ ts.disabled=true; try{ const r=await api("POST","/api/phone/call",{tel:"+39 000 000 0000",test:true}); if(!r.sent) alertMsg("Nessun telefono ha ricevuto la prova. Prova a disattivare e riattivare."); }catch(e){ alertMsg(e.message); } ts.disabled=false; });
+  const ds=$("#disable"); if(ds) ds.addEventListener("click",async()=>{ try{ const ep=mySub.endpoint; await mySub.unsubscribe(); mySub=null; const r=await api("POST","/api/phone/unsubscribe",{endpoint:ep}); st.devices=r.devices; renderSetup(); }catch(e){ alertMsg(e.message); } });
+  box.querySelectorAll("[data-rm]").forEach(b=>b.addEventListener("click",async()=>{ const r=await api("POST","/api/phone/unsubscribe",{id:b.dataset.rm}); st.devices=r.devices; await loadSub(); renderSetup(); }));
+}
+function alertMsg(m){ const d=document.createElement("div"); d.className="banner"; d.textContent=m; $("#setup").prepend(d); setTimeout(()=>d.remove(),6000); }
+function b64u(s){ const p="=".repeat((4-s.length%4)%4); const b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(b,c=>c.charCodeAt(0)); }
+async function reg(){ return navigator.serviceWorker.register("/sw.js",{scope:"/"}).then(()=>navigator.serviceWorker.ready); }
+async function loadSub(){ if(!("serviceWorker" in navigator)) return; const r=await reg(); mySub=await r.pushManager.getSubscription(); if(mySub&&Notification.permission==="granted"&&!st.devices.length){ /* riabbina se il server l'ha perso */ const j=await api("POST","/api/phone/subscribe",{sub:mySub.toJSON(),label:label()}); st.devices=j.devices; } }
+function label(){ const ua=navigator.userAgent; const m=ua.match(/Android [\d.]+; ([^;)]+)/); return (m?m[1].replace(/ Build.*$/,""):(/iPhone/.test(ua)?"iPhone":"Telefono"))+" · "+(/Chrome\//.test(ua)?"Chrome":"browser"); }
+async function enable(){
+  const en=$("#enable"); en.disabled=true;
+  try{
+    const p=await Notification.requestPermission(); if(p!=="granted"){ renderSetup(); return; }
+    const r=await reg();
+    mySub=await r.pushManager.getSubscription()||await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(st.key)});
+    const j=await api("POST","/api/phone/subscribe",{sub:mySub.toJSON(),label:label()}); st.devices=j.devices; renderSetup();
+  }catch(e){ en.disabled=false; alertMsg("Non sono riuscito ad attivarle: "+e.message); }
+}
+async function poll(){
+  try{ const j=await api("GET","/api/phone/last"); const c=j.call; if(c&&String(c.id)!==ls.get("lastCall")) showCall(c,false); }catch(e){}
+}
+(async()=>{
+  try{ const me=await api("GET","/api/me"); $("#me").textContent=me.name+" · "+me.username; }catch(e){ return; }
+  const q=new URLSearchParams(location.search);
+  if(q.get("n")){ const c={tel:q.get("n"),nome:q.get("nome")||"",az:q.get("az")||"",id:q.get("id")||"",test:q.get("test")==="1"}; history.replaceState(null,"","/telefono"); showCall(c,q.get("auto")==="1"); } else renderCall();
+  try{ st=await api("GET","/api/phone/status"); }catch(e){}
+  try{ await loadSub(); }catch(e){}
+  renderSetup();
+  if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",e=>{ if(e.data&&e.data.type==="call"&&document.visibilityState==="visible") showCall(e.data.call,false); });
+  setInterval(()=>{ if(document.visibilityState==="visible") poll(); },2500);
+  document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") poll(); });
+})();
+</script>
+</body>
+</html>

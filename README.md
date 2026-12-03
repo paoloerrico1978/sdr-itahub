@@ -120,3 +120,9 @@ Apri http://localhost:3000.
 - I task con un orario restano alla loro ora; gli altri riempiono i posti liberi in quest'ordine: in ritardo, no show, task AE, richiami, aziende con contatti marketing/comunicazione/tech, altre aziende. Quelli del pomeriggio vanno dopo le 14.
 - Se il piano ha meno chiamate dei posti fino alle 18, il tasto "Aggiungi N aziende" allarga la lista. "Inizia a chiamare" apre la scheda task nello stesso ordine.
 - Ruoli prioritari: dal ruolo del contatto (marketing, comunicazione, tech) il CRM mette un tag colorato e una banda laterale, li mostra per primi nella scheda azienda e nella scheda task, e preferisce le aziende che li hanno quando prepara la lista. In Contatti c'è il filtro "Solo marketing, comunicazione, tech".
+
+## Chiama dal telefono
+- Sul computer il tasto 📞 manda il numero al telefono abbinato dello stesso utente: arriva una notifica push "📞 Chiama Nome", toccandola si apre /telefono e parte il compositore (c'è anche un tasto verde grande).
+- Abbinamento una volta sola: sul telefono (Chrome Android) aprire /telefono, entrare e premere "Attiva le chiamate dal computer". Istruzioni e QR nel CRM con il tasto 📱 Telefono in alto.
+- Senza telefoni abbinati, o se il CRM è aperto da cellulare, il 📞 funziona come un normale link tel:.
+- Chiavi VAPID generate al primo avvio e salvate in `meta` (oppure env VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY). Tabelle `push_subs` e `phone_calls`.

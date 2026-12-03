@@ -534,6 +534,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 }));
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
+const phoneApi = require("./phone")({ app, pool, wrap, needUser });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 app.get("/api/bridge/status", needAdmin, wrap(async (req, res) => res.json(await bridgeApi.status())));
 
@@ -546,12 +547,14 @@ app.post("/api/attio/retry", needAdmin, wrap(async (req, res) => { await pool.qu
 const pub = path.join(__dirname, "public");
 app.get("/imposta-password", (req, res) => res.sendFile(path.join(pub, "password.html")));
 app.get("/login", (req, res) => req.user ? res.redirect("/") : res.sendFile(path.join(pub, "login.html")));
+app.get("/telefono", (req, res) => req.user ? res.sendFile(path.join(pub, "telefono.html")) : res.redirect("/login?dopo=telefono"));
+app.get("/sw.js", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.setHeader("Service-Worker-Allowed", "/"); res.sendFile(path.join(pub, "sw.js")); });
 app.get("/", (req, res) => req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"));
 app.use(express.static(pub, { index: false, maxAge: "5m" }));
 
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: "Errore del server" }); });
 
-migrate().then(() => {
+migrate().then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("CRM SDR in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
