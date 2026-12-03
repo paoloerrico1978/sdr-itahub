@@ -1,5 +1,5 @@
 "use strict";
-// CRM SDR: server Express + Postgres con login, ruoli e sincronizzazione Attio.
+// Ponte (CRM SDR): server Express + Postgres con login, ruoli e sincronizzazione Attio.
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
@@ -556,5 +556,5 @@ app.use((err, req, res, next) => { console.error(err); res.status(500).json({ er
 
 migrate().then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
-  app.listen(PORT, () => console.log("CRM SDR in ascolto sulla porta " + PORT));
+  app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

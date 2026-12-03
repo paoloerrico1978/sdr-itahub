@@ -132,7 +132,7 @@ async function handle(job) {
     const lines = [
       "SDR: " + sdr, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
       c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
-      ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR",
+      ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)",
     ];
     await createNote(personId ? "people" : "companies", personId || companyId, title, lines, ev.at);
     if (ev.esito === "ric" && ev.richiamo) {
@@ -146,7 +146,7 @@ async function handle(job) {
     const companyId = await ensureCompany(p.aid); if (!companyId) return;
     const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) : "";
     const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
-    await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR"], ev.at);
+    await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"], ev.at);
     return;
   }
   if (job.kind === "task_create") {

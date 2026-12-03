@@ -1,5 +1,6 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
-<title>CRM SDR</title>
+<title>Ponte</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#783afb"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
 <meta name="robots" content="noindex">
 <script src="/shim.js"></script>
 <style>
@@ -217,9 +218,9 @@ a.phone{color:var(--fg);text-decoration:none}
 </style>
 
 <header class="top"><div class="in">
-  <a class="brand" href="#oggi" aria-label="Positive CRM SDR"><span class="mark" aria-hidden="true">&lt;&gt;</span>Positive<small>CRM SDR</small></a>
+  <a class="brand" href="#oggi" aria-label="Ponte, il CRM SDR di Positive"><span class="mark" aria-hidden="true">&lt;&gt;</span>Ponte<small>Positive · SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱 <span id="phoneSt">Telefono</span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
+  <div class="me"><a href="#installa" id="instLink" class="btn mini" title="Installa Ponte come app" style="padding:5px 9px;text-decoration:none" hidden>⬇ App</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱<span id="phoneSt"></span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
 <main class="wrap" id="app">
@@ -320,6 +321,7 @@ function render(force){
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
   if(r==="account") return renderAccount();
   if(r==="telefono") return renderTelefono();
+  if(r==="installa") return renderInstalla();
   if(r==="admin"||r.startsWith("admin/")) return renderAdmin(r.slice(6));
   if(r==="import") return renderImport();
   if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
@@ -696,7 +698,7 @@ function buildReport(day){
   }
   resolveNames(Object.keys(per));
   const calls=evs.filter(isCall).length;
-  let txt="Report CRM SDR · "+fmtD(day)+"\n\n";
+  let txt="Report Ponte · "+fmtD(day)+"\n\n";
   txt+="Chiamate fatte: "+calls+"\n";
   for(const u of Object.keys(per)){ const p=per[u]; txt+="  · "+whoFull(u)+": "+p.call+" chiamate, "+p.contatti.size+" contatti, "+p.aziende.size+" aziende, "+p.demo+" demo\n"; }
   txt+="\nEsiti contatti:\n"; const ce=Object.keys(cEs); if(!ce.length) txt+="  nessuno\n"; for(const k of ce) txt+="  · "+labC(k==="app"?"demo":k)+": "+cEs[k]+"\n";
@@ -1261,7 +1263,7 @@ async function inviteLink(u,btn){
     m.innerHTML='<div class="box" style="max-width:420px"><h2>Link per '+esc(u.name)+'</h2><div class="mini muted">Mandalo a <b>'+esc(u.username)+'</b>: apre una pagina dove sceglie la sua password. Vale 7 giorni e si usa una volta sola.</div><input type="text" readonly id="invUrl" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px"><div class="pager"><button class="btn pri" id="invCopy">Copia link</button><a class="btn" id="invMail">Apri email</a><button class="btn" id="invClose">Chiudi</button></div></div>';
     document.body.appendChild(m);
     m.querySelector("#invUrl").value=r.url;
-    m.querySelector("#invMail").href="mailto:"+encodeURIComponent(u.username)+"?subject="+encodeURIComponent("Il tuo accesso al CRM SDR")+"&body="+encodeURIComponent("Ciao "+u.name.split(" ")[0]+",\n\nper entrare nel CRM SDR scegli la tua password da questo link (vale 7 giorni):\n"+r.url+"\n\nPoi accedi con la tua email: "+u.username+"\n");
+    m.querySelector("#invMail").href="mailto:"+encodeURIComponent(u.username)+"?subject="+encodeURIComponent("Il tuo accesso a Ponte")+"&body="+encodeURIComponent("Ciao "+u.name.split(" ")[0]+",\n\nper entrare in Ponte (il CRM degli SDR) scegli la tua password da questo link (vale 7 giorni):\n"+r.url+"\n\nPoi accedi con la tua email: "+u.username+"\n");
     const close=()=>m.remove(); m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#invClose").addEventListener("click",close);
     m.querySelector("#invCopy").addEventListener("click",()=>{ const i=m.querySelector("#invUrl"); navigator.clipboard.writeText(r.url).then(()=>toast("Link copiato"),()=>{ i.select(); toast("Link selezionato: copialo"); }); });
     S.adm.users=null; loadAdm();
@@ -1370,16 +1372,41 @@ function editUser(u){
 }
 
 // ---------- Account: cambio password ----------
+// ---------- App installabile ----------
+const STANDALONE=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+let installEv=null;
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});
+addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEv=e; const l=$("#instLink"); if(l) l.hidden=false; });
+addEventListener("appinstalled",()=>{ installEv=null; const l=$("#instLink"); if(l) l.hidden=true; toast("Ponte installato"); });
+{ const l=document.getElementById("instLink"); if(l&&!STANDALONE) l.hidden=false; }
+function whichDevice(){ const u=navigator.userAgent; if(/iPhone|iPad|iPod/.test(u)) return "ios"; if(/Android/.test(u)) return "android"; if(/Macintosh/.test(u)&&/Safari\//.test(u)&&!/Chrome|Chromium|Edg\//.test(u)) return "macsafari"; return "desktop"; }
+function renderInstalla(){
+  const dev=whichDevice();
+  const steps={
+    desktop:['<b>Mac o PC con Chrome o Edge</b>','Clicca l\'icona ⊕ “Installa” a destra nella barra dell\'indirizzo (o il tasto qui sotto, se compare).','Ponte si apre in una finestra sua, con l\'icona nel Dock (Mac) o nella barra delle applicazioni (Windows).'],
+    macsafari:['<b>Mac con Safari</b>','Menu <b>File › Aggiungi al Dock…</b> (Safari 17 o successivo).','Conferma il nome “Ponte”: l\'icona compare nel Dock e si apre come un\'app.'],
+    android:['<b>Android con Chrome</b>','Menu ⋮ › <b>Installa app</b> (o “Aggiungi a schermata Home”), oppure il tasto qui sotto se compare.','Apri Ponte dall\'icona; per far squillare il telefono dal computer vai poi su 📱 Telefono.'],
+    ios:['<b>iPhone o iPad con Safari</b>','Tocca il tasto Condividi (il quadrato con la freccia in su).','Scegli <b>Aggiungi alla schermata Home</b> e conferma “Ponte”. Le notifiche su iPhone funzionano solo dall\'app installata così.']
+  };
+  const order=[dev].concat(["desktop","macsafari","android","ios"].filter(k=>k!==dev));
+  let h='<div class="stack" style="max-width:640px"><div style="display:flex;gap:14px;align-items:center"><img src="/icon-192.png" width="64" height="64" alt="" style="border-radius:14px"><div><h1>Installa Ponte</h1><div class="muted">Ponte diventa un\'app sul computer e sul telefono: icona sua, finestra sua, sempre a portata.</div></div></div>';
+  if(STANDALONE) h+='<div class="banner">Stai già usando Ponte come app installata 👍</div>';
+  h+='<div class="panel stack"><h2>Su questo dispositivo</h2><ol style="margin:0;padding-left:20px;line-height:1.7">'+steps[dev].slice(1).map(x=>'<li>'+x+'</li>').join("")+'</ol>'+(installEv?'<div><button class="btn pri" id="doInstall">⬇ Installa Ponte</button></div>':'')+'</div>';
+  h+='<div class="panel stack"><h2>Sugli altri dispositivi</h2>'+order.slice(1).map(k=>'<div><div>'+steps[k][0]+'</div><ol style="margin:4px 0 0;padding-left:20px;line-height:1.6" class="muted">'+steps[k].slice(1).map(x=>'<li>'+x+'</li>').join("")+'</ol></div>').join("")+'<div class="mini muted">Indirizzo da aprire: <b>'+esc(location.origin)+'</b></div></div></div>';
+  app.innerHTML=h;
+  const b=$("#doInstall"); if(b) b.addEventListener("click",async()=>{ const e=installEv; if(!e) return; e.prompt(); const r=await e.userChoice.catch(()=>null); installEv=null; renderInstalla(); if(r&&r.outcome==="accepted") toast("Ponte installato"); });
+}
+
 // ---------- Chiama dal telefono ----------
 // Sul computer il 📞 non apre FaceTime: manda il numero al telefono abbinato (notifica push + pagina /telefono).
 const IS_MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 S.phone={devices:[],loaded:false};
-async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } const el=$("#phoneSt"); if(el) el.textContent=S.phone.devices.length?"Telefono ✓":"Telefono"; return S.phone; }
+async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } const el=$("#phoneSt"); if(el) el.textContent=S.phone.devices.length?" ✓":""; return S.phone; }
 function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(d.length<6) return null; return S.contacts.find(c=>c.tel&&String(c.tel).replace(/\D/g,"").slice(-9)===d)||null; }
 async function sendToPhone(tel,c){
   const a=c&&c.aid?S.az.get(c.aid):null;
   try{ const r=await CRM.api("POST","/api/phone/call",{tel,nome:c?nome(c):"",az:a?a.nome:(c&&c.az)||"",cid:c?c.id:""});
-    toast(r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"Numero inviato, ma la notifica non è partita: apri CRM Telefono sul cellulare");
+    toast(r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"Numero inviato, ma la notifica non è partita: apri Ponte sul cellulare");
     if(!r.devices){ S.phone.devices=[]; phoneStatus(); } }
   catch(e){ toast(e.message); }
 }
@@ -1394,12 +1421,12 @@ function renderTelefono(){
   const url=location.origin+"/telefono"; const devs=S.phone.devices;
   let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama dal telefono</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
   h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Abbina il tuo telefono (una volta sola)')+'</h2>';
-  h+='<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Sul telefono Android apri <b>Chrome</b> e inquadra questo QR (o vai su <b>'+esc(url)+'</b>).</li><li>Entra con la tua email e password del CRM.</li><li>Tocca <b>Attiva le chiamate dal computer</b> e consenti le notifiche.</li><li>Facoltativo: menu ⋮ › <b>Aggiungi a schermata Home</b>, così hai l\'icona “CRM Telefono”.</li></ol>';
+  h+='<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Sul telefono Android apri <b>Chrome</b> e inquadra questo QR (o vai su <b>'+esc(url)+'</b>).</li><li>Entra con la tua email e password di Ponte.</li><li>Tocca <b>Attiva le chiamate dal computer</b> e consenti le notifiche.</li><li>Facoltativo: menu ⋮ › <b>Aggiungi a schermata Home</b>, così hai l\'icona di Ponte.</li></ol>';
   h+='<div class="qr" id="phQr" style="align-self:flex-start;background:#fff;padding:10px;border-radius:12px">Caricamento…</div>';
   if(devs.length){ h+='<div class="list">'+devs.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="rt"><button class="btn mini" data-rmdev="'+d.id+'">Rimuovi</button></span><span class="sub">abbinato il '+esc(fmtDT(d.created_at))+(d.last_ok?' · ultima notifica '+esc(fmtDT(d.last_ok)):'')+'</span></div>').join("")+'</div>';
     h+='<div class="pager"><button class="btn pri" id="phTest">Manda una prova al telefono</button></div>'; }
   else h+='<div class="mini muted">Finché nessun telefono è abbinato, il 📞 sul computer funziona come prima.</div>';
-  h+='</div><div class="panel stack"><h2>Come si usa</h2><div class="muted">Premi 📞 accanto a un contatto (scheda task, scheda azienda, contatti). Sul telefono compare “📞 Chiama Nome”: toccala e si apre il compositore col numero. Se tieni aperta la pagina CRM Telefono, il numero compare anche lì con un tasto verde grande. L\'esito lo segni sul computer, come sempre.</div></div></div>';
+  h+='</div><div class="panel stack"><h2>Come si usa</h2><div class="muted">Premi 📞 accanto a un contatto (scheda task, scheda azienda, contatti). Sul telefono compare “📞 Chiama Nome”: toccala e si apre il compositore col numero. Se tieni aperta la pagina Telefono di Ponte, il numero compare anche lì con un tasto verde grande. L\'esito lo segni sul computer, come sempre.</div></div></div>';
   app.innerHTML=h;
   loadQR().then(()=>{ const b=$("#phQr"); if(!b) return; b.textContent=""; new window.QRCode(b,{text:url,width:180,height:180,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); }).catch(()=>{ const b=$("#phQr"); if(b) b.textContent=url; });
   const t=$("#phTest"); if(t) t.addEventListener("click",async()=>{ t.disabled=true; try{ const r=await CRM.api("POST","/api/phone/call",{tel:"+39 000 000 0000",test:true}); toast(r.sent?"Prova inviata: guarda il telefono":"Il telefono non ha ricevuto la prova"); }catch(e){ toast(e.message); } t.disabled=false; });

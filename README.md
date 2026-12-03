@@ -1,4 +1,4 @@
-# CRM SDR
+# Ponte · CRM SDR
 
 Mini CRM per gli SDR: login con email e password, ruoli **super admin**, **admin** e **SDR**, aziende con i loro contatti, chiamate ed esiti, note, task per campagna, obiettivi giornalieri e report. Ogni chiamata, esito, nota e task viene copiato in automatico su **Attio**.
 
@@ -126,3 +126,7 @@ Apri http://localhost:3000.
 - Abbinamento una volta sola: sul telefono (Chrome Android) aprire /telefono, entrare e premere "Attiva le chiamate dal computer". Istruzioni e QR nel CRM con il tasto 📱 Telefono in alto.
 - Senza telefoni abbinati, o se il CRM è aperto da cellulare, il 📞 funziona come un normale link tel:.
 - Chiavi VAPID generate al primo avvio e salvate in `meta` (oppure env VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY). Tabelle `push_subs` e `phone_calls`.
+
+## App installabile (PWA)
+- Manifest `public/manifest.webmanifest`, icone `icon-192/512.png`, `apple-touch-icon.png`, service worker `public/sw.js` (pagina offline per le navigazioni; API mai in cache).
+- Nel CRM il tasto "⬇ App" in alto apre #installa con i passaggi per Mac (Chrome/Edge o Safari › Aggiungi al Dock), Android e iPhone.

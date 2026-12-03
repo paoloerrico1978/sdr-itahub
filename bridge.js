@@ -51,7 +51,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dall'SDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota SDR";
       const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
         c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
-        ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR"].filter(x => x != null).join("\n");
+        ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
       const out = Object.assign(base, { company: await companyRef(c.aid, byAid), person: await personRef(c), note: { parent: "person", title, content, at: ev.at } });
       if (ev.esito === "ric" && ev.richiamo) out.task = { local_id: "ric_" + job.id, attio_id: await link("task", "ric_" + job.id), content: "Richiamare " + ((c.n || "") + " " + (c.c || "")).trim() + " · " + (c.az || "") + (ev.nota ? " · " + ev.nota.replace(/\s+/g, " ").slice(0, 300) : ""), deadline_at: romeToISO(ev.richiamo, "09:00"), assignee_email: sdr.attio_email, link_to: ["company", "person"] };
       return out;
@@ -59,7 +59,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     if (job.kind === "company_event") {
       const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) : "";
       const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
-      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR"].filter(x => x != null).join("\n");
+      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
       return Object.assign(base, { company: await companyRef(p.aid, byAid), person: null, note: { parent: "company", title, content, at: ev.at } });
     }
     if (job.kind === "task_create") {

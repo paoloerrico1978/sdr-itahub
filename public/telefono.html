@@ -3,10 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CRM Telefono</title>
-<link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#783afb">
-<link rel="icon" href="/icon-192.png">
+<title>Ponte · Telefono</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#783afb"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
 <style>
 :root{--bg:#f8f9fc;--surface:#fff;--fg:#161a26;--muted:#646b7d;--line:#e0e3ec;--accent:#783afb;--accent-ink:#fff;--good:#1f7a3a;--good-bg:#1f9d4a;--warn-soft:#fdf0d9;--warn:#9a5b00;--bad:#c4321f}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0e1017;--surface:#171a24;--fg:#e9ebf3;--muted:#9ba1b4;--line:#2a2f3e;--accent:#a585ff;--accent-ink:#150a33;--good:#6fd08a;--good-bg:#1f9d4a;--warn-soft:#3a2a12;--warn:#f0b45a;--bad:#ff8a80;color-scheme:dark}}
@@ -34,7 +32,7 @@ h1{font-size:22px;margin:0}
 </head>
 <body>
 <main>
-  <div class="top"><div><h1>📱 Modalità telefono</h1><div class="muted mini" id="me"></div></div><a class="btn" href="/">Apri il CRM</a></div>
+  <div class="top"><div><h1>📱 Modalità telefono</h1><div class="muted mini" id="me"></div></div><a class="btn" href="/">Apri Ponte</a></div>
   <div class="card" id="callCard"></div>
   <div class="card" id="setup"></div>
 </main>
@@ -70,7 +68,7 @@ async function renderSetup(){
   h+='<div>'+(mySub&&perm==="granted"?'<span class="ok">✓ Attive su questo telefono</span>':'<span class="ko">Non attive su questo telefono</span>')+'</div>';
   if(!(mySub&&perm==="granted")) h+='<button class="btn pri" id="enable">Attiva le chiamate dal computer</button>';
   else h+='<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="test">Manda una prova</button><button class="btn" id="disable">Disattiva su questo telefono</button></div>';
-  h+='<div class="muted mini">Consiglio: dal menu ⋮ di Chrome scegli <b>Aggiungi a schermata Home</b>, così il CRM Telefono si apre come un\'app.</div>';
+  h+='<div class="muted mini">Consiglio: dal menu ⋮ di Chrome scegli <b>Aggiungi a schermata Home</b>, così Ponte si apre come un\'app.</div>';
   if(st.devices.length){ h+='<div class="mini muted">Telefoni abbinati al tuo account:</div>'; for(const d of st.devices) h+='<div class="dev"><span class="mini">'+esc(d.label||"Telefono")+'<br><span class="muted">dal '+esc(new Date(d.created_at).toLocaleDateString("it-IT"))+'</span></span><button class="btn mini" data-rm="'+d.id+'">Rimuovi</button></div>'; }
   box.innerHTML=h;
   const en=$("#enable"); if(en) en.addEventListener("click",enable);
