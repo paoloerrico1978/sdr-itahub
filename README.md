@@ -86,6 +86,10 @@ L'invio avviene in sottofondo entro pochi secondi. Se Attio non risponde, il CRM
 
 ---
 
+### Pianificare il lavoro durante l'import
+
+Nella schermata **Importa e assegna**, sopra l'elenco delle aziende, scegli **SDR**, **Campagna**, **Giorno dei task** e **Orario** (mattina o pomeriggio), seleziona le aziende e premi **Assegna le selezionate** (oppure dividile in parti uguali tra più SDR). Per ogni azienda assegnata il CRM crea un task "Chiamare <azienda>" per quell'SDR, in quel giorno e in quella fascia, con la campagna. Il task compare nella pagina **Oggi** dell'SDR sotto Mattina o Pomeriggio, e l'azienda entra nella sua lista del giorno solo quando arriva la data scelta. Il task viene copiato anche su Attio, assegnato all'SDR.
+
 ## Ruoli
 
 - **Super admin:** tutto, compresa la gestione degli altri super admin.

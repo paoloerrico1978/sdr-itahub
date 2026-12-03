@@ -169,6 +169,9 @@ a.phone{color:var(--fg);text-decoration:none}
 .own{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .own.me{background:var(--accent-soft);color:var(--accent);box-shadow:none}
 .own.free{font-weight:500}
+.iplan{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.iplan label{display:flex;flex-direction:column;gap:4px}
+.iplan .lbl{font-size:12px;color:var(--muted);font-weight:600}
 .item.sel{background:var(--accent-soft)}
 .item .pick{position:relative;z-index:2;width:20px;height:20px;accent-color:var(--accent);margin:0 10px 0 0;vertical-align:-4px}
 .bulk{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(20,24,40,.12)}
@@ -677,6 +680,7 @@ function workedOn(aid,day){
   return a.contacts.some(c=>{ const s=S.stato.get(c.id); return s&&(s.storico||[]).some(e=>dayOf(e.at)===day); });
 }
 function takenToday(day){ const set=new Set(); for(const l of S.oggiAll().values()) if(l.day===day&&l.uid!==S.uid) l.aziende.forEach(a=>set.add(a)); return set; }
+function plannedToday(day){ const out=[]; if(!S.assign) return out; for(const [aid,a] of S.assign) if(a&&a.uid===S.uid&&a.giorno&&a.giorno<=day&&stA(aid)==="nuovo"&&S.az.has(aid)) out.push(aid); return out; }
 async function buildList(adjust){
   if(!S.uid){ toast("Serve l'accesso con il tuo account per creare la lista"); return; }
   const day=today(), n=goalFor(day), mine=myList(day);
@@ -688,9 +692,13 @@ async function buildList(adjust){
     if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)&&(!ownerOf(aid)||ownerOf(aid)===S.uid)).slice(0,n);
   }
   const used=new Set([...keep,...taken]);
-  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid));
-  const mineFirst=a=>ownerOf(a.aid)===S.uid?0:1, telFirst=a=>a.contacts.some(c=>c.tel)?0:1;
+  // aziende pianificate per un giorno futuro restano fuori finché non arriva quel giorno
+  const planOf=aid=>{ const a=S.assign&&S.assign.get(aid); return a&&a.uid===S.uid&&a.giorno?a:null; };
+  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid)&&!(planOf(a.aid)&&planOf(a.aid).giorno>day));
+  const mineFirst=a=>{ const p=planOf(a.aid); return p?(p.momento==="pomeriggio"?1:0):ownerOf(a.aid)===S.uid?2:3; }, telFirst=a=>a.contacts.some(c=>c.tel)?0:1;
   fresh.sort((x,y)=>mineFirst(x)-mineFirst(y)||telFirst(x)-telFirst(y));
+  // quelle pianificate per oggi (o rimaste indietro) entrano tutte, anche oltre l'obiettivo
+  for(const a of fresh){ if(planOf(a.aid)&&!keep.includes(a.aid)) keep.push(a.aid); }
   // non prendere aziende già in liste aperte di altri giorni del collega
   const otherOpen=new Set(); for(const l of S.oggiAll().values()) if(l.uid!==S.uid) l.aziende.forEach(a=>otherOpen.add(a));
   for(const a of fresh){ if(keep.length>=n) break; if(!otherOpen.has(a.aid)) keep.push(a.aid); }
@@ -719,7 +727,7 @@ function taskRow(id,t){
   const link=taskLink(t);
   return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+'</div>'
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
-    +'<div class="meta">creato da '+esc(t.by===S.uid?"te":who(t.by))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
+    +'<div class="meta">'+(t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
 }
 function sortTasks(arr){ return arr.sort((a,b)=>(a[1].fatto?1:0)-(b[1].fatto?1:0)||a[1].giorno.localeCompare(b[1].giorno)||(a[1].ora||"99").localeCompare(b[1].ora||"99")); }
 function taskForm(){
@@ -727,7 +735,7 @@ function taskForm(){
 }
 function taskPanel(ref){
   const list=sortTasks([...allTasks()].filter(([id,t])=>(ref.cid?t.cid===ref.cid:t.aid===ref.aid)));
-  resolveNames(list.map(x=>x[1].by));
+  resolveNames(list.flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   let h='<div class="panel stack"><div class="sec-t"><h2>Task</h2><span class="muted mini">promemoria con giorno e ora, compaiono in Oggi</span></div>';
   h+= list.length?'<div class="list">'+list.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted">Nessun task aperto qui.</div>';
   if(S.canWrite) h+=taskForm();
@@ -774,19 +782,22 @@ function renderOggi(){
     const done=mine.aziende.filter(a=>workedOn(a,day));
     const pct=mine.aziende.length?done.length/mine.aziende.length*100:0;
     h+='<div class="goal"><div class="sec-t"><span class="lbl">Obiettivo di oggi</span><span class="muted mini">lista creata '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+done.length+' / '+mine.aziende.length+' aziende</div><div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
-    if(mine.aziende.length!==n && S.canWrite) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna la lista</button></div>';
+    const missing=plannedToday(day).filter(aid=>!mine.aziende.includes(aid));
+    if(missing.length && S.canWrite) h+='<div class="banner">Ti sono state assegnate '+missing.length+' aziende per oggi che non sono ancora nella lista. <button class="btn mini" id="fixList">Aggiungile</button></div>';
+    else if(S.canWrite && (mine.aziende.length<n || (mine.aziende.length>n && !mine.aziende.some(aid=>{ const pl=S.assign&&S.assign.get(aid); return pl&&pl.uid===S.uid&&pl.giorno; })))) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna la lista</button></div>';
     const todo=mine.aziende.filter(a=>!workedOn(a,day));
     h+='<div class="pager">'+(todo.length?'<a class="btn pri" href="#a-'+esc(todo[0])+'">Inizia dalla prossima ('+todo.length+' rimaste)</a>':'')+'</div>';
     h+='<div class="list">';
     for(const aid of todo.concat(done)){ const a=S.az.get(aid); if(!a) continue; const w=workedOn(aid,day); const tel=a.contacts.filter(c=>c.tel).length;
-      h+='<a class="item" href="#a-'+esc(aid)+'"><span class="nm">'+(w?'<span class="done-mark">✓</span> ':'')+esc(a.nome)+'</span><span class="rt">'+pillA(stA(aid))+'</span><span class="sub">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+tel+' con cellulare</span></a>'; }
+      const pl=S.assign&&S.assign.get(aid); const plt=pl&&pl.uid===S.uid&&pl.giorno&&pl.giorno<=day?' <span class="mini muted">'+(pl.campagna?'<span class="camp">'+esc(pl.campagna)+'</span>':'')+(pl.momento==="pomeriggio"?"pomeriggio":"mattina")+'</span>':'';
+      h+='<a class="item" href="#a-'+esc(aid)+'"><span class="nm">'+(w?'<span class="done-mark">✓</span> ':'')+esc(a.nome)+plt+'</span><span class="rt">'+pillA(stA(aid))+'</span><span class="sub">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+tel+' con cellulare</span></a>'; }
     h+='</div>';
   }
   h+='</div>';
   // task del giorno
   const tasks=sortTasks([...allTasks()].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day))));
   const future=sortTasks([...S.taskOpen].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&t.giorno>day)).slice(0,10);
-  resolveNames(tasks.concat(future).map(x=>x[1].by));
+  resolveNames(tasks.concat(future).flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   h+='<div class="panel stack"><div class="toolbar"><h2>Task di oggi</h2><label class="chk"><input type="checkbox" id="allT"'+(S.showAllTasks?' checked':'')+'> Anche quelli del collega</label></div>';
   for(const [m,lab] of [["mattina","Mattina"],["pomeriggio","Pomeriggio"]]){
     const part=tasks.filter(([id,t])=>momentoOf(t)===m);
@@ -808,7 +819,7 @@ function renderOggi(){
 function renderTaskPage(){
   const F=S.taskFilter; const day=today();
   let list=[...allTasks()].filter(([id,t])=>(F.who==="all"||t.by===S.uid)&&(F.done||!t.fatto));
-  resolveNames(list.map(x=>x[1].by));
+  resolveNames(list.flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   const groups=new Map(); for(const c of campagne()) groups.set(c,[]); groups.set("_",[]);
   for(const x of list){ const c=x[1].campagna||"_"; if(!groups.has(c)) groups.set(c,[]); groups.get(c).push(x); }
   let h='<div class="stack"><div class="toolbar"><h1>Task per campagna</h1></div>';
@@ -997,6 +1008,9 @@ function renderAccount(){
 const RX_SIC=/sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agrigento|caltanissetta|enna|marsala|gela|acireale|bagheria/i;
 const RX_SAR=/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function rget(r,names){ for(const n of names){ const k=Object.keys(r).find(k=>k.trim().toLowerCase()===n); if(k&&String(r[k]).trim()!=="") return String(r[k]).trim(); } return ""; }
+function nextWorkday(){ const d=new Date(); if(d.getHours()>=17) d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); return ymd(d); }
+function planTxt(g){ return g.owner&&g.day?'<span class="camp">'+esc(g.camp||"senza campagna")+'</span>'+esc(fmtD(g.day))+' · '+(g.mom==="pomeriggio"?"pomeriggio":"mattina"):""; }
+function setPlan(g,to,P){ g.owner=to; if(to){ g.camp=P.camp; g.day=P.day; g.mom=P.mom; } else { g.camp=""; g.day=""; g.mom=""; } }
 function prepImport(fname,rows){
   const groups=new Map(); const emailUid=new Map(); (S.team||[]).forEach(t=>{});
   for(const r of rows){
@@ -1009,7 +1023,7 @@ function prepImport(fname,rows){
   }
   const existing=new Map(S.azList.map(a=>[a.nome.trim().toLowerCase(),a.aid]));
   for(const g of groups.values()){ g.aid=existing.get(g.key)||null; g.current=g.aid?ownerOf(g.aid):null; }
-  S.imp={fname,rows,groups:[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,"it")),sel:new Set(),f:{q:"",reg:"",show:"all",only:""},split:new Set(),limit:150,hintEmails:true};
+  S.imp={fname,rows,groups:[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,"it")),sel:new Set(),f:{q:"",reg:"",show:"all",only:""},split:new Set(),limit:150,hintEmails:true,plan:{camp:campagne()[0]||"",day:nextWorkday(),mom:"mattina"}};
   // colonna "Assegnato a" come punto di partenza: serve la lista utenti con email (admin)
   if([...groups.values()].some(g=>g.hint)) CRM.api("GET","/api/users").then(us=>{ const m=new Map(); us.forEach(u=>{ m.set(u.username.toLowerCase(),"u"+u.id); if(u.attio_email) m.set(u.attio_email.toLowerCase(),"u"+u.id); }); for(const g of S.imp.groups) if(g.hint&&m.has(g.hint)&&!g.owner) g.owner=m.get(g.hint); if(route()==="import") renderImport(); }).catch(()=>{});
 }
@@ -1036,24 +1050,39 @@ function renderImport(){
   h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
   for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(t.name)+': '+counts.get(t.id)+'</span>';
-  h+='<span class="own free">Libere: '+free+'</span></div></div>';
+  h+='<span class="own free">Libere: '+free+'</span></div>';
+  const plans=new Map(); for(const g of I.groups) if(g.owner&&g.day){ const k=g.day+"|"+(g.mom||"mattina")+"|"+g.owner+"|"+(g.camp||""); plans.set(k,(plans.get(k)||0)+1); }
+  if(plans.size){ h+='<div class="mini muted">Task che verranno creati per gli SDR:</div><div class="rows">';
+    for(const [k,n] of [...plans].sort((a,b)=>a[0].localeCompare(b[0]))){ const [d,m,u,c]=k.split("|"); h+='<div class="row"><span>'+esc(teamName(u))+'</span><span class="mini">'+(c?'<span class="camp">'+esc(c)+'</span>':'')+esc(fmtD(d))+' · '+m+'</span><span class="n">'+n+'</span></div>'; }
+    h+='</div>'; }
+  h+='</div>';
   h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(t.name)+'</option>').join("")+'</select></div>';
   h+='<div class="panel stack"><div class="toolbar"><label class="chk"><input type="checkbox" id="iall"> Seleziona le '+list.length+' aziende filtrate</label><span class="muted mini">'+I.sel.size+' selezionate</span></div>';
-  h+='<div class="adm-row"><select id="ito" style="width:auto"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button></div>';
+  const P=I.plan;
+  h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select></label>'
+    +'<label><span class="lbl">Campagna</span><select id="icamp"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></label>'
+    +'<label><span class="lbl">Giorno dei task</span><input type="date" id="iday"></label>'
+    +'<label><span class="lbl">Orario</span><select id="imom"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
+  h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni azienda assegnata diventa un task "Chiamare …" per l\'SDR nel giorno e nell\'orario scelti, con la campagna.</span></div>';
   h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(t.name)+'</button>').join("")+'</div>';
-  h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button></div></div>';
+  h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button> <span class="mini muted">con la campagna, il giorno e l\'orario scelti sopra</span></div></div>';
   h+='<div class="list">';
   for(const g of list.slice(0,I.limit)){
     const cur=g.current&&!g.owner?' · ora di '+esc(teamName(g.current)):'';
     h+='<div class="item'+(I.sel.has(g.key)?' sel':'')+'"><span class="nm"><input type="checkbox" class="pick" data-k="'+esc(g.key)+'"'+(I.sel.has(g.key)?' checked':'')+'>'+esc(g.name)+'</span>'
       +'<span class="rt"><select class="iown" data-k="'+esc(g.key)+'" style="width:auto;padding:6px 8px;font-size:13px"><option value="">'+(g.aid&&g.current?'Lascia com\'è':'Libera')+'</option>'+ownerOpts(false)+'</select></span>'
-      +'<span class="sub">'+esc([g.set,g.cit,g.reg].filter(Boolean).join(" · "))+'</span><span class="sub">'+g.n+' contatti · '+g.tel+' con cellulare · '+(g.aid?'già nel CRM'+cur:'<b>nuova</b>')+'</span></div>';
+      +'<span class="sub">'+esc([g.set,g.cit,g.reg].filter(Boolean).join(" · "))+'</span><span class="sub">'+g.n+' contatti · '+g.tel+' con cellulare · '+(g.aid?'già nel CRM'+cur:'<b>nuova</b>')+'</span>'+(g.owner&&g.day?'<span class="sub">'+planTxt(g)+'</span>':'')+'</div>';
   }
   h+='</div>';
   if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
   h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">le altre restano libere</span><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido">Conferma e importa</button></div>';
   h+='<div id="iMsg" class="mini"></div></div>';
   app.innerHTML=h;
+  $("#ito").value=P.to||""; $("#icamp").value=P.camp; $("#iday").value=P.day; $("#imom").value=P.mom;
+  $("#ito").addEventListener("change",e=>P.to=e.target.value);
+  $("#icamp").addEventListener("change",e=>P.camp=e.target.value);
+  $("#iday").addEventListener("change",e=>P.day=e.target.value||today());
+  $("#imom").addEventListener("change",e=>P.mom=e.target.value);
   $("#iq").value=F.q; $("#ireg").value=F.reg; $("#ishow").value=F.show; $("#ionly").value=F.only;
   $("#iq").addEventListener("input",e=>{F.q=e.target.value; const pos=e.target.selectionStart; renderImport(); const i=$("#iq"); i.focus(); try{ i.setSelectionRange(pos,pos); }catch(x){} });
   [["ireg","reg"],["ishow","show"],["ionly","only"]].forEach(([id,k])=>$("#"+id).addEventListener("change",e=>{F[k]=e.target.value; renderImport();}));
@@ -1061,19 +1090,19 @@ function renderImport(){
   $("#iall").addEventListener("change",e=>{ if(e.target.checked) list.forEach(g=>I.sel.add(g.key)); else list.forEach(g=>I.sel.delete(g.key)); renderImport(); });
   app.querySelectorAll(".pick[data-k]").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) I.sel.add(cb.dataset.k); else I.sel.delete(cb.dataset.k); renderImport(); }));
   const byKey=new Map(I.groups.map(g=>[g.key,g]));
-  app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ byKey.get(sel.dataset.k).owner=sel.value; renderImport(); }); });
-  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) byKey.get(k).owner=to; toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to):"lasciate libere")); I.sel.clear(); renderImport(); });
+  app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ setPlan(byKey.get(sel.dataset.k),sel.value,P); renderImport(); }); });
+  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) setPlan(byKey.get(k),to,P); toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to)+" per "+fmtD(P.day)+" ("+P.mom+")":"lasciate libere")); I.sel.clear(); renderImport(); });
   app.querySelectorAll("[data-split]").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.split; if(I.split.has(id)) I.split.delete(id); else I.split.add(id); renderImport(); }));
-  $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>byKey.get(k).owner=people[i%people.length]); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
+  $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>setPlan(byKey.get(k),people[i%people.length],P)); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
   const im=$("#imore"); if(im) im.addEventListener("click",()=>{ I.limit+=300; renderImport(); });
   $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin"; });
   $("#ido").addEventListener("click",async()=>{
     const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
-    const assignByCompany={}; for(const g of I.groups) if(g.owner) assignByCompany[g.key]=g.owner;
+    const assignByCompany={}; for(const g of I.groups) if(g.owner) assignByCompany[g.key]=g.day?{uid:g.owner,campagna:g.camp||"",giorno:g.day,momento:g.mom||"mattina"}:g.owner;
     try{
       const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany});
       await CRM.sync(); S.imp=null;
-      toast("Import fatto: "+r.imported+" contatti nuovi, "+r.assigned+" aziende assegnate");
+      toast("Import fatto: "+r.imported+" contatti nuovi, "+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
       location.hash="#aziende";
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });
