@@ -231,8 +231,10 @@ const LA = Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]));
 const BUCKETS=4;
 // Assegnazioni aziende -> SDR
 function ownerOf(aid){ const a=S.assign&&S.assign.get(aid); return a&&a.uid||null; }
-function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.name:(S.names[uid]||"utente"); }
-function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+(t.role!=="sdr"?" ("+(t.role==="superadmin"?"super admin":"admin")+")":"")+'</option>').join(""); }
+// Se due persone hanno lo stesso nome, accanto al nome compare l'email
+function dupName(t){ return t&&(S.team||[]).filter(x=>x.name===t.name).length>1; }
+function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.name+(dupName(t)&&t.username?" ("+t.username+")":""):(S.names[uid]||"utente"); }
+function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+(t.role!=="sdr"?" · "+(t.role==="superadmin"?"super admin":"admin"):"")+'</option>').join(""); }
 function ownerTag(aid){ const o=ownerOf(aid); if(!o) return '<span class="own free">libera</span>'; return '<span class="own'+(o===S.uid?' me':'')+'">👤 '+esc(o===S.uid?"tua":teamName(o))+'</span>'; }
 
 const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",done:false},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
@@ -399,7 +401,7 @@ function renderAziende(){
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
-    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(t.name)+'</option>').join("")+'</select>';
+    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
     h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
     if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
     h+='<div id="items"></div><div id="bulk"></div></div>';
@@ -1268,7 +1270,7 @@ function renderImport(){
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
   h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
-  for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(t.name)+': '+counts.get(t.id)+'</span>';
+  for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(teamName(t.id))+': '+counts.get(t.id)+'</span>';
   h+='<span class="own free">Libere: '+free+'</span></div>';
   const plans=new Map(); let noSdr=0; for(const g of I.groups){ if(!g.owner&&hasPlan(g)) noSdr++; if(!(g.owner&&g.day)) continue; const k=g.day+"|"+(g.mom||"")+"|"+g.owner+"|"+(g.camp||""); plans.set(k,(plans.get(k)||0)+1); }
   if(plans.size){ h+='<div class="mini muted">Task che verranno creati per gli SDR:</div><div class="rows">';
@@ -1276,7 +1278,7 @@ function renderImport(){
     h+='</div>'; }
   if(noSdr) h+='<div class="mini muted">'+noSdr+' aziende hanno campagna, data o orario ma nessun SDR: restano libere e non diventano task.</div>';
   h+='</div>';
-  h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(t.name)+'</option>').join("")+'</select></div>';
+  h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(teamName(t.id))+'</option>').join("")+'</select></div>';
   h+='<div class="panel stack"><div class="toolbar"><label class="chk"><input type="checkbox" id="iall"> Seleziona le '+list.length+' aziende filtrate</label><span class="muted mini">'+I.sel.size+' selezionate</span></div>';
   const P=I.plan;
   h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select></label>'
@@ -1284,7 +1286,7 @@ function renderImport(){
     +'<label><span class="lbl">Giorno dei task</span><span class="dayrow"><input type="date" id="iday"><button type="button" class="btn mini" id="inoday" title="Nessuna data">Nessuna</button></span></label>'
     +'<label><span class="lbl">Orario</span><select id="imom"><option value="">Nessuno</option><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
   h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni campo è facoltativo. Se scegli SDR e giorno, l\'azienda diventa un task "Chiamare …" per quell\'SDR in quel giorno, con orario e campagna se li indichi.</span></div>';
-  h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(t.name)+'</button>').join("")+'</div>';
+  h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(teamName(t.id))+'</button>').join("")+'</div>';
   h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button> <span class="mini muted">con la campagna, il giorno e l\'orario scelti sopra</span></div></div>';
   h+='<div class="list">';
   for(const g of list.slice(0,I.limit)){
