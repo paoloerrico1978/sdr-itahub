@@ -46,6 +46,13 @@ La password presa da `ADMIN_PASSWORD` vale solo al primo accesso: dopo la cambi 
    Per ognuno clicca **Link password**: ottieni un link (valido 7 giorni, usabile una volta) da copiare o mandare con "Apri email". La persona apre il link, sceglie la password ed entra. Lo stesso tasto, **Reset password**, serve se qualcuno la dimentica. L'email di accesso è usata anche per assegnare i task su Attio: se in Attio qualcuno usa un'altra email, cambiala da **Modifica**.
 3. Imposta gli obiettivi da lunedì a venerdì e le campagne.
 
+### Assegnare le aziende agli SDR
+
+- **All'import (import guidato):** in Admin › Importa contatti scegli il file e premi *Continua*. Vedi l'elenco delle aziende del file, con filtri per regione, nuove/già presenti e ricerca. Selezioni le aziende e le assegni a una persona, oppure le dividi in parti uguali tra più SDR, o scegli la persona riga per riga. Poi premi *Conferma e importa*. Se il file ha una colonna `Assegnato a` con l'email della persona, viene usata come punto di partenza.
+- **Dopo:** nella lista Aziende gli admin hanno le caselle di selezione e la barra *Assegna*; nella scheda azienda c'è il campo *Assegnata a*.
+- **Lista del giorno:** ogni SDR riceve prima le aziende rimaste dal giorno prima, poi le sue, poi quelle libere. Le aziende di un collega non gli arrivano mai.
+- In Stats c'è la tabella *Aziende assegnate* con l'avanzamento per persona.
+
 ---
 
 ## 2. Collegare Attio

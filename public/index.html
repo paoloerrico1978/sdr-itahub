@@ -166,6 +166,13 @@ a.phone{color:var(--fg);text-decoration:none}
 .goalset label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);text-align:center}
 .goalset input{text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums}
 .item .done-mark{color:var(--good);font-weight:700}
+.own{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.own.me{background:var(--accent-soft);color:var(--accent);box-shadow:none}
+.own.free{font-weight:500}
+.item.sel{background:var(--accent-soft)}
+.item .pick{position:relative;z-index:2;width:20px;height:20px;accent-color:var(--accent);margin:0 10px 0 0;vertical-align:-4px}
+.bulk{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(20,24,40,.12)}
+.bulk select{width:auto;min-width:160px}
 </style>
 
 <header class="top"><div class="in">
@@ -196,9 +203,14 @@ const ESITI_A = [
 const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata";
 const LA = Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]));
 const BUCKETS=4;
+// Assegnazioni aziende -> SDR
+function ownerOf(aid){ const a=S.assign&&S.assign.get(aid); return a&&a.uid||null; }
+function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.name:(S.names[uid]||"utente"); }
+function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+(t.role!=="sdr"?" ("+(t.role==="superadmin"?"super admin":"admin")+")":"")+'</option>').join(""); }
+function ownerTag(aid){ const o=ownerOf(aid); if(!o) return '<span class="own free">libera</span>'; return '<span class="own'+(o===S.uid?' me':'')+'">👤 '+esc(o===S.uid?"tua":teamName(o))+'</span>'; }
 
 const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",done:false},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
-  fa:{q:"",st:"",reg:"",tel:false,show:40}, fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
+  fa:{q:"",st:"",reg:"",tel:false,own:"",show:40},sel:new Set(), fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
 try{ const v=JSON.parse(localStorage.getItem("crm-f2")||"null"); if(v){ Object.assign(S.fa,v.fa||{},{show:40}); Object.assign(S.fc,v.fc||{},{show:50}); } }catch(e){}
 function saveF(){ try{ localStorage.setItem("crm-f2",JSON.stringify({fa:S.fa,fc:S.fc})); }catch(e){} }
 
@@ -242,7 +254,7 @@ let pending=false;
 function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; render(); }); }
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -252,6 +264,7 @@ function render(force){
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
   if(r==="account") return renderAccount();
   if(r==="admin") return renderAdmin();
+  if(r==="import") return renderImport();
   if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin">Admin</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
   if(!force && typing()){ setTimeout(schedule,4000); return; }
   if(r.startsWith("a-")) return renderAzienda(r.slice(2));
@@ -310,6 +323,13 @@ function renderDash(){
   const us=Object.keys(per);
   if(!us.length) h+='<div class="muted">Ancora nessuna chiamata registrata.</div>';
   else { h+='<table class="tbl"><thead><tr><th>SDR</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Totali</th><th class="r">Demo</th></tr></thead><tbody>'; for(const u of us){ const p=per[u]; h+='<tr><td>'+esc(whoFull(u))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.demo+'</td></tr>'; } h+='</tbody></table>'; }
+  if(S.assign&&S.assign.size){
+    const port=new Map(); let free=0, freeLav=0;
+    for(const a of S.azList){ const o=ownerOf(a.aid); const lav=stA(a.aid)!=="nuovo"; if(!o){ free++; if(lav) freeLav++; continue; } const p=port.get(o)||{tot:0,lav:0,demo:0}; p.tot++; if(lav) p.lav++; if(stA(a.aid)==="demo") p.demo++; port.set(o,p); }
+    h+='<h3>Aziende assegnate</h3><table class="tbl"><thead><tr><th>Persona</th><th class="r">Assegnate</th><th class="r">Lavorate</th><th class="r">Da fare</th><th class="r">Demo</th></tr></thead><tbody>';
+    for(const [o,p] of [...port].sort((x,y)=>teamName(x[0]).localeCompare(teamName(y[0]),"it"))) h+='<tr><td>'+esc(teamName(o))+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.lav+'</td><td class="r">'+(p.tot-p.lav)+'</td><td class="r">'+p.demo+'</td></tr>';
+    h+='<tr><td class="muted">Libere</td><td class="r">'+free+'</td><td class="r">'+freeLav+'</td><td class="r">'+(free-freeLav)+'</td><td class="r">—</td></tr></tbody></table>';
+  }
   h+='<h3>Aziende per regione</h3><div class="rows">';
   for(const r of Object.keys(reg).sort()){ const v=reg[r]; h+='<div class="row"><span>'+esc(r==="Altro"?"Altro / n.d.":r)+'</span><div class="bar"><i class="c-int" style="width:'+(v.lav/v.tot*100)+'%"></i></div><span class="n">'+v.lav+'/'+v.tot+'</span></div>'; }
   h+='</div></div><div class="panel stack"><h2>Richiami da fare</h2>';
@@ -331,6 +351,7 @@ function filtAz(){
     if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(k!==F.st) return false; }
     if(F.reg && (a.reg||"Altro")!==F.reg) return false;
     if(F.tel && !a.contacts.some(c=>c.tel)) return false;
+    if(F.own){ const o=ownerOf(a.aid); if(F.own==="mine"){ if(o!==S.uid) return false; } else if(F.own==="free"){ if(o) return false; } else if(o!==F.own) return false; }
     if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(nome).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
@@ -352,9 +373,14 @@ function renderAziende(){
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
-    h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div><div id="items"></div></div>';
+    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(t.name)+'</option>').join("")+'</select>';
+    h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
+    if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
+    h+='<div id="items"></div><div id="bulk"></div></div>';
     app.innerHTML=h;
-    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#tel").checked=F.tel;
+    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#tel").checked=F.tel; $("#own").value=F.own||"";
+    $("#own").addEventListener("change",e=>{F.own=e.target.value;F.show=40;saveF();renderAziende();});
+    const sa=$("#selAll"); if(sa) sa.addEventListener("change",e=>{ const res=filtAz(); if(e.target.checked) res.forEach(a=>S.sel.add(a.aid)); else S.sel.clear(); renderAziende(); });
     $("#q").addEventListener("input",e=>{F.q=e.target.value;F.show=40;saveF();renderAziende();});
     ["st","reg"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.value;F.show=40;saveF();renderAziende();}));
     $("#tel").addEventListener("change",e=>{F.tel=e.target.checked;F.show=40;saveF();renderAziende();});
@@ -365,12 +391,26 @@ function renderAziende(){
   let h='<div class="list">';
   for(const a of res.slice(0,F.show)){
     const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length; const calls=callsA(a.aid); const tel=a.contacts.filter(c=>c.tel).length;
-    h+='<a class="item" href="#a-'+esc(a.aid)+'"><span class="nm">'+esc(a.nome)+'</span><span class="rt">'+pillA(stA(a.aid))+(calls?'<span>'+calls+' chiamate</span>':'')+'</span><span class="sub">'+esc([a.set,a.cit,a.dip?a.dip+" dip.":""].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+lav+' lavorati · '+tel+' con cellulare</span></a>';
+    const pick=S.isOwner?'<input type="checkbox" class="pick" data-aid="'+esc(a.aid)+'"'+(S.sel.has(a.aid)?' checked':'')+' aria-label="Seleziona '+esc(a.nome)+'">':'';
+    h+='<div class="item'+(S.sel.has(a.aid)?' sel':'')+'"><span class="nm">'+pick+'<a class="stretch" href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a></span><span class="rt">'+pillA(stA(a.aid))+ownerTag(a.aid)+(calls?'<span>'+calls+' chiamate</span>':'')+'</span><span class="sub">'+esc([a.set,a.cit,a.dip?a.dip+" dip.":""].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+lav+' lavorati · '+tel+' con cellulare</span></div>';
   }
   h+='</div>'; if(res.length>F.show) h+='<div style="margin-top:12px;text-align:center"><button class="btn" id="more">Mostra altre ('+(res.length-F.show)+')</button></div>';
   box.innerHTML=h; const m=$("#more"); if(m) m.addEventListener("click",()=>{F.show+=80;renderAziende();});
+  box.querySelectorAll(".pick").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) S.sel.add(cb.dataset.aid); else S.sel.delete(cb.dataset.aid); renderAziende(); }));
+  renderBulk();
 }
 
+function renderBulk(){
+  const b=$("#bulk"); if(!b) return;
+  if(!S.isOwner||!S.sel.size){ b.innerHTML=""; return; }
+  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
+  $("#bulkNone").addEventListener("click",()=>{ S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); });
+  $("#bulkGo").addEventListener("click",async()=>{
+    const uid=$("#bulkTo").value||null; const aids=[...S.sel]; $("#bulkGo").disabled=true;
+    try{ await CRM.api("POST","/api/assign",{aids,uid}); await CRM.sync(); toast(aids.length+" aziende "+(uid?"assegnate a "+teamName(uid):"rese libere")); S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); }
+    catch(e){ toast(e.message); $("#bulkGo").disabled=false; }
+  });
+}
 function filtC(){
   const F=S.fc, q=F.q.trim().toLowerCase(), t=today();
   const out=S.contacts.filter(c=>{
@@ -454,6 +494,7 @@ function renderAzienda(aid){
     +(next?'<a class="btn mini" href="#a-'+esc(next.aid)+'">Azienda succ. ▶</a>':'<button class="btn mini" disabled>Azienda succ. ▶</button>')+'</div>';
   h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Azienda '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="muted">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</div></div>'+pillA(k)+'</div>';
   h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Contatti</span><b>'+a.contacts.length+'</b><span class="mini muted">'+lav+' lavorati</span></div><div class="kpi"><span class="lbl">Chiamate fatte</span><b>'+callsA(aid)+'</b><span class="mini muted">'+(s.chiamate||0)+' al centralino</span></div><div class="kpi"><span class="lbl">Dipendenti</span><b>'+(a.dip!=null?a.dip:"—")+'</b><span class="mini muted">da Apollo</span></div></div>';
+  h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">tocca un nome per aprire la scheda</span></div><div class="list">'+a.contacts.map(c=>contactItem(c,true)).join("")+'</div></div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Feedback azienda</h2>'+roBanner();
@@ -465,6 +506,7 @@ function renderAzienda(aid){
   h+=taskPanel({aid});
   h+='</div>';
   app.innerHTML=h; wireDemo(); wireTasks({aid});
+  const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
   $("#aCall").addEventListener("change",e=>fa.call=e.target.checked);
@@ -643,11 +685,12 @@ async function buildList(adjust){
   if(mine&&adjust){ keep=mine.aziende.slice(); const worked=keep.filter(a=>workedOn(a,day)); const rest=keep.filter(a=>!workedOn(a,day)); keep=worked.concat(rest).slice(0,Math.max(n,worked.length)); }
   if(!mine){ // riporta le aziende non lavorate della lista precedente
     const prev=[...S.oggiAll().values()].filter(l=>l.uid===S.uid&&l.day<day).sort((x,y)=>y.day.localeCompare(x.day))[0];
-    if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)).slice(0,n);
+    if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)&&(!ownerOf(aid)||ownerOf(aid)===S.uid)).slice(0,n);
   }
   const used=new Set([...keep,...taken]);
-  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo");
-  fresh.sort((x,y)=>(y.contacts.some(c=>c.tel)?1:0)-(x.contacts.some(c=>c.tel)?1:0));
+  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid));
+  const mineFirst=a=>ownerOf(a.aid)===S.uid?0:1, telFirst=a=>a.contacts.some(c=>c.tel)?0:1;
+  fresh.sort((x,y)=>mineFirst(x)-mineFirst(y)||telFirst(x)-telFirst(y));
   // non prendere aziende già in liste aperte di altri giorni del collega
   const otherOpen=new Set(); for(const l of S.oggiAll().values()) if(l.uid!==S.uid) l.aziende.forEach(a=>otherOpen.add(a));
   for(const a of fresh){ if(keep.length>=n) break; if(!otherOpen.has(a.aid)) keep.push(a.aid); }
@@ -725,7 +768,7 @@ function renderOggi(){
   h+='<div class="panel stack">';
   if(!mine&&n===0){ h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">Nessuna lista</div><div class="muted">Per oggi non è previsto un obiettivo di aziende.</div></div>'; }
   else if(!mine){
-    h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">'+n+' aziende</div><div class="muted">La lista non è ancora pronta. Prendo prima le aziende rimaste da ieri, poi quelle nuove con un cellulare, senza sovrapporti al collega.</div></div>';
+    h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">'+n+' aziende</div><div class="muted">La lista non è ancora pronta. Prendo prima le aziende rimaste da ieri, poi quelle assegnate a te, poi quelle libere con un cellulare, senza sovrapporti ai colleghi.</div></div>';
     h+='<div>'+(S.canWrite?'<button class="btn pri" id="mkList">Crea la mia lista di oggi</button>':'<span class="muted">Accesso in sola lettura.</span>')+'</div>';
   } else {
     const done=mine.aziende.filter(a=>workedOn(a,day));
@@ -864,8 +907,8 @@ function adminExtraHTML(){
   h+='<div class="mini muted">Se non metti la password, dopo aver creato l\'utente usa \"Link password\" e mandagli il link: sceglie lui la sua password.</div></div>';
 
   h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
-  h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.</div>';
-  h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Importa</button></div><div id="impMsg" class="mini"></div></div>';
+  h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.<br>Dopo aver scelto il file vedi l\'elenco delle aziende che contiene e decidi tu quali assegnare e a chi, prima di importare. Se il file ha una colonna <b>Assegnato a</b> con l\'email della persona, la uso come punto di partenza.</div>';
+  h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Continua</button></div><div id="impMsg" class="mini"></div></div>';
 
   const a=S.adm.attio;
   h+='<div class="panel stack"><div class="sec-t"><h2>Attio</h2><span class="muted mini">chiamate, esiti, note e task vengono copiati su Attio</span></div>';
@@ -899,11 +942,9 @@ function wireAdminExtra(){
       await loadXLSX();
       const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}); const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});
-      msg.textContent="Importo "+rows.length+" righe…";
-      const r=await CRM.api("POST","/api/import",{rows});
-      msg.textContent="Fatto: "+r.imported+" contatti nuovi in "+r.companies+" aziende, "+r.skipped+" saltati (già presenti o vuoti).";
-      CRM.sync();
-    }catch(e){ msg.textContent="Import non riuscito: "+(e.message||"file non leggibile"); }
+      if(!rows.length){ msg.textContent="Il file non contiene righe."; ig.disabled=false; return; }
+      prepImport(f.name,rows); msg.textContent=""; location.hash="#import";
+    }catch(e){ msg.textContent="Non riesco a leggere il file: "+(e.message||"formato non valido"); }
     ig.disabled=false;
   });
   const at=$("#atTest"); if(at) at.addEventListener("click",async()=>{ at.disabled=true; try{ S.adm.test=await CRM.api("POST","/api/attio/test"); }catch(e){ S.adm.test={ok:false,error:e.message}; } render(true); });
@@ -951,6 +992,93 @@ function renderAccount(){
   });
 }
 
+
+// ---------- Import guidato: scegli cosa e a chi assegnare ----------
+const RX_SIC=/sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agrigento|caltanissetta|enna|marsala|gela|acireale|bagheria/i;
+const RX_SAR=/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
+function rget(r,names){ for(const n of names){ const k=Object.keys(r).find(k=>k.trim().toLowerCase()===n); if(k&&String(r[k]).trim()!=="") return String(r[k]).trim(); } return ""; }
+function prepImport(fname,rows){
+  const groups=new Map(); const emailUid=new Map(); (S.team||[]).forEach(t=>{});
+  for(const r of rows){
+    const name=rget(r,["company name","company name for emails","company","azienda"])||"Senza azienda";
+    const key=name.trim().toLowerCase();
+    if(!groups.has(key)) groups.set(key,{key,name,n:0,tel:0,reg:"Altro",set:rget(r,["industry","settore"]),cit:rget(r,["city","città","citta"]),owner:"",hint:""});
+    const g=groups.get(key); g.n++; if(rget(r,["mobile phone","cellulare","phone","telefono"])) g.tel++;
+    const loc=rget(r,["address","indirizzo"])+" "+rget(r,["city","città","citta"]); if(g.reg==="Altro") g.reg=RX_SIC.test(loc)?"Sicilia":RX_SAR.test(loc)?"Sardegna":"Altro";
+    const oe=rget(r,["assegnato a","assegnata a","assigned to","owner","sdr"]).toLowerCase(); if(oe) g.hint=oe;
+  }
+  const existing=new Map(S.azList.map(a=>[a.nome.trim().toLowerCase(),a.aid]));
+  for(const g of groups.values()){ g.aid=existing.get(g.key)||null; g.current=g.aid?ownerOf(g.aid):null; }
+  S.imp={fname,rows,groups:[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,"it")),sel:new Set(),f:{q:"",reg:"",show:"all",only:""},split:new Set(),limit:150,hintEmails:true};
+  // colonna "Assegnato a" come punto di partenza: serve la lista utenti con email (admin)
+  if([...groups.values()].some(g=>g.hint)) CRM.api("GET","/api/users").then(us=>{ const m=new Map(); us.forEach(u=>{ m.set(u.username.toLowerCase(),"u"+u.id); if(u.attio_email) m.set(u.attio_email.toLowerCase(),"u"+u.id); }); for(const g of S.imp.groups) if(g.hint&&m.has(g.hint)&&!g.owner) g.owner=m.get(g.hint); if(route()==="import") renderImport(); }).catch(()=>{});
+}
+function impFiltered(){
+  const I=S.imp, F=I.f, q=F.q.trim().toLowerCase();
+  return I.groups.filter(g=>{
+    if(F.reg&&g.reg!==F.reg) return false;
+    if(F.show==="new"&&g.aid) return false;
+    if(F.show==="old"&&!g.aid) return false;
+    if(F.only==="none"&&g.owner) return false;
+    if(F.only&&F.only!=="none"&&g.owner!==F.only) return false;
+    if(q&&!((g.name+" "+(g.set||"")+" "+(g.cit||"")).toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+function renderImport(){
+  if(!S.isOwner){ location.hash="#oggi"; return; }
+  const I=S.imp; if(!I){ app.innerHTML='<div class="panel empty"><h2>Nessun file in preparazione</h2><p><a href="#admin">Torna in Admin</a> e scegli il file da importare.</p></div>'; return; }
+  const F=I.f; const list=impFiltered();
+  const nNew=I.groups.filter(g=>!g.aid).length, nOld=I.groups.length-nNew;
+  const counts=new Map(); let free=0; for(const g of I.groups){ if(g.owner) counts.set(g.owner,(counts.get(g.owner)||0)+1); else free++; }
+  const sdrs=(S.team||[]).filter(t=>t.active);
+  let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>';
+  h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
+  for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(t.name)+': '+counts.get(t.id)+'</span>';
+  h+='<span class="own free">Libere: '+free+'</span></div></div>';
+  h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(t.name)+'</option>').join("")+'</select></div>';
+  h+='<div class="panel stack"><div class="toolbar"><label class="chk"><input type="checkbox" id="iall"> Seleziona le '+list.length+' aziende filtrate</label><span class="muted mini">'+I.sel.size+' selezionate</span></div>';
+  h+='<div class="adm-row"><select id="ito" style="width:auto"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button></div>';
+  h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(t.name)+'</button>').join("")+'</div>';
+  h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button></div></div>';
+  h+='<div class="list">';
+  for(const g of list.slice(0,I.limit)){
+    const cur=g.current&&!g.owner?' · ora di '+esc(teamName(g.current)):'';
+    h+='<div class="item'+(I.sel.has(g.key)?' sel':'')+'"><span class="nm"><input type="checkbox" class="pick" data-k="'+esc(g.key)+'"'+(I.sel.has(g.key)?' checked':'')+'>'+esc(g.name)+'</span>'
+      +'<span class="rt"><select class="iown" data-k="'+esc(g.key)+'" style="width:auto;padding:6px 8px;font-size:13px"><option value="">'+(g.aid&&g.current?'Lascia com\'è':'Libera')+'</option>'+ownerOpts(false)+'</select></span>'
+      +'<span class="sub">'+esc([g.set,g.cit,g.reg].filter(Boolean).join(" · "))+'</span><span class="sub">'+g.n+' contatti · '+g.tel+' con cellulare · '+(g.aid?'già nel CRM'+cur:'<b>nuova</b>')+'</span></div>';
+  }
+  h+='</div>';
+  if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
+  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">le altre restano libere</span><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido">Conferma e importa</button></div>';
+  h+='<div id="iMsg" class="mini"></div></div>';
+  app.innerHTML=h;
+  $("#iq").value=F.q; $("#ireg").value=F.reg; $("#ishow").value=F.show; $("#ionly").value=F.only;
+  $("#iq").addEventListener("input",e=>{F.q=e.target.value; const pos=e.target.selectionStart; renderImport(); const i=$("#iq"); i.focus(); try{ i.setSelectionRange(pos,pos); }catch(x){} });
+  [["ireg","reg"],["ishow","show"],["ionly","only"]].forEach(([id,k])=>$("#"+id).addEventListener("change",e=>{F[k]=e.target.value; renderImport();}));
+  $("#iall").checked=list.length>0&&list.every(g=>I.sel.has(g.key));
+  $("#iall").addEventListener("change",e=>{ if(e.target.checked) list.forEach(g=>I.sel.add(g.key)); else list.forEach(g=>I.sel.delete(g.key)); renderImport(); });
+  app.querySelectorAll(".pick[data-k]").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) I.sel.add(cb.dataset.k); else I.sel.delete(cb.dataset.k); renderImport(); }));
+  const byKey=new Map(I.groups.map(g=>[g.key,g]));
+  app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ byKey.get(sel.dataset.k).owner=sel.value; renderImport(); }); });
+  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) byKey.get(k).owner=to; toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to):"lasciate libere")); I.sel.clear(); renderImport(); });
+  app.querySelectorAll("[data-split]").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.split; if(I.split.has(id)) I.split.delete(id); else I.split.add(id); renderImport(); }));
+  $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>byKey.get(k).owner=people[i%people.length]); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
+  const im=$("#imore"); if(im) im.addEventListener("click",()=>{ I.limit+=300; renderImport(); });
+  $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin"; });
+  $("#ido").addEventListener("click",async()=>{
+    const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
+    const assignByCompany={}; for(const g of I.groups) if(g.owner) assignByCompany[g.key]=g.owner;
+    try{
+      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany});
+      await CRM.sync(); S.imp=null;
+      toast("Import fatto: "+r.imported+" contatti nuovi, "+r.assigned+" aziende assegnate");
+      location.hash="#aziende";
+    }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
+  });
+}
+
 // ---------- boot ----------
 function rebuild(all){
   all.sort((a,b)=>a.id.localeCompare(b.id));
@@ -980,6 +1108,8 @@ async function boot(){
     schedule();
   },()=>{ clearTimeout(timer); app.innerHTML='<div class="panel empty">Impossibile leggere i contatti in questo momento.</div>'; });
   const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+  S.assign=new Map(); sub("assegna",S.assign);
+  try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
   sub("obiettivi",S.obiettivi);
   sub("config",S.config);
   S.oggiTutti=new Map(); sub("oggi",S.oggiTutti,db.collection("oggi").where("day",">=",ymd(new Date(Date.now()-7*864e5))));

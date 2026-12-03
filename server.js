@@ -37,7 +37,7 @@ const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
-  contatti: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
+  contatti: "admin", assegna: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
 };
 
 async function migrate() {
@@ -228,6 +228,37 @@ app.get("/api/people", needUser, wrap(async (req, res) => {
   res.json(Object.fromEntries(rows.map(r => ["u" + r.id, r.name])));
 }));
 
+// Squadra: nomi e ruoli di tutti (per filtri e assegnazioni)
+app.get("/api/team", needUser, wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT id,name,role,active FROM users ORDER BY name");
+  res.json(rows.map(r => ({ id: "u" + r.id, name: r.name, role: r.role, active: r.active })));
+}));
+
+// Assegna (o libera, con uid null) un gruppo di aziende
+async function assignMany(aids, uid, by, client) {
+  for (const aid of aids) {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
+    if (uid) await putDoc("assegna", aid, { uid, at: new Date().toISOString(), by }, client);
+    else await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]);
+  }
+}
+async function validUid(uid) {
+  if (!uid) return true;
+  const id = parseInt(String(uid).replace(/^u/, ""), 10);
+  const { rows } = await pool.query("SELECT 1 FROM users WHERE id=$1 AND active", [id]);
+  return !!rows[0];
+}
+app.post("/api/assign", needAdmin, wrap(async (req, res) => {
+  const aids = Array.isArray(req.body && req.body.aids) ? req.body.aids.slice(0, 5000) : [];
+  const uid = (req.body && req.body.uid) || null;
+  if (!aids.length) return res.status(400).json({ error: "Nessuna azienda selezionata" });
+  if (!(await validUid(uid))) return res.status(400).json({ error: "Utente non valido" });
+  const client = await pool.connect();
+  try { await client.query("BEGIN"); await assignMany(aids, uid, "u" + req.user.id, client); await client.query("COMMIT"); }
+  catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  res.json({ ok: true, n: aids.length });
+}));
+
 // ---------- gestione utenti (admin) ----------
 app.get("/api/users", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT id,username,name,role,attio_email,active,created_at,(password_hash IS NOT NULL) AS has_password,(invite_expires>now()) AS invite_open FROM users ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, name");
@@ -358,6 +389,16 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     seen.add(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase());
   }
   const fresh = []; let skipped = 0;
+  const { rows: urows } = await pool.query("SELECT id,username,attio_email FROM users WHERE active");
+  const uidByEmail = new Map(); urows.forEach(u => { uidByEmail.set(u.username.toLowerCase(), "u" + u.id); if (u.attio_email) uidByEmail.set(u.attio_email.toLowerCase(), "u" + u.id); });
+  const assignAll = req.body.assignTo || null;
+  if (assignAll && !(await validUid(assignAll))) return res.status(400).json({ error: "Utente da assegnare non valido" });
+  const assignByAid = new Map(); const unknownOwners = new Set();
+  const OWNER_COLS = ["assegnato a", "assegnata a", "assigned to", "owner", "sdr"];
+  // Scelte fatte nell'import guidato: nome azienda (minuscolo) -> utente. Hanno la precedenza su tutto.
+  const chosen = new Map();
+  const abc = (req.body.assignByCompany && typeof req.body.assignByCompany === "object") ? req.body.assignByCompany : {};
+  for (const [k, uid] of Object.entries(abc)) { if (uid && await validUid(uid)) chosen.set(String(k).trim().toLowerCase(), uid); }
   for (const r of rows) {
     const c = {
       n: pick(r, ["first name", "nome"]), c: pick(r, ["last name", "cognome"]), t: pick(r, ["title", "ruolo"]),
@@ -371,7 +412,18 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const dip = parseInt(pick(r, ["# employees", "employees", "dipendenti"]), 10); if (Number.isFinite(dip)) c.dip = dip;
     if (!c.n && !c.c && !c.az) { skipped++; continue; }
     const key = ((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase();
-    if (seen.has(key)) { skipped++; continue; } seen.add(key);
+    if (seen.has(key)) {
+      // Contatto già presente: se il file indica a chi assegnare l'azienda, aggiorna solo l'assegnazione
+      skipped++;
+      const oe = pick(r, OWNER_COLS).toLowerCase();
+      const exKey = (c.az || "Senza azienda").trim().toLowerCase();
+      const ex = aidByName.get(exKey);
+      if (ex && chosen.has(exKey)) assignByAid.set(ex, chosen.get(exKey));
+      else if (ex && oe && uidByEmail.has(oe)) assignByAid.set(ex, uidByEmail.get(oe));
+      else if (ex && oe) unknownOwners.add(oe);
+      else if (ex && assignAll && !assignByAid.has(ex)) assignByAid.set(ex, assignAll);
+      continue;
+    } seen.add(key);
     const loc = (c.ind || "") + " " + (c.cit || "");
     c.reg = SICILIA.test(loc) ? "Sicilia" : SARDEGNA.test(loc) ? "Sardegna" : "Altro";
     if (c.tel) c.tel = c.tel.replace(/^'/, "");
@@ -379,6 +431,12 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const nk = (c.az || "Senza azienda").trim().toLowerCase();
     if (!aidByName.has(nk)) { maxA++; aidByName.set(nk, "a" + String(maxA).padStart(4, "0")); }
     c.aid = aidByName.get(nk);
+    if (chosen.has(nk)) { assignByAid.set(c.aid, chosen.get(nk)); }
+    else {
+    const ownerEmail = pick(r, OWNER_COLS).toLowerCase();
+    if (ownerEmail) { if (uidByEmail.has(ownerEmail)) assignByAid.set(c.aid, uidByEmail.get(ownerEmail)); else unknownOwners.add(ownerEmail); }
+    else if (assignAll && !assignByAid.has(c.aid)) assignByAid.set(c.aid, assignAll);
+    }
     maxC++; c.id = "c" + String(maxC).padStart(4, "0");
     for (const k of Object.keys(c)) if (c[k] === "") delete c[k];
     fresh.push(c);
@@ -398,9 +456,11 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const items = queue.splice(0, 100);
       await putDoc("contatti", "b" + String(nextBlock++).padStart(2, "0"), { items, n: items.length }, client);
     }
+    const byUid = new Map(); for (const [aid, uid] of assignByAid) { if (!byUid.has(uid)) byUid.set(uid, []); byUid.get(uid).push(aid); }
+    for (const [uid, aids] of byUid) await assignMany(aids, uid, "u" + req.user.id, client);
     await client.query("COMMIT");
   } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-  res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size });
+  res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 
 // ---------- Attio (admin) ----------
