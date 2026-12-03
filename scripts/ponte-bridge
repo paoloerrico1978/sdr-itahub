@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Chiamate del giro orario di sync Ponte <-> Attio.
+# Parla solo con Ponte e solo con i tre indirizzi del ponte (outbox, ack, inbox).
+# Uso:  scripts/ponte-bridge outbox [limit]
+#       scripts/ponte-bridge ack   FILE.json
+#       scripts/ponte-bridge inbox FILE.json
+# Il token si legge dalla variabile d'ambiente PONTE_BRIDGE_TOKEN (impostata nell'ambiente cloud, mai nel repository).
+set -euo pipefail
+HOST="https://sdr-itahub-production.up.railway.app"
+TOKEN="${PONTE_BRIDGE_TOKEN:-}"
+[ -n "$TOKEN" ] || { echo "Manca PONTE_BRIDGE_TOKEN nelle variabili dell'ambiente cloud" >&2; exit 2; }
+cmd="${1:-}"
+case "$cmd" in
+  outbox)
+    limit="${2:-100}"
+    [[ "$limit" =~ ^[0-9]{1,4}$ ]] || { echo "limit non valido" >&2; exit 2; }
+    curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" "$HOST/api/bridge/outbox?limit=$limit" ;;
+  ack|inbox)
+    f="${2:-}"
+    [ -f "$f" ] || { echo "File JSON mancante" >&2; exit 2; }
+    curl -sS --fail-with-body -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$f" "$HOST/api/bridge/$cmd" ;;
+  *)
+    echo "Uso: scripts/ponte-bridge outbox [limit] | ack FILE | inbox FILE" >&2; exit 2 ;;
+esac
+echo
