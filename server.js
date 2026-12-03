@@ -376,6 +376,31 @@ app.delete("/api/docs/:col/:id", needUser, wrap(async (req, res) => {
 const SICILIA = /sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agrigento|caltanissetta|enna|marsala|gela|acireale|bagheria/i;
 const SARDEGNA = /sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function pick(row, names) { for (const n of names) { const k = Object.keys(row).find(k => k.trim().toLowerCase() === n); if (k && row[k] != null && String(row[k]).trim() !== "") return String(row[k]).trim(); } return ""; }
+// Nuovo contatto trovato al telefono: lo aggiunge all'azienda (anche gli SDR)
+app.post("/api/contacts", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const aid = String(b.aid || "");
+  const s = v => String(v || "").trim().slice(0, 200);
+  const c = { n: s(b.n), c: s(b.c), t: s(b.t), tel: s(b.tel), em: s(b.em) };
+  if (!c.n && !c.c) return res.status(400).json({ error: "Scrivi almeno nome o cognome" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    let maxC = 0, base = null;
+    for (const bl of blocks) for (const x of (bl.data.items || [])) { maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); if (x.aid === aid && !base) base = x; }
+    if (!base) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Azienda non trovata" }); }
+    for (const k of ["az", "set", "web", "lia", "cit", "ind", "reg", "dip"]) if (base[k] != null && base[k] !== "") c[k] = base[k];
+    c.aid = aid; c.id = "c" + String(maxC + 1).padStart(4, "0"); c.nuovo = true; c.da = "u" + req.user.id; c.creato = new Date().toISOString();
+    for (const k of Object.keys(c)) if (c[k] === "") delete c[k];
+    const last = blocks[blocks.length - 1];
+    if (last && (last.data.items || []).length < 100) { const items = (last.data.items || []).concat([c]); await putDoc("contatti", last.id, { items, n: items.length }, client); }
+    else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [c], n: 1 }, client);
+    await client.query("COMMIT");
+    res.json({ ok: true, contact: c });
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+}));
+
 app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
   if (!rows || !rows.length) return res.status(400).json({ error: "Nessuna riga da importare" });
@@ -493,7 +518,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       const prev = tr[0] ? tr[0].data : null;
       if (prev && prev.fatto) continue;
-      const task = { testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: plan.campagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
+      const task = { tipo: "azienda", testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: plan.campagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
       await putDoc("task", tid, task, client); taskCount++;
       if (!prev) newTasks.push({ tid, task, uid });
     }

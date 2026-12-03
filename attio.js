@@ -128,10 +128,10 @@ async function handle(job) {
     const companyId = await ensureCompany(c.aid, c);
     const personId = await ensurePerson(p.cid, c, companyId);
     const ev = p.ev; const esito = ev.esito ? (LC[ev.esito] || ev.esito) : "";
-    const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : "📝 Nota SDR";
+    const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dall'SDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota SDR";
     const lines = [
       "SDR: " + sdr, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
-      c.tel ? "Telefono: " + c.tel : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
+      c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
       ev.nota ? "" : null, ev.nota || null, "", "Inviato dal CRM SDR",
     ];
     await createNote(personId ? "people" : "companies", personId || companyId, title, lines, ev.at);
@@ -179,7 +179,8 @@ async function onWrite({ col, id, prev, next, user }) {
       else await enqueue("company_event", { aid: id, ev, user: u });
     }
   }
-  if (col === "task" && next) {
+  // i richiami nati da un esito "Da richiamare" hanno già il loro task su Attio
+  if (col === "task" && next && !next.noAttio) {
     if (!prev) await enqueue("task_create", { tid: id, task: next, user: u });
     else if (!!prev.fatto !== !!next.fatto) await enqueue("task_status", { tid: id, done: !!next.fatto });
   }

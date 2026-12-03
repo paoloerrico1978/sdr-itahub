@@ -90,6 +90,16 @@ L'invio avviene in sottofondo entro pochi secondi. Se Attio non risponde, il CRM
 
 Nella schermata **Importa e assegna** (Admin › Importa contatti), sopra l'elenco delle aziende, scegli **SDR**, **Campagna**, **Giorno dei task** e **Orario** (mattina o pomeriggio). Ogni campo è facoltativo: senza SDR l'azienda resta libera ma tiene campagna e data; il task nasce solo se ci sono SDR e giorno; senza orario finisce in "In giornata", seleziona le aziende e premi **Assegna le selezionate** (oppure dividile in parti uguali tra più SDR). Per ogni azienda assegnata il CRM crea un task "Chiamare <azienda>" per quell'SDR, in quel giorno e in quella fascia, con la campagna. Il task compare nella pagina **Oggi** dell'SDR sotto Mattina o Pomeriggio, e l'azienda entra nella sua lista del giorno solo quando arriva la data scelta. Il task viene copiato anche su Attio, assegnato all'SDR.
 
+## Chiamare in sequenza (scheda task)
+
+In **Oggi** o in **Task** premi **▶ Inizia a chiamare**: si apre la scheda del primo task del giorno (prima quelli in ritardo, poi mattina, in giornata e pomeriggio). Nella scheda vedi l'azienda e i suoi contatti con il tasto per chiamare, scegli l'esito (anche con i tasti 1-7), scrivi la nota e premi **Salva e vai al prossimo**. Le frecce ← → passano da un task all'altro.
+
+Tipi di task: **Richiama**, **Nuova azienda** (nati dall'import), **Nuovo contatto**, **Contatto da sopprimere**, **Non interessato: riprova**.
+- *Da richiamare* crea un task Richiama nel giorno scelto.
+- *Non interessato* viene ricordato per campagna: il contatto resta richiamabile per le altre campagne, e dalla scheda puoi già programmare il nuovo tentativo (es. Signitic tra 30 giorni).
+- *Sopprimi contatto* lo toglie da tutto il lavoro futuro; si può ripristinare dalla scheda contatto.
+- *+ Nuovo contatto* aggiunge un contatto all'azienda direttamente dalla scheda.
+
 ## Ruoli
 
 - **Super admin:** tutto, compresa la gestione degli altri super admin.
