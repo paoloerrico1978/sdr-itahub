@@ -807,16 +807,20 @@ async function toggleTask(id,done){
 }
 
 // ---------- Demo da Attio (prese con calic) ----------
+const DSTATO={attiva:["In programma","s-int"],fatta:["Fatta","s-demo"],saltata:["Saltata (no show)","s-no"],riprogrammare:["Da riprogrammare","s-ric"],verificare:["Data passata, esito mancante","s-nr"],persa:["Persa","s-no"]};
+function demoPill(d){ const x=DSTATO[d.stato]||[d.stage||"",""]; return '<span class="pill '+x[1]+'">'+esc(x[0])+'</span>'; }
 function demoPanel(){
   const all=[...(S.demo||new Map()).values()]; if(!all.length) return '<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio</span></div><div class="muted mini">Ancora nessuna demo arrivata da Attio. Si aggiornano ogni ora.</div></div>';
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
   const per=new Map(); for(const d of all){ const k=d.sdr||"_"; const p=per.get(k)||{oggi:0,sett:0,mese:0,tot:0,noshow:0}; const day=d.creata?dayOf(d.creata):""; p.tot++; if(day===t)p.oggi++; if(day>=wk)p.sett++; if(day>=mese)p.mese++; if(/no.?show/i.test(d.outcome||""))p.noshow++; per.set(k,p); }
   let h='<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio, aggiornate ogni ora</span></div>';
+  const cnt={}; all.forEach(d=>cnt[d.stato]=(cnt[d.stato]||0)+1);
+  h+='<div class="chips">'+Object.keys(DSTATO).filter(k=>cnt[k]).map(k=>demoPill({stato:k}).replace('</span>',': '+cnt[k]+'</span>')).join("")+'</div>';
   h+='<table class="tbl"><thead><tr><th>Presa da</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Mese</th><th class="r">Totali</th><th class="r">No show</th></tr></thead><tbody>';
   for(const [k,p] of [...per].sort((a,b)=>b[1].tot-a[1].tot)) h+='<tr><td>'+(k==="_"?'<span class="muted">Non attribuita</span>':esc(teamName(k)))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.mese+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.noshow+'</td></tr>';
   h+='</tbody></table><h3>Ultime demo</h3><div class="list">';
   for(const d of all.sort((a,b)=>(b.creata||"").localeCompare(a.creata||"")).slice(0,12)){
-    h+='<div class="item"><span class="nm">'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome))+'</span><span class="rt">'+(d.outcome?'<span class="pill'+(/no.?show/i.test(d.outcome)?' s-no':'')+'">'+esc(d.outcome)+'</span>':'<span class="pill">'+esc(d.stage||"")+'</span>')+'</span>'
+    h+='<div class="item"><span class="nm">'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome))+'</span><span class="rt">'+demoPill(d)+'</span>'
       +'<span class="sub">presa '+esc(d.creata?fmtDT(d.creata):"")+' da <b>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</b>'+(d.sdrFrom==="crm"?' <span class="muted">(dal CRM)</span>':'')+' · AE <b>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</b>'+(d.meeting?' · demo il '+esc(fmtD(d.meeting)):'')+(d.url?' · <a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</span></div>';
   }
   return h+'</div></div>';
