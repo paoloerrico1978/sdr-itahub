@@ -554,7 +554,27 @@ app.use(express.static(pub, { index: false, maxAge: "5m" }));
 
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: "Errore del server" }); });
 
-migrate().then(() => phoneApi.init()).then(() => {
+// Correzioni una tantum sui dati, ognuna eseguita una sola volta (segnata in meta)
+async function oneTimeFixes() {
+  // 2026-12-03: su richiesta del titolare, le aziende assegnate al suo account passano a Denise Guerrera
+  const key = "fix_assegna_titolare_a_denise_20261203";
+  const done = await pool.query("SELECT 1 FROM meta WHERE key=$1", [key]);
+  if (done.rows[0]) return;
+  const u = await pool.query("SELECT id,username FROM users WHERE lower(username) IN ('erricopaolo78@gmail.com','denise.guerrera@positivegroup.com')");
+  const src = u.rows.find(r => r.username.toLowerCase() === "erricopaolo78@gmail.com"), dst = u.rows.find(r => r.username.toLowerCase() === "denise.guerrera@positivegroup.com");
+  if (!src || !dst) { console.log("fix assegnazioni: utenti non trovati, salto"); return; }
+  const client = await pool.connect(); let n = 0;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted AND data->>'uid'=$1", ["u" + src.id]);
+    for (const r of rows) { await putDoc("assegna", r.id, Object.assign({}, r.data, { uid: "u" + dst.id, at: new Date().toISOString(), by: "u" + src.id }), client); n++; }
+    await client.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ n, at: new Date().toISOString() })]);
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  console.log("fix assegnazioni: " + n + " aziende passate a " + dst.username);
+}
+
+migrate().then(() => oneTimeFixes()).then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
