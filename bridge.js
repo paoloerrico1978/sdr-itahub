@@ -64,7 +64,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     }
     if (job.kind === "task_create") {
       const t = p.task; const c = t.cid ? byId.get(t.cid) : null;
-      const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora || !t.momento ? "" : " (" + t.momento + ")");
+      const extra = [t.chi, t.tel ? "tel " + t.tel : "", t.em].filter(Boolean).join(" · ");
+      const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora || !t.momento ? "" : " (" + t.momento + ")") + (extra ? " · " + extra : "");
       return Object.assign(base, { company: t.aid ? await companyRef(t.aid, byAid) : (c ? await companyRef(c.aid, byAid) : null), person: await personRef(c),
         task: { local_id: p.tid, attio_id: await link("task", p.tid), content, deadline_at: romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), assignee_email: sdr.attio_email, done: !!t.fatto, link_to: ["company", "person"] } });
     }

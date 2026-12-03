@@ -160,6 +160,10 @@ a.phone{color:var(--fg);text-decoration:none}
 .task .meta{grid-column:2;font-size:12px;color:var(--muted)}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:1fr 130px 130px 120px 100px auto;gap:8px}
+.tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr;gap:8px}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.tedit{display:grid;grid-template-columns:2fr 1.3fr 1fr 1.3fr auto auto;gap:6px;margin-top:6px}
+@media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}}
+.tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
 @media (max-width:640px){.tform{grid-template-columns:1fr 1fr}.tform #tTxt{grid-column:1/-1}.tform button{grid-column:1/-1}}
 .tform input[type=text],.tform input[type=time],.goalset input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 .goalset{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
@@ -311,7 +315,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -981,25 +985,70 @@ function taskRow(id,t){
   const day=today(); const late=!t.fatto&&t.giorno<day;
   const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+({mattina:"in mattinata",pomeriggio:"nel pomeriggio",giornata:"in giornata"})[momentoOf(t)]);
   const link=taskLink(t);
-  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+'</div>'
+  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
+    +taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
     +'<div class="meta">'+(t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
 }
+function taskEditForm(id,t){
+  const fc=t.cid?S.byId.get(t.cid):null;
+  return '<div class="tedit" data-tef="'+esc(id)+'"><input type="text" id="teTxt" maxlength="300" value="'+esc(t.testo||"")+'" aria-label="Motivazione"><input type="text" id="teChi" list="tCList2" maxlength="160" value="'+esc(t.chi||(fc?cLabel(fc):""))+'" placeholder="Contatto" aria-label="Contatto"><datalist id="tCList2"></datalist><input type="text" id="teTel" maxlength="40" inputmode="tel" value="'+esc(t.tel||"")+'" placeholder="Numero" aria-label="Numero"><input type="text" id="teEm" maxlength="120" inputmode="email" value="'+esc(t.em||"")+'" placeholder="Email" aria-label="Email"><button type="button" class="btn pri mini" id="teSave">Salva</button><button type="button" class="btn mini" id="teX">Annulla</button></div>';
+}
+function wireTaskEdit(){
+  app.querySelectorAll("[data-tedit]").forEach(b=>b.addEventListener("click",()=>{ S.tEdit=b.dataset.tedit; S.teDraft=null; render(true); }));
+  const f=app.querySelector("[data-tef]"); if(!f) return;
+  const id=f.dataset.tef; const t=allTasks().get(id); if(!t){ S.tEdit=""; return; }
+  $("#teChi").addEventListener("focus",()=>fillCList($("#tCList2")),{once:true});
+  const D=S.teDraft&&S.teDraft.id===id?S.teDraft:(S.teDraft={id});
+  for(const k of ["teTxt","teChi","teTel","teEm"]){ const el=$("#"+k); if(D[k]!=null) el.value=D[k]; el.addEventListener("input",e=>D[k]=e.target.value); }
+  $("#teX").addEventListener("click",()=>{ S.tEdit=""; render(true); });
+  $("#teSave").addEventListener("click",async()=>{
+    const testo=$("#teTxt").value.trim(); if(!testo){ toast("Scrivi la motivazione"); return; }
+    const tel=$("#teTel").value.trim().slice(0,40); const emRaw=$("#teEm").value.trim(); const em=cleanEm(emRaw);
+    if(emRaw&&!em){ toast("Email non valida"); return; }
+    if(tel&&tel.replace(/\D/g,"").length<5){ toast("Numero non valido"); return; }
+    const upd={testo:testo.slice(0,300),tel,em};
+    const chiV=$("#teChi").value.trim(); const cur=t.cid?S.byId.get(t.cid):null;
+    if(!chiV){ upd.chi=""; if(t.cid&&t.aid) upd.cid=""; }
+    else if(cur&&chiV===cLabel(cur)) upd.chi="";
+    else { const fc=findCByLabel(chiV); if(fc){ upd.cid=fc.id; upd.chi=""; if(!t.aid&&fc.aid) upd.aid=fc.aid; } else { upd.chi=chiV.slice(0,160); if(t.cid){ upd.cid=""; if(!t.aid&&cur&&cur.aid) upd.aid=cur.aid; } } }
+    try{ await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); if(S.taskOpen.has(id)) Object.assign(S.taskOpen.get(id),upd); S.tEdit=""; toast("Task aggiornato"); render(true); }
+    catch(e){ failSave(e); }
+  });
+  f.querySelectorAll("input").forEach(el=>el.addEventListener("keydown",e=>{ if(e.key==="Enter") $("#teSave").click(); if(e.key==="Escape") $("#teX").click(); }));
+}
 function sortTasks(arr){ return arr.sort((a,b)=>(a[1].fatto?1:0)-(b[1].fatto?1:0)||a[1].giorno.localeCompare(b[1].giorno)||(a[1].ora||"99").localeCompare(b[1].ora||"99")); }
-function taskForm(){
-  return '<div class="tform"><select id="tTipo" aria-label="Tipo di task">'+TIPI.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select><input type="text" id="tTxt" placeholder="Es. richiamare il responsabile acquisti" maxlength="300" aria-label="Task"><select id="tCamp" aria-label="Campagna"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select><input type="date" id="tDay" aria-label="Giorno"><select id="tMom" aria-label="Momento"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select><input type="time" id="tTime" aria-label="Ora (facoltativa)"><button class="btn pri" id="tAdd">Aggiungi</button></div>';
+function taskForm(ref){
+  return '<div class="tform"><select id="tTipo" aria-label="Tipo di task">'+TIPI.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select><input type="text" id="tTxt" placeholder="Es. richiamare il responsabile acquisti" maxlength="300" aria-label="Task"><select id="tCamp" aria-label="Campagna"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select><input type="date" id="tDay" aria-label="Giorno"><select id="tMom" aria-label="Momento"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select><input type="time" id="tTime" aria-label="Ora (facoltativa)"><button class="btn pri" id="tAdd">Aggiungi</button></div>'+taskExtra(ref);
+}
+function taskExtra(ref){
+  return '<div class="tform2">'+(ref&&ref.cid?'<span class="mini muted" style="align-self:center">Collegato a questo contatto. Puoi aggiungere un altro numero o email.</span>':'<input type="text" id="tChi" list="tCList" maxlength="160" placeholder="Contatto: cerca in Ponte o scrivi un nome" aria-label="Contatto"><datalist id="tCList"></datalist>')
+    +'<input type="text" id="tTel" maxlength="40" inputmode="tel" placeholder="Numero (facoltativo)" aria-label="Numero di telefono"><input type="text" id="tEm" maxlength="120" inputmode="email" placeholder="Email (facoltativa)" aria-label="Email"></div>';
+}
+// contatto scelto nel form task: "Nome Cognome · Azienda" -> contatto di Ponte, altrimenti testo libero
+function cLabel(c){ return nome(c)+(c.az?' · '+c.az:''); }
+function fillCList(dl){ if(dl.dataset.ok) return; const seen=new Set(); let h=""; for(const c of S.byId.values()){ if(isSopp(c.id)) continue; const l=cLabel(c); if(seen.has(l)) continue; seen.add(l); h+='<option value="'+esc(l)+'">'; } dl.innerHTML=h; dl.dataset.ok="1"; }
+function findCByLabel(v){ v=String(v||"").trim(); if(!v) return null; for(const c of S.byId.values()) if(cLabel(c)===v&&!isSopp(c.id)) return c; return null; }
+function cleanEm(v){ v=String(v||"").trim().slice(0,120); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)?v:""; }
+function taskInfo(t){
+  const bits=[];
+  if(t.chi) bits.push('👤 '+esc(t.chi));
+  if(t.tel) bits.push('<a href="'+esc(telHref(t.tel))+'">📞 '+esc(t.tel)+'</a>');
+  if(t.em) bits.push('<a href="mailto:'+esc(t.em)+'">✉ '+esc(t.em)+'</a>');
+  return bits.length?'<div class="tinfo">'+bits.join("")+'</div>':"";
 }
 function taskPanel(ref){
   const list=sortTasks([...allTasks()].filter(([id,t])=>(ref.cid?t.cid===ref.cid:t.aid===ref.aid)));
   resolveNames(list.flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   let h='<div class="panel stack"><div class="sec-t"><h2>Task</h2><span class="muted mini">promemoria con giorno e ora, compaiono in Oggi</span></div>';
   h+= list.length?'<div class="list">'+list.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted">Nessun task aperto qui.</div>';
-  if(S.canWrite) h+=taskForm();
+  if(S.canWrite) h+=taskForm(ref);
   return h+'</div>';
 }
-let taskDraft={txt:"",day:"",time:"",camp:"",mom:""};
+let taskDraft={txt:"",day:"",time:"",camp:"",mom:"",chi:"",tel:"",em:""};
 function wireTasks(ref){
   app.querySelectorAll("input[data-tid]").forEach(cb=>cb.addEventListener("change",()=>toggleTask(cb.dataset.tid,cb.checked)));
+  wireTaskEdit();
   const add=$("#tAdd"); if(!add) return;
   $("#tTxt").value=taskDraft.txt; $("#tDay").value=taskDraft.day||today(); $("#tTime").value=taskDraft.time; $("#tCamp").value=taskDraft.camp||(S.taskFilter.camp&&S.taskFilter.camp!=="_"?S.taskFilter.camp:""); $("#tMom").value=taskDraft.mom||(new Date().getHours()>=13?"pomeriggio":"mattina");
   $("#tCamp").addEventListener("change",e=>taskDraft.camp=e.target.value);
@@ -1008,13 +1057,20 @@ function wireTasks(ref){
   $("#tDay").addEventListener("change",e=>taskDraft.day=e.target.value);
   $("#tTime").addEventListener("change",e=>taskDraft.time=e.target.value);
   $("#tTxt").addEventListener("keydown",e=>{ if(e.key==="Enter") add.click(); });
+  for(const [sel,k] of [["#tChi","chi"],["#tTel","tel"],["#tEm","em"]]){ const el=$(sel); if(!el) continue; el.value=taskDraft[k]||""; el.addEventListener("input",e=>taskDraft[k]=e.target.value); el.addEventListener("keydown",e=>{ if(e.key==="Enter") add.click(); }); }
+  const chi=$("#tChi"); if(chi) chi.addEventListener("focus",()=>fillCList($("#tCList")),{once:true});
   add.addEventListener("click",async()=>{
     const testo=$("#tTxt").value.trim(); const giorno=$("#tDay").value||today(); const ora=$("#tTime").value||""; const campagna=$("#tCamp").value||""; const momento=ora?(ora<"13:00"?"mattina":"pomeriggio"):$("#tMom").value;
     if(!testo){ toast("Scrivi cosa devi ricordarti"); return; }
     add.disabled=true;
     const doc={tipo:$("#tTipo").value||"richiama",testo:testo.slice(0,300),giorno,ora,momento,campagna,fatto:false,by:S.uid||null,creato:new Date().toISOString()};
     if(ref&&ref.aid) doc.aid=ref.aid; if(ref&&ref.cid) doc.cid=ref.cid;
-    try{ const r=S.db.collection("task").doc(); await r.set(doc); S.taskOpen.set(r.id,doc); taskDraft={txt:"",day:"",time:"",camp:"",mom:""}; toast("Task aggiunto per "+(giorno===today()?"oggi":fmtD(giorno))); render(true); }
+    const chiV=($("#tChi")&&$("#tChi").value.trim())||""; const telV=String(($("#tTel")&&$("#tTel").value)||"").trim().slice(0,40); const emRaw=($("#tEm")&&$("#tEm").value.trim())||""; const emV=cleanEm(emRaw);
+    if(emRaw&&!emV){ add.disabled=false; toast("Email non valida"); return; }
+    if(telV&&telV.replace(/\D/g,"").length<5){ add.disabled=false; toast("Numero non valido"); return; }
+    if(chiV){ const fc=findCByLabel(chiV); if(fc&&!doc.cid){ doc.cid=fc.id; if(!doc.aid&&fc.aid) doc.aid=fc.aid; } else if(!fc) doc.chi=chiV.slice(0,160); }
+    if(telV) doc.tel=telV; if(emV) doc.em=emV;
+    try{ const r=S.db.collection("task").doc(); await r.set(doc); S.taskOpen.set(r.id,doc); taskDraft={txt:"",day:"",time:"",camp:"",mom:"",chi:"",tel:"",em:""}; toast("Task aggiunto per "+(giorno===today()?"oggi":fmtD(giorno))); render(true); }
     catch(e){ add.disabled=false; failSave(e); }
   });
 }
@@ -1130,6 +1186,7 @@ function renderLavora(tid){
     +(next?'<a class="btn mini" href="#lavora/'+esc(next)+'" title="Freccia destra">Succ. ▶</a>':'<a class="btn mini" href="#lavora/fine">Fine ▶</a>')+'</div>';
   h+='<div class="panel stack"><div class="dhead">'+tipoTag(t)+(camp?'<span class="camp">'+esc(camp)+'</span>':'')+(t.fatto?'<span class="pill s-demo">Fatto</span>':'')+'<span class="mini muted">'+esc(t.giorno===today()?"oggi":fmtD(t.giorno))+' · '+esc(t.ora||({mattina:"mattina",pomeriggio:"pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.assegnatoDa?' · da '+esc(who(t.assegnatoDa)):'')+'</span></div>';
   h+='<div class="dtitle">'+esc(t.testo)+(t.url&&safeUrl(t.url)?' <a class="btn mini" href="'+esc(safeUrl(t.url))+'" target="_blank" rel="noopener">Apri in Attio</a>':'')+'</div>';
+  h+=taskInfo(t);
   if(a) h+='<div><a class="co-link" href="#a-'+esc(a.aid)+'"><b>'+esc(a.nome)+'</b></a> <span class="muted mini">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</span> '+pillA(stA(a.aid))+(a.web?' · <a class="mini" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'')+(a.lia?' · <a class="mini" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div>';
   if(tipoOf(t)==="sopprimere") h+='<div class="banner">Contatto da sopprimere: verifica e premi <b>Sopprimi contatto</b>. Da quel momento non verrà più proposto.</div>';
   if(tipoOf(t)==="nonint"&&t.cid&&noCampTxt(t.cid)) h+='<div class="banner">Questo contatto non era interessato a: '+noCampTxt(t.cid)+'. Ora lo richiami per <b>'+esc(camp||"un\'altra campagna")+'</b>.</div>';
