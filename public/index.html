@@ -1,0 +1,975 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>CRM SDR</title>
+<meta name="robots" content="noindex">
+<script src="/shim.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: barra in alto con 2 schede (Dashboard, Contatti), contenuto a colonna singola su mobile, griglia su desktop */
+:root{
+  --bg:#f3f5f6; --surface:#ffffff; --fg:#14211f; --muted:#5b6b69; --line:#dde3e2;
+  --accent:#0d6b5c; --accent-ink:#ffffff; --accent-soft:#dff0ec;
+  --good:#1f7a3a; --good-soft:#e1f2e5; --warn:#9a5b00; --warn-soft:#fbeed8; --bad:#b3261e; --bad-soft:#f9e1df; --info:#2f5aa8; --info-soft:#e2eaf8;
+  --font-d:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-b:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1514; --surface:#18201f; --fg:#e6eeec; --muted:#9aaba8; --line:#2a3634;
+  --accent:#4cc3a9; --accent-ink:#06201b; --accent-soft:#163b34;
+  --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1514; --surface:#18201f; --fg:#e6eeec; --muted:#9aaba8; --line:#2a3634;
+  --accent:#4cc3a9; --accent-ink:#06201b; --accent-soft:#163b34;
+  --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:15px;line-height:1.45}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+.wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 48px}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+header.top .in{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-family:var(--font-d);font-weight:700;font-size:18px;letter-spacing:-.01em;margin-right:auto}
+.brand small{font-family:var(--font-b);font-weight:500;color:var(--muted);font-size:12px;margin-left:6px}
+nav.tabs{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px}
+nav.tabs a{padding:7px 14px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
+nav.tabs a.on{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.me{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.me img{width:24px;height:24px;border-radius:50%}
+h1,h2,h3{font-family:var(--font-d);letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:26px} h2{font-size:18px} h3{font-size:15px}
+.muted{color:var(--muted)}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.stack{display:flex;flex-direction:column;gap:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:2px;text-decoration:none;color:inherit}
+.kpi b{font-family:var(--font-d);font-size:30px;font-variant-numeric:tabular-nums;line-height:1.1}
+.kpi.hi{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.kpi.hi .lbl{color:var(--accent-ink);opacity:.8}
+.bar{height:10px;border-radius:6px;background:var(--bg);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.rows{display:flex;flex-direction:column;gap:10px}
+.row{display:grid;grid-template-columns:150px 1fr 44px;gap:10px;align-items:center;font-size:14px}
+.row .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+@media (max-width:420px){.row{grid-template-columns:110px 1fr 40px}}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--bg);color:var(--muted)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.s-nuovo{background:var(--bg);color:var(--muted)}
+.s-nr{background:var(--warn-soft);color:var(--warn)}
+.s-ric{background:var(--info-soft);color:var(--info)}
+.s-int{background:var(--accent-soft);color:var(--accent)}
+.s-app{background:var(--good-soft);color:var(--good)}
+.s-no,.s-err{background:var(--bad-soft);color:var(--bad)}
+.c-nuovo{background:var(--line)} .c-nr{background:var(--warn)} .c-ric{background:var(--info)} .c-int{background:var(--accent)} .c-app{background:var(--good)} .c-no{background:var(--bad)} .c-err{background:var(--muted)}
+input,select,textarea,button{font:inherit;color:inherit}
+input[type=search],input[type=date],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+textarea{min-height:90px;resize:vertical}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;text-decoration:none;color:var(--fg)}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px}
+@media (max-width:760px){.filters{grid-template-columns:1fr 1fr}.filters .q{grid-column:1/-1}}
+.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.item{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 14px;border-top:1px solid var(--line);text-decoration:none;color:inherit}
+.item:first-child{border-top:0}
+.item:hover{background:var(--bg)}
+.item .nm{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.item .sub{font-size:13px;color:var(--muted);min-width:0;overflow-wrap:anywhere;grid-column:1}
+.item .rt{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:12px;color:var(--muted)}
+.callbox{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.phone{font-family:var(--font-d);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;user-select:all;letter-spacing:.01em}
+.callbtn{font-size:17px;padding:14px 22px}
+dl.f{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;margin:0;font-size:14px}
+dl.f dt{color:var(--muted)} dl.f dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@media (max-width:420px){dl.f{grid-template-columns:1fr}dl.f dd{margin-bottom:6px}}
+a{color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:9px 14px;font-weight:600;font-size:14px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.timeline{display:flex;flex-direction:column;gap:0}
+.ev{display:grid;grid-template-columns:14px 1fr;gap:10px;padding-bottom:14px;position:relative}
+.ev::before{content:"";position:absolute;left:6px;top:14px;bottom:0;width:2px;background:var(--line)}
+.ev:last-child::before{display:none}
+.ev .dot{width:14px;height:14px;border-radius:50%;margin-top:3px;border:3px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.ev .meta{font-size:12px;color:var(--muted)}
+.ev .txt{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:3px}
+.banner{padding:12px 14px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-weight:500}
+.empty{padding:28px 16px;text-align:center;color:var(--muted)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:20}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.mini{font-size:13px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tbl th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:6px 4px;border-bottom:1px solid var(--line)}
+.tbl td{padding:8px 4px;border-bottom:1px solid var(--line)}
+.tbl td.r,.tbl th.r{text-align:right}
+@media (prefers-reduced-motion:no-preference){.kpi,.item,.chip,.btn{transition:background .15s}}
+</style>
+
+<style>
+.s-in{background:var(--warn-soft);color:var(--warn)}
+.s-demo{background:var(--good-soft);color:var(--good)}
+.s-nt,.s-nref{background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.c-in{background:var(--warn)} .c-demo{background:var(--good)} .c-nt,.c-nref{background:var(--muted)} .c-nota{background:var(--line)} .c-call{background:var(--info)}
+nav.tabs{overflow-x:auto;max-width:100%}
+nav.tabs a{white-space:nowrap}
+@media (max-width:520px){nav.tabs{order:3;width:100%}nav.tabs a{flex:0 0 auto;padding:7px 11px}}
+.camp{display:inline-block;padding:1px 8px;border-radius:6px;background:var(--info-soft);color:var(--info);font-size:11px;font-weight:700;letter-spacing:.03em;margin-right:6px;vertical-align:1px}
+.slot{display:flex;align-items:baseline;gap:8px;margin-top:4px}
+.adm-week{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+@media (max-width:420px){.adm-week{grid-template-columns:repeat(3,1fr)}}
+.adm-week label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);text-align:center;font-weight:600}
+.adm-week input,.adm-row input,.adm-row select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;width:100%;text-align:center;font-variant-numeric:tabular-nums}
+.adm-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.adm-row input[type=text]{text-align:left;flex:1;min-width:160px}
+.tform select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;width:100%}
+.pager{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pager .sp{flex:1}
+.demo{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.sec-t{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.co-link{font-weight:600;text-decoration:none}
+.kpis.k3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:640px){.kpis.k3{grid-template-columns:repeat(2,1fr)}}
+.item.cur{background:var(--accent-soft)}
+pre.rep{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-b);font-size:14px;margin:0;background:var(--bg);border-radius:10px;padding:14px}
+.chkline{display:flex;align-items:center;gap:8px;font-size:14px}
+.item{position:relative}
+.item .nm a.stretch{color:inherit;text-decoration:none}
+.item .nm a.stretch::after{content:"";position:absolute;inset:0}
+.telbtn{position:relative;z-index:2;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;margin-top:2px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none;font-variant-numeric:tabular-nums;width:max-content;max-width:100%}
+a.phone{color:var(--fg);text-decoration:none}
+.modal{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.modal .box{background:var(--surface);color:var(--fg);border-radius:16px;padding:20px;max-width:340px;width:100%;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+.modal .qr{background:#fff;padding:12px;border-radius:12px;width:244px;height:244px;display:flex;align-items:center;justify-content:center}
+.goal{display:flex;flex-direction:column;gap:8px}
+.goal .big{font-family:var(--font-d);font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.goal .bar{height:14px}
+.task{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;padding:10px 14px;border-top:1px solid var(--line);align-items:start}
+.task:first-child{border-top:0}
+.task input[type=checkbox]{width:22px;height:22px;margin:2px 0 0;accent-color:var(--accent)}
+.task .tx{overflow-wrap:anywhere;font-weight:500}
+.task.done .tx{text-decoration:line-through;color:var(--muted)}
+.task .meta{grid-column:2;font-size:12px;color:var(--muted)}
+.task .late{color:var(--bad);font-weight:600}
+.tform{display:grid;grid-template-columns:1fr 130px 130px 120px 100px auto;gap:8px}
+@media (max-width:640px){.tform{grid-template-columns:1fr 1fr}.tform #tTxt{grid-column:1/-1}.tform button{grid-column:1/-1}}
+.tform input[type=text],.tform input[type=time],.goalset input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.goalset{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+@media (max-width:640px){.goalset{grid-template-columns:repeat(4,1fr)}}
+.goalset label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);text-align:center}
+.goalset input{text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums}
+.item .done-mark{color:var(--good);font-weight:700}
+</style>
+
+<header class="top"><div class="in">
+  <div class="brand">CRM SDR<small>Sicilia e Sardegna</small></div>
+  <nav class="tabs"><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#dashboard" id="t-dashboard">Stats</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <div class="me"><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
+</div></header>
+
+<main class="wrap" id="app">
+  <div class="panel empty">Caricamento di aziende e contatti…</div>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+"use strict";
+// Link per prenotare la demo: da impostare quando arriva
+const DEMO_URL = "";
+const DEMO_LABEL = "calic";
+
+const ESITI_C = [
+  {k:"nr",t:"Non risponde"},{k:"ric",t:"Da richiamare"},{k:"int",t:"Interessato"},{k:"demo",t:"Demo fissata"},
+  {k:"no",t:"Non interessato"},{k:"nref",t:"Non è il referente"},{k:"err",t:"Numero errato"}
+];
+const ESITI_A = [
+  {k:"in",t:"In lavorazione"},{k:"int",t:"Interessata"},{k:"demo",t:"Demo fissata"},{k:"no",t:"Non interessata"},{k:"nt",t:"Non in target"}
+];
+const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata";
+const LA = Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]));
+const BUCKETS=4;
+
+const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",done:false},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
+  fa:{q:"",st:"",reg:"",tel:false,show:40}, fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
+try{ const v=JSON.parse(localStorage.getItem("crm-f2")||"null"); if(v){ Object.assign(S.fa,v.fa||{},{show:40}); Object.assign(S.fc,v.fc||{},{show:50}); } }catch(e){}
+function saveF(){ try{ localStorage.setItem("crm-f2",JSON.stringify({fa:S.fa,fc:S.fc})); }catch(e){} }
+
+const $=s=>document.querySelector(s);
+const app=$("#app");
+function esc(v){ return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function safeUrl(u){ u=String(u||""); if(/^http:\/\//i.test(u)) u="https://"+u.slice(7); return /^https:\/\//i.test(u)?u:""; }
+function toast(m){ const t=$("#toast"); t.textContent=m; t.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,2400); }
+function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function today(){ return ymd(new Date()); }
+function dayOf(iso){ return ymd(new Date(iso)); }
+function fmtDT(iso){ try{ const d=new Date(iso); return d.toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"})+" · "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
+function fmtT(iso){ try{ return new Date(iso).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
+function fmtD(d){ try{ const [y,m,g]=d.split("-"); return new Date(+y,+m-1,+g).toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"}); }catch(e){ return d; } }
+function telHref(n){ return "tel:"+String(n).replace(/[^\d+]/g,""); }
+function nome(c){ return ((c.n||"")+" "+(c.c||"")).trim()||"Senza nome"; }
+function bucketOf(id){ return (parseInt(id.replace(/\D/g,""),10)||0)%BUCKETS; }
+function who(uid){ if(!uid) return "—"; if(uid===S.uid) return "tu"; return S.names[uid]||"collega"; }
+function whoFull(uid){ if(!uid) return "—"; return S.names[uid]||(uid===S.uid?"tu":"collega"); }
+
+// stato contatto / azienda
+function stC(id){ const s=S.stato.get(id); if(!s||!s.esito) return "nuovo"; return s.esito==="app"?"demo":s.esito; }
+function labC(k){ return k==="nuovo"?"Da lavorare":(LC[k]||k); }
+function stA(aid){ const s=S.astato.get(aid); if(s&&s.esito) return s.esito; const a=S.az.get(aid); if(!a) return "nuovo"; if((s&&s.storico&&s.storico.length)||a.contacts.some(c=>stC(c.id)!=="nuovo")) return "in"; return "nuovo"; }
+function labA(k){ return k==="nuovo"?"Da lavorare":(LA[k]||k); }
+function pillC(k){ return '<span class="pill s-'+esc(k)+'">'+esc(labC(k))+'</span>'; }
+function pillA(k){ return '<span class="pill s-'+esc(k)+'">'+esc(labA(k))+'</span>'; }
+function callsA(aid){ const a=S.az.get(aid); let n=(S.astato.get(aid)||{}).chiamate||0; if(a) for(const c of a.contacts) n+=(S.stato.get(c.id)||{}).tentativi||0; return n; }
+
+async function resolveNames(ids){
+  if(!S.user) return; const want=[...new Set(ids.filter(Boolean))].filter(id=>!(id in S.names)); if(!want.length) return;
+  want.forEach(id=>S.names[id]=S.names[id]||"");
+  try{ const ps=await S.user.profiles(want); let ch=false; for(const id of want){ const nm=(ps[id]&&ps[id].name)||""; if(nm){ S.names[id]=nm.split(" ")[0]; ch=true; } } if(ch) schedule(); }catch(e){}
+}
+
+function demoBtn(){ return '<a class="btn demo" id="demoBtn" href="'+esc(safeUrl(DEMO_URL)||"#")+'" target="_blank" rel="noopener">'+esc(DEMO_LABEL)+'</a>'; }
+function wireDemo(){ const b=$("#demoBtn"); if(b && !safeUrl(DEMO_URL)) b.addEventListener("click",e=>{ e.preventDefault(); toast("Il link per la demo non è ancora stato impostato"); }); }
+
+// ---------- routing ----------
+let pending=false;
+function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; render(); }); }
+window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
+function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2"].includes(ae.id); }
+
+function render(force){
+  const r=route();
+  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r;
+  ["oggi","task","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
+  if(!S.db) return;
+  if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
+  if(r==="account") return renderAccount();
+  if(r==="admin") return renderAdmin();
+  if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin">Admin</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
+  if(!force && typing()){ setTimeout(schedule,4000); return; }
+  if(r.startsWith("a-")) return renderAzienda(r.slice(2));
+  if(r.startsWith("c-")) return renderContatto(r.slice(2));
+  if(r==="aziende") return renderAziende();
+  if(r==="contatti"||r==="lista") return renderContatti();
+  if(r==="report") return renderReport();
+  if(r==="oggi") return renderOggi();
+  if(r==="task") return renderTaskPage();
+  if(r==="admin") return renderAdmin();
+  return renderDash();
+}
+
+// ---------- eventi (calcoli condivisi) ----------
+function allEvents(){
+  const out=[];
+  for(const [id,s] of S.stato) for(const ev of (s.storico||[])) out.push({...ev,kind:"c",id});
+  for(const [aid,s] of S.astato) for(const ev of (s.storico||[])) out.push({...ev,kind:"a",id:aid});
+  return out;
+}
+function isCall(ev){ return ev.tipo==="chiamata"; }
+
+// ---------- dashboard ----------
+function bars(order,cnt,tot,lab){
+  let h='<div class="bar" role="img" aria-label="Distribuzione per esito">';
+  for(const k of order) if(cnt[k]) h+='<i class="c-'+k+'" style="width:'+(cnt[k]/tot*100)+'%" title="'+esc(lab(k))+': '+cnt[k]+'"></i>';
+  h+='</div><div class="rows">';
+  for(const k of order) h+='<div class="row"><span>'+(lab===labC?pillC(k):pillA(k))+'</span><div class="bar"><i class="c-'+k+'" style="width:'+(tot?cnt[k]/tot*100:0)+'%"></i></div><span class="n">'+(cnt[k]||0)+'</span></div>';
+  return h+'</div>';
+}
+function renderDash(){
+  const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
+  const cc={nuovo:0}; ESITI_C.forEach(e=>cc[e.k]=0);
+  for(const c of S.contacts){ const k=stC(c.id); cc[k]=(cc[k]||0)+1; }
+  const ca={nuovo:0}; ESITI_A.forEach(e=>ca[e.k]=0);
+  const reg={};
+  for(const a of S.azList){ const k=stA(a.aid); ca[k]=(ca[k]||0)+1; const r=a.reg||"Altro"; reg[r]=reg[r]||{tot:0,lav:0}; reg[r].tot++; if(k!=="nuovo") reg[r].lav++; }
+  const totC=S.contacts.length, totA=S.azList.length;
+  const per={}; let callsToday=0, callsTot=0;
+  for(const ev of allEvents()){ if(!isCall(ev)) continue; callsTot++; const u=ev.by||"?"; per[u]=per[u]||{oggi:0,sett:0,tot:0,demo:0}; const d=dayOf(ev.at); per[u].tot++; if(d===t){per[u].oggi++;callsToday++;} if(d>=wk) per[u].sett++; if(ev.esito==="demo"||ev.esito==="app") per[u].demo++; }
+  resolveNames(Object.keys(per));
+  const richiami=[]; for(const [id,s] of S.stato){ if(s.esito==="ric"&&s.richiamo&&s.richiamo<=t){ const c=S.byId.get(id); if(c) richiami.push({c,s}); } }
+  richiami.sort((a,b)=>a.s.richiamo.localeCompare(b.s.richiamo));
+  const lavA=totA-ca.nuovo, lavC=totC-cc.nuovo;
+  let h='<div class="stack"><div><h1>Dashboard</h1><div class="muted">Aggiornata in tempo reale. Aziende lavorate '+Math.round(lavA/totA*100)+'%, contatti lavorati '+Math.round(lavC/totC*100)+'%.</div></div>';
+  h+='<div class="kpis">'
+   +'<a class="kpi hi" href="#aziende" data-fa="nuovo"><span class="lbl">Aziende da lavorare</span><b>'+ca.nuovo+'</b><span class="mini">su '+totA+' aziende</span></a>'
+   +'<a class="kpi" href="#contatti" data-fc="nuovo"><span class="lbl">Contatti da lavorare</span><b>'+cc.nuovo+'</b><span class="mini muted">su '+totC+' contatti</span></a>'
+   +'<div class="kpi"><span class="lbl">Chiamate oggi</span><b>'+callsToday+'</b><span class="mini muted">'+callsTot+' in totale</span></div>'
+   +'<a class="kpi" href="#aziende" data-fa="demo"><span class="lbl">Demo fissate</span><b>'+ca.demo+'</b><span class="mini muted">'+ca.int+' aziende interessate</span></a>'
+   +'</div>';
+  h+=goalsSummary();
+  h+='<div class="grid2"><div class="panel stack"><div class="sec-t"><h2>Aziende</h2><span class="muted mini">'+lavA+' lavorate su '+totA+'</span></div>'+bars(["nuovo",...ESITI_A.map(e=>e.k)],ca,totA,labA)+'</div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti</h2><span class="muted mini">'+lavC+' lavorati su '+totC+'</span></div>'+bars(["nuovo",...ESITI_C.map(e=>e.k)],cc,totC,labC)+'</div></div>';
+  h+='<div class="grid2"><div class="panel stack"><h2>Chiamate per SDR</h2>';
+  const us=Object.keys(per);
+  if(!us.length) h+='<div class="muted">Ancora nessuna chiamata registrata.</div>';
+  else { h+='<table class="tbl"><thead><tr><th>SDR</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Totali</th><th class="r">Demo</th></tr></thead><tbody>'; for(const u of us){ const p=per[u]; h+='<tr><td>'+esc(whoFull(u))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.demo+'</td></tr>'; } h+='</tbody></table>'; }
+  h+='<h3>Aziende per regione</h3><div class="rows">';
+  for(const r of Object.keys(reg).sort()){ const v=reg[r]; h+='<div class="row"><span>'+esc(r==="Altro"?"Altro / n.d.":r)+'</span><div class="bar"><i class="c-int" style="width:'+(v.lav/v.tot*100)+'%"></i></div><span class="n">'+v.lav+'/'+v.tot+'</span></div>'; }
+  h+='</div></div><div class="panel stack"><h2>Richiami da fare</h2>';
+  if(!richiami.length) h+='<div class="muted">Nessun richiamo in scadenza oggi.</div>';
+  else { h+='<div class="list">'; for(const {c,s} of richiami.slice(0,10)) h+='<a class="item" href="#c-'+esc(c.id)+'"><span class="nm">'+esc(nome(c))+'</span><span class="rt"><span class="pill s-ric">'+(s.richiamo<t?"In ritardo":"Oggi")+'</span></span><span class="sub">'+esc(c.az||"")+' · '+esc(fmtD(s.richiamo))+'</span></a>'; h+='</div>'; if(richiami.length>10) h+='<a href="#contatti" data-fc="ricOggi">Vedi tutti ('+richiami.length+')</a>'; }
+  h+='</div></div>';
+  h+='<div class="pager"><a class="btn pri" href="#" id="nextAz">Apri la prossima azienda da lavorare</a><a class="btn" href="#report">Report di oggi</a></div></div>';
+  app.innerHTML=h;
+  app.querySelectorAll("[data-fa]").forEach(a=>a.addEventListener("click",()=>{ Object.assign(S.fa,{q:"",reg:"",tel:false,show:40,st:a.dataset.fa}); saveF(); }));
+  app.querySelectorAll("[data-fc]").forEach(a=>a.addEventListener("click",()=>{ Object.assign(S.fc,{q:"",reg:"",tel:false,mine:false,show:50,st:a.dataset.fc}); saveF(); }));
+  $("#nextAz").addEventListener("click",e=>{ e.preventDefault(); nextAzTodo(null); });
+}
+
+// ---------- liste ----------
+function filtAz(){
+  const F=S.fa, q=F.q.trim().toLowerCase();
+  return S.azList.filter(a=>{
+    const k=stA(a.aid);
+    if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(k!==F.st) return false; }
+    if(F.reg && (a.reg||"Altro")!==F.reg) return false;
+    if(F.tel && !a.contacts.some(c=>c.tel)) return false;
+    if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(nome).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
+    return true;
+  });
+}
+function nextAzTodo(after){
+  const pool=S.azList.filter(a=>stA(a.aid)==="nuovo" && a.contacts.some(c=>c.tel));
+  const p2=pool.length?pool:S.azList.filter(a=>stA(a.aid)==="nuovo");
+  if(!p2.length){ toast("Non ci sono altre aziende da lavorare"); return; }
+  let tgt=p2[0]; if(after){ const i=S.azList.findIndex(a=>a.aid===after); const n=p2.find(a=>S.azList.indexOf(a)>i); if(n) tgt=n; }
+  location.hash="#a-"+tgt.aid;
+}
+function regsOf(list){ return [...new Set(list.map(x=>x.reg||"Altro"))].sort(); }
+function regOpts(list){ return '<option value="">Tutte le regioni</option>'+regsOf(list).map(r=>'<option value="'+esc(r)+'">'+esc(r==="Altro"?"Altro / n.d.":r)+'</option>').join(""); }
+
+function renderAziende(){
+  const F=S.fa;
+  if(!$("#azview")){
+    let h='<div class="stack" id="azview"><div class="toolbar"><h1>Aziende</h1><span class="muted" id="cnt"></span></div>';
+    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
+    h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
+    h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
+    h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div><div id="items"></div></div>';
+    app.innerHTML=h;
+    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#tel").checked=F.tel;
+    $("#q").addEventListener("input",e=>{F.q=e.target.value;F.show=40;saveF();renderAziende();});
+    ["st","reg"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.value;F.show=40;saveF();renderAziende();}));
+    $("#tel").addEventListener("change",e=>{F.tel=e.target.checked;F.show=40;saveF();renderAziende();});
+  } else if(document.activeElement!==$("#q")){ $("#q").value=F.q; $("#st").value=F.st; }
+  const res=filtAz(); $("#cnt").textContent=res.length+" di "+S.azList.length;
+  const box=$("#items");
+  if(!res.length){ box.innerHTML='<div class="panel empty">Nessuna azienda corrisponde ai filtri.</div>'; return; }
+  let h='<div class="list">';
+  for(const a of res.slice(0,F.show)){
+    const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length; const calls=callsA(a.aid); const tel=a.contacts.filter(c=>c.tel).length;
+    h+='<a class="item" href="#a-'+esc(a.aid)+'"><span class="nm">'+esc(a.nome)+'</span><span class="rt">'+pillA(stA(a.aid))+(calls?'<span>'+calls+' chiamate</span>':'')+'</span><span class="sub">'+esc([a.set,a.cit,a.dip?a.dip+" dip.":""].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+lav+' lavorati · '+tel+' con cellulare</span></a>';
+  }
+  h+='</div>'; if(res.length>F.show) h+='<div style="margin-top:12px;text-align:center"><button class="btn" id="more">Mostra altre ('+(res.length-F.show)+')</button></div>';
+  box.innerHTML=h; const m=$("#more"); if(m) m.addEventListener("click",()=>{F.show+=80;renderAziende();});
+}
+
+function filtC(){
+  const F=S.fc, q=F.q.trim().toLowerCase(), t=today();
+  const out=S.contacts.filter(c=>{
+    const k=stC(c.id), s=S.stato.get(c.id);
+    if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(F.st==="ricOggi"){ if(!(k==="ric"&&s.richiamo&&s.richiamo<=t)) return false; } else if(k!==F.st) return false; }
+    if(F.reg && (c.reg||"Altro")!==F.reg) return false;
+    if(F.tel && !c.tel) return false;
+    if(F.mine && (!s||s.by!==S.uid)) return false;
+    if(q){ const hay=(nome(c)+" "+(c.az||"")+" "+(c.cit||"")+" "+(c.t||"")+" "+(c.set||"")+" "+(c.tel||"")).toLowerCase(); if(!hay.includes(q)) return false; }
+    return true;
+  });
+  const cmp={az:(a,b)=>(a.az||"").localeCompare(b.az||"","it"),nome:(a,b)=>nome(a).localeCompare(nome(b),"it"),
+    recenti:(a,b)=>((S.stato.get(b.id)||{}).ultimo||"").localeCompare((S.stato.get(a.id)||{}).ultimo||""),
+    richiamo:(a,b)=>((S.stato.get(a.id)||{}).richiamo||"9").localeCompare((S.stato.get(b.id)||{}).richiamo||"9")}[F.sort];
+  if(cmp) out.sort(cmp); return out;
+}
+function renderContatti(){
+  const F=S.fc;
+  if(!$("#cview")){
+    let h='<div class="stack" id="cview"><div class="toolbar"><h1>Contatti</h1><span class="muted" id="cnt"></span></div>';
+    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca nome, azienda, città, ruolo…" autocomplete="off">';
+    h+='<select id="st" aria-label="Stato"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorati (tutti)</option><option value="ricOggi">Richiami in scadenza</option>'+ESITI_C.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
+    h+='<select id="reg" aria-label="Regione">'+regOpts(S.contacts)+'</select>';
+    h+='<select id="sort" aria-label="Ordina"><option value="az">Ordina per azienda</option><option value="nome">Ordina per nome</option><option value="recenti">Lavorati di recente</option><option value="richiamo">Data richiamo</option></select></div>';
+    h+='<div style="display:flex;gap:16px;flex-wrap:wrap"><label class="chk"><input type="checkbox" id="tel"> Solo con cellulare</label><label class="chk"><input type="checkbox" id="mine"> Ultimo contatto fatto da me</label></div><div id="items"></div></div>';
+    app.innerHTML=h;
+    $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#sort").value=F.sort; $("#tel").checked=F.tel; $("#mine").checked=F.mine;
+    $("#q").addEventListener("input",e=>{F.q=e.target.value;F.show=50;saveF();renderContatti();});
+    ["st","reg","sort"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.value;F.show=50;saveF();renderContatti();}));
+    ["tel","mine"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.checked;F.show=50;saveF();renderContatti();}));
+  } else if(document.activeElement!==$("#q")){ $("#q").value=F.q; $("#st").value=F.st; }
+  const res=filtC(); $("#cnt").textContent=res.length+" di "+S.contacts.length;
+  const box=$("#items");
+  if(!res.length){ box.innerHTML='<div class="panel empty">Nessun contatto corrisponde ai filtri.</div>'; return; }
+  let h='<div class="list">';
+  for(const c of res.slice(0,F.show)) h+=contactItem(c,false);
+  h+='</div>'; if(res.length>F.show) h+='<div style="margin-top:12px;text-align:center"><button class="btn" id="more">Mostra altri ('+(res.length-F.show)+')</button></div>';
+  box.innerHTML=h; const m=$("#more"); if(m) m.addEventListener("click",()=>{F.show+=100;renderContatti();});
+}
+function contactItem(c,inCompany){
+  const s=S.stato.get(c.id); const k=stC(c.id);
+  let right=pillC(k);
+  if(s&&s.tentativi) right+='<span>'+s.tentativi+' chiamat'+(s.tentativi===1?'a':'e')+'</span>';
+  if(k==="ric"&&s.richiamo) right+='<span>richiamo '+esc(fmtD(s.richiamo))+'</span>';
+  else if(s&&s.ultimo) right+='<span>'+esc(fmtDT(s.ultimo))+'</span>';
+  const l1=inCompany?[c.t,c.sen].filter(Boolean).join(" · "):[c.t,c.az].filter(Boolean).join(" · ");
+  const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">📞 '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
+  return '<div class="item"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a></span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
+}
+
+// ---------- storico ----------
+function timeline(list,labFn){
+  const st=(list||[]).slice().reverse();
+  if(!st.length) return '<div class="muted">Nessuna attività registrata.</div>';
+  let h='<div class="timeline">';
+  for(const ev of st){
+    const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
+    let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
+    if(ev.esito) title+=": "+labFn(ev.esito==="app"?"demo":ev.esito);
+    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+esc(who(ev.by))+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
+  }
+  return h+'</div>';
+}
+function field(l,v,link){ return v?'<dt>'+esc(l)+'</dt><dd>'+(link?('<a href="'+esc(link)+'" target="_blank" rel="noopener">'+esc(v)+'</a>'):esc(v))+'</dd>':""; }
+function roBanner(){ return S.canWrite?'':'<div class="banner">Hai accesso in sola lettura. Chiedi a un admin di abilitarti.</div>'; }
+
+// ---------- scheda azienda ----------
+let fa={aid:null,esito:"",call:false,nota:""};
+function renderAzienda(aid){
+  const a=S.az.get(aid);
+  if(!a){ app.innerHTML='<div class="panel empty">Azienda non trovata. <a href="#aziende">Torna alle aziende</a></div>'; return; }
+  if(fa.aid!==aid) fa={aid,esito:"",call:false,nota:""};
+  const s=S.astato.get(aid)||{}; const k=stA(aid);
+  resolveNames((s.storico||[]).map(e=>e.by));
+  const nav=filtAz(); let i=nav.findIndex(x=>x.aid===aid); const list=i>=0?nav:S.azList; if(i<0) i=S.azList.findIndex(x=>x.aid===aid);
+  const prev=list[i-1], next=list[i+1];
+  const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length;
+  let h='<div class="stack">';
+  h+='<div class="pager"><a href="#aziende" class="btn mini">← Aziende</a><span class="sp"></span>'
+    +(prev?'<a class="btn mini" href="#a-'+esc(prev.aid)+'">◀ Azienda prec.</a>':'<button class="btn mini" disabled>◀ Azienda prec.</button>')
+    +(next?'<a class="btn mini" href="#a-'+esc(next.aid)+'">Azienda succ. ▶</a>':'<button class="btn mini" disabled>Azienda succ. ▶</button>')+'</div>';
+  h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Azienda '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="muted">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</div></div>'+pillA(k)+'</div>';
+  h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Contatti</span><b>'+a.contacts.length+'</b><span class="mini muted">'+lav+' lavorati</span></div><div class="kpi"><span class="lbl">Chiamate fatte</span><b>'+callsA(aid)+'</b><span class="mini muted">'+(s.chiamate||0)+' al centralino</span></div><div class="kpi"><span class="lbl">Dipendenti</span><b>'+(a.dip!=null?a.dip:"—")+'</b><span class="mini muted">da Apollo</span></div></div>';
+  h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">tocca un nome per aprire la scheda</span></div><div class="list">'+a.contacts.map(c=>contactItem(c,true)).join("")+'</div></div>';
+  h+='<div class="grid2"><div class="panel stack"><h2>Feedback azienda</h2>'+roBanner();
+  h+='<div><div class="lbl" style="margin-bottom:8px">Esito azienda</div><div class="chips" id="chips">'+ESITI_A.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
+  h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
+  h+='<div><label class="lbl" for="aNota">Nota sull\'azienda</label><textarea id="aNota" placeholder="Chi decide, che strumenti usano, momento giusto, obiezioni…"></textarea></div>';
+  h+='<div><button class="btn pri" id="aSave">Salva</button></div></div>';
+  h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
+  h+=taskPanel({aid});
+  h+='</div>';
+  app.innerHTML=h; wireDemo(); wireTasks({aid});
+  $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
+  $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
+  $("#aCall").addEventListener("change",e=>fa.call=e.target.checked);
+  $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fa.esito=fa.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fa.esito))); });
+  $("#aSave").addEventListener("click",()=>saveAzienda(a));
+  if(!S.canWrite) app.querySelectorAll("#aSave,.chip,#aNota,#aCall").forEach(x=>x.disabled=true);
+}
+
+// ---------- scheda contatto ----------
+let fc={id:null,esito:"",richiamo:"",nota:""};
+function renderContatto(id){
+  const c=S.byId.get(id);
+  if(!c){ app.innerHTML='<div class="panel empty">Contatto non trovato. <a href="#contatti">Torna ai contatti</a></div>'; return; }
+  if(fc.id!==id) fc={id,esito:"",richiamo:"",nota:""};
+  const s=S.stato.get(id)||{}; const k=stC(id); const a=S.az.get(c.aid);
+  resolveNames((s.storico||[]).map(e=>e.by));
+  const sib=a?a.contacts:[c]; const i=sib.findIndex(x=>x.id===id); const prev=sib[i-1], next=sib[i+1];
+  const ai=S.azList.findIndex(x=>x.aid===c.aid); const nextAz=S.azList[ai+1];
+  let h='<div class="stack">';
+  h+='<div class="pager"><a href="#a-'+esc(c.aid)+'" class="btn mini">← '+esc(a?a.nome:"Azienda")+'</a><span class="sp"></span>'
+    +(prev?'<a class="btn mini" href="#c-'+esc(prev.id)+'">◀ Contatto prec.</a>':'<button class="btn mini" disabled>◀ Contatto prec.</button>')
+    +(next?'<a class="btn mini" href="#c-'+esc(next.id)+'">Contatto succ. ▶</a>':(nextAz?'<a class="btn mini" href="#a-'+esc(nextAz.aid)+'">Azienda succ. ▶</a>':''))+'</div>';
+  h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a> · '+pillA(stA(c.aid)).replace('class="pill','class="pill" style="font-size:11px" data-x="')+'</div><h1>'+esc(nome(c))+'</h1><div class="muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div></div>'+pillC(k)+'</div>';
+  if(c.tel){
+    h+='<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><a class="phone" href="'+esc(telHref(c.tel))+'">'+esc(c.tel)+'</a></div><div class="pager"><button class="btn mini" id="qrBtn">QR per il cellulare</button><button class="btn mini" id="copy">Copia numero</button></div>';
+    h+='<div class="mini muted">Dal cellulare tocca Chiama. Dal computer usa il QR: inquadralo con la fotocamera del telefono e parte la chiamata.</div>';
+  } else h+='<div class="banner">Nessun cellulare in lista. Prova il centralino dalla scheda azienda o cerca il numero su LinkedIn.</div>';
+  h+='<div class="pager">'+demoBtn()+(c.li?'<a class="btn" href="'+esc(safeUrl(c.li))+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div>';
+  h+='<div class="mini muted">'+(s.tentativi||0)+' chiamate fatte'+(s.ultimo?' · ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')':'')+(k==="ric"&&s.richiamo?' · richiamo '+esc(fmtD(s.richiamo)):'')+'</div></div>';
+  h+='<div class="grid2"><div class="panel stack"><h2>Registra chiamata</h2>'+roBanner();
+  h+='<div><div class="lbl" style="margin-bottom:8px">Esito</div><div class="chips" id="chips">'+ESITI_C.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fc.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
+  h+='<div id="ricBox"'+(fc.esito==="ric"?"":" hidden")+'><label class="lbl" for="ricDate">Richiamare il</label><input type="date" id="ricDate" min="'+today()+'"></div>';
+  h+='<div><label class="lbl" for="nota">Nota sul contatto</label><textarea id="nota" placeholder="Com\'è andata, obiezioni, prossimi passi…"></textarea></div>';
+  h+='<div class="pager"><button class="btn pri" id="saveCall">Salva chiamata</button><button class="btn" id="saveNote">Salva solo nota</button></div></div>';
+  h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
+  h+=taskPanel({aid:c.aid,cid:c.id});
+  h+='<div class="panel stack"><h2>Anagrafica</h2><dl class="f">'
+    +field("Nome",c.n)+field("Cognome",c.c)+field("Ruolo",c.t)+field("Seniority",c.sen)+field("Reparto",[c.dep,c.sub].filter(Boolean).join(" · "))
+    +field("Azienda",c.az)+field("Settore",c.set)+field("Dipendenti",c.dip!=null?String(c.dip):"")
+    +field("Cellulare",c.tel)+field("Email",c.em,c.em?("mailto:"+c.em):"")+field("Città",c.cit)+field("Zona",c.ind)+field("Regione",c.reg)
+    +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web))+'</dl></div>';
+  h+='</div>';
+  app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id});
+  $("#nota").value=fc.nota; $("#ricDate").value=fc.richiamo;
+  $("#nota").addEventListener("input",e=>fc.nota=e.target.value);
+  $("#ricDate").addEventListener("change",e=>fc.richiamo=e.target.value);
+  const qb=$("#qrBtn"); if(qb) qb.addEventListener("click",()=>showQR(c));
+  const cp=$("#copy"); if(cp) cp.addEventListener("click",()=>{ navigator.clipboard.writeText(c.tel).then(()=>toast("Numero copiato"),()=>{ const r=document.createRange(); r.selectNodeContents($(".phone")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Numero selezionato: copialo"); }); });
+  $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fc.esito=fc.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fc.esito))); $("#ricBox").hidden=fc.esito!=="ric"; if(fc.esito==="ric"&&!fc.richiamo){ const d=new Date(); d.setDate(d.getDate()+1); fc.richiamo=ymd(d); $("#ricDate").value=fc.richiamo; } });
+  $("#saveCall").addEventListener("click",()=>saveContatto(c,"chiamata"));
+  $("#saveNote").addEventListener("click",()=>saveContatto(c,"nota"));
+  if(!S.canWrite) app.querySelectorAll("#saveCall,#saveNote,.chip,#nota,#ricDate").forEach(x=>x.disabled=true);
+}
+
+// ---------- QR per chiamare dal telefono ----------
+let qrLib=null;
+function loadQR(){ if(window.QRCode) return Promise.resolve(); if(qrLib) return qrLib; qrLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"; s.onload=res; s.onerror=()=>{qrLib=null;rej();}; document.head.appendChild(s); }); return qrLib; }
+function showQR(c){
+  const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","QR per chiamare");
+  m.innerHTML='<div class="box"><h2></h2><div class="qr" id="qrBox">Caricamento…</div><div class="phone"></div><div class="mini muted">Inquadra il codice con la fotocamera del cellulare e tocca il numero che compare.</div><button class="btn" id="qrClose">Chiudi</button></div>';
+  m.querySelector("h2").textContent=nome(c); m.querySelector(".phone").textContent=c.tel;
+  const close=()=>{ m.remove(); document.removeEventListener("keydown",esck); }; const esck=e=>{ if(e.key==="Escape") close(); };
+  m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#qrClose").addEventListener("click",close); document.addEventListener("keydown",esck);
+  document.body.appendChild(m); m.querySelector("#qrClose").focus();
+  loadQR().then(()=>{ const box=m.querySelector("#qrBox"); box.textContent=""; new window.QRCode(box,{text:telHref(c.tel),width:220,height:220,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); })
+    .catch(()=>{ m.querySelector("#qrBox").textContent="Non riesco a creare il QR: copia il numero."; });
+}
+
+// ---------- salvataggi ----------
+let saving=false;
+function lock(on){ saving=on; document.querySelectorAll("#saveCall,#saveNote,#aSave").forEach(b=>b.disabled=on||!S.canWrite); }
+function failSave(e){
+  if(e&&e.code==="invalid_argument"){ S.canWrite=false; toast("Non hai i permessi per salvare"); render(true); }
+  else if(e&&e.code==="quota_exceeded") toast("Spazio del database esaurito: avvisa il titolare");
+  else toast("Salvataggio non riuscito, riprova");
+}
+async function saveContatto(c,tipo){
+  if(saving) return; const nota=fc.nota.trim();
+  if(tipo==="chiamata"&&!fc.esito){ toast("Scegli l'esito della chiamata"); return; }
+  if(tipo==="nota"&&!nota){ toast("Scrivi una nota prima di salvare"); return; }
+  if(tipo==="chiamata"&&fc.esito==="ric"&&!fc.richiamo){ toast("Indica quando richiamare"); return; }
+  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("stato").doc(c.id);
+  try{
+    const snap=await ref.get(); const prev=snap.exists?snap.data():{};
+    const storico=(prev.storico||[]).slice(); const ev={at:now,by:S.uid||null,tipo};
+    if(tipo==="chiamata"){ ev.esito=fc.esito; if(fc.esito==="ric") ev.richiamo=fc.richiamo; }
+    if(nota) ev.nota=nota.slice(0,4000);
+    storico.push(ev);
+    const doc={cid:c.id,aid:c.aid,bucket:bucketOf(c.id),storico,esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||""};
+    if(tipo==="chiamata"){ doc.esito=fc.esito; doc.tentativi++; doc.ultimo=now; doc.by=S.uid||null; doc.richiamo=fc.esito==="ric"?fc.richiamo:""; }
+    else if(!doc.ultimo){ doc.ultimo=now; doc.by=S.uid||null; }
+    await ref.set(doc); S.stato.set(c.id,doc); fc={id:c.id,esito:"",richiamo:"",nota:""};
+    toast(tipo==="chiamata"?"Chiamata salvata":"Nota salvata"); lock(false); render(true);
+  }catch(e){ lock(false); failSave(e); }
+}
+async function saveAzienda(a){
+  if(saving) return; const nota=fa.nota.trim();
+  if(!fa.esito&&!nota&&!fa.call){ toast("Scegli un esito, scrivi una nota o segna la chiamata"); return; }
+  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(a.aid);
+  try{
+    const snap=await ref.get(); const prev=snap.exists?snap.data():{};
+    const storico=(prev.storico||[]).slice(); const ev={at:now,by:S.uid||null,tipo:fa.call?"chiamata":"feedback"};
+    if(fa.call) ev.centralino=true; if(fa.esito) ev.esito=fa.esito; if(nota) ev.nota=nota.slice(0,4000);
+    storico.push(ev);
+    const doc={aid:a.aid,bucket:bucketOf(a.aid),storico,esito:fa.esito||prev.esito||"",chiamate:(prev.chiamate||0)+(fa.call?1:0),ultimo:now,by:S.uid||null};
+    await ref.set(doc); S.astato.set(a.aid,doc); fa={aid:a.aid,esito:"",call:false,nota:""};
+    toast("Azienda aggiornata"); lock(false); render(true);
+  }catch(e){ lock(false); failSave(e); }
+}
+
+// ---------- report giornaliero ----------
+function buildReport(day){
+  const evs=allEvents().filter(ev=>dayOf(ev.at)===day);
+  const per={}; const cEs={}; const aEs={}; const demo=[]; const note=[];
+  for(const ev of evs){
+    const u=ev.by||"?"; per[u]=per[u]||{call:0,contatti:new Set(),aziende:new Set(),demo:0};
+    if(isCall(ev)) per[u].call++;
+    if(ev.kind==="c"){ per[u].contatti.add(ev.id); const c=S.byId.get(ev.id); if(c) per[u].aziende.add(c.aid); if(ev.esito){ cEs[ev.esito]=(cEs[ev.esito]||0)+1; } if(ev.esito==="demo"||ev.esito==="app"){ per[u].demo++; if(c) demo.push(nome(c)+" ("+(c.az||"")+")"); } }
+    else { per[u].aziende.add(ev.id); if(ev.esito) aEs[ev.esito]=(aEs[ev.esito]||0)+1; if(ev.esito==="demo"){ const a=S.az.get(ev.id); if(a) demo.push(a.nome+" (azienda)"); } }
+    if(ev.nota){ const lab = ev.kind==="c" ? (S.byId.get(ev.id)?nome(S.byId.get(ev.id))+" · "+(S.byId.get(ev.id).az||""):ev.id) : (S.az.get(ev.id)?S.az.get(ev.id).nome:ev.id); note.push({t:ev.at,by:u,lab,nota:ev.nota}); }
+  }
+  resolveNames(Object.keys(per));
+  const calls=evs.filter(isCall).length;
+  let txt="Report CRM SDR · "+fmtD(day)+"\n\n";
+  txt+="Chiamate fatte: "+calls+"\n";
+  for(const u of Object.keys(per)){ const p=per[u]; txt+="  · "+whoFull(u)+": "+p.call+" chiamate, "+p.contatti.size+" contatti, "+p.aziende.size+" aziende, "+p.demo+" demo\n"; }
+  txt+="\nEsiti contatti:\n"; const ce=Object.keys(cEs); if(!ce.length) txt+="  nessuno\n"; for(const k of ce) txt+="  · "+labC(k==="app"?"demo":k)+": "+cEs[k]+"\n";
+  txt+="\nFeedback aziende:\n"; const ae=Object.keys(aEs); if(!ae.length) txt+="  nessuno\n"; for(const k of ae) txt+="  · "+labA(k)+": "+aEs[k]+"\n";
+  txt+="\nDemo fissate: "+demo.length+"\n"; for(const d of demo) txt+="  · "+d+"\n";
+  if(note.length){ txt+="\nNote del giorno:\n"; note.sort((a,b)=>a.t.localeCompare(b.t)); for(const n of note) txt+="  · "+fmtT(n.t)+" "+whoFull(n.by)+" su "+n.lab+": "+n.nota.replace(/\s+/g," ").slice(0,240)+"\n"; }
+  const lists=[...S.oggiAll().values()].filter(l=>l.day===day);
+  if(lists.length){ txt+="\nObiettivi del giorno:\n"; for(const l of lists){ const done=l.aziende.filter(aid=>workedOn(aid,day)).length; txt+="  · "+whoFull(l.uid)+": "+done+"/"+l.aziende.length+" aziende"+(done>=l.aziende.length?" ✓ raggiunto":"")+"\n"; } }
+  const tDone=[...allTasks().values()].filter(t=>t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day);
+  if(tDone.length){ txt+="\nTask completati: "+tDone.length+"\n"; for(const t of tDone) txt+="  · "+whoFull(t.by)+": "+t.testo.replace(/\s+/g," ").slice(0,160)+"\n"; }
+  const totA=S.azList.length, lavA=S.azList.filter(a=>stA(a.aid)!=="nuovo").length, lavC=S.contacts.filter(c=>stC(c.id)!=="nuovo").length;
+  txt+="\nAvanzamento totale: "+lavA+"/"+totA+" aziende lavorate, "+lavC+"/"+S.contacts.length+" contatti lavorati.\n";
+  return {txt,calls,per,demo};
+}
+function renderReport(){
+  const day=S.repDay||today();
+  const r=buildReport(day);
+  let h='<div class="stack"><div class="toolbar"><h1>Report del giorno</h1><input type="date" id="repDay" style="width:auto" max="'+today()+'"></div>';
+  h+='<div class="kpis k3"><div class="kpi hi"><span class="lbl">Chiamate</span><b>'+r.calls+'</b></div><div class="kpi"><span class="lbl">SDR attivi</span><b>'+Object.keys(r.per).length+'</b></div><div class="kpi"><span class="lbl">Demo fissate</span><b>'+r.demo.length+'</b></div></div>';
+  h+='<div class="panel stack"><div class="toolbar"><h2>Testo del report</h2><button class="btn" id="copyRep">Copia testo</button></div><pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div></div>';
+  app.innerHTML=h;
+  $("#repDay").value=day; $("#repTxt").textContent=r.txt;
+  $("#repDay").addEventListener("change",e=>{ S.repDay=e.target.value; renderReport(); });
+  $("#copyRep").addEventListener("click",()=>{ navigator.clipboard.writeText(r.txt).then(()=>toast("Report copiato"),()=>{ const rg=document.createRange(); rg.selectNodeContents($("#repTxt")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(rg); toast("Testo selezionato: copialo"); }); });
+}
+
+
+// ---------- obiettivi e lista del giorno ----------
+const DEFAULT_GOAL=30;
+S.oggiAll=()=>S.oggiTutti||new Map();
+const WD=["dom","lun","mar","mer","gio","ven","sab"];
+function goalFor(day){
+  const o=S.obiettivi.get(day); if(o&&Number.isFinite(o.n)) return o.n;
+  const w=S.config.get("settimana"); if(day!=="default"){ const [y,m,g]=day.split("-"); const k=WD[new Date(+y,+m-1,+g).getDay()]; if(w&&Number.isFinite(w[k])) return w[k]; if(k==="sab"||k==="dom") return 0; }
+  const d=S.obiettivi.get("default"); return d&&Number.isFinite(d.n)?d.n:DEFAULT_GOAL;
+}
+function campagne(){ const c=S.config.get("campagne"); return c&&Array.isArray(c.list)&&c.list.length?c.list:["USER","Signitic"]; }
+function momentoOf(t){ if(t.ora) return t.ora<"13:00"?"mattina":"pomeriggio"; return t.momento==="pomeriggio"?"pomeriggio":"mattina"; }
+function myListId(day){ return day+"_"+S.uid; }
+function myList(day){ return S.uid?S.oggiAll().get(myListId(day)):null; }
+function workedOn(aid,day){
+  const a=S.az.get(aid); if(!a) return false;
+  const as=S.astato.get(aid); if(as&&(as.storico||[]).some(e=>dayOf(e.at)===day)) return true;
+  return a.contacts.some(c=>{ const s=S.stato.get(c.id); return s&&(s.storico||[]).some(e=>dayOf(e.at)===day); });
+}
+function takenToday(day){ const set=new Set(); for(const l of S.oggiAll().values()) if(l.day===day&&l.uid!==S.uid) l.aziende.forEach(a=>set.add(a)); return set; }
+async function buildList(adjust){
+  if(!S.uid){ toast("Serve l'accesso con il tuo account per creare la lista"); return; }
+  const day=today(), n=goalFor(day), mine=myList(day);
+  const taken=takenToday(day);
+  let keep=[];
+  if(mine&&adjust){ keep=mine.aziende.slice(); const worked=keep.filter(a=>workedOn(a,day)); const rest=keep.filter(a=>!workedOn(a,day)); keep=worked.concat(rest).slice(0,Math.max(n,worked.length)); }
+  if(!mine){ // riporta le aziende non lavorate della lista precedente
+    const prev=[...S.oggiAll().values()].filter(l=>l.uid===S.uid&&l.day<day).sort((x,y)=>y.day.localeCompare(x.day))[0];
+    if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)).slice(0,n);
+  }
+  const used=new Set([...keep,...taken]);
+  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo");
+  fresh.sort((x,y)=>(y.contacts.some(c=>c.tel)?1:0)-(x.contacts.some(c=>c.tel)?1:0));
+  // non prendere aziende già in liste aperte di altri giorni del collega
+  const otherOpen=new Set(); for(const l of S.oggiAll().values()) if(l.uid!==S.uid) l.aziende.forEach(a=>otherOpen.add(a));
+  for(const a of fresh){ if(keep.length>=n) break; if(!otherOpen.has(a.aid)) keep.push(a.aid); }
+  try{ await S.db.collection("oggi").doc(myListId(day)).set({uid:S.uid,day,target:n,aziende:keep,creata:(mine&&mine.creata)||new Date().toISOString(),aggiornata:new Date().toISOString()}); toast(mine?"Lista aggiornata":"Lista di oggi pronta: "+keep.length+" aziende"); }
+  catch(e){ failSave(e); }
+}
+function goalsSummary(){
+  const day=today(); const lists=[...S.oggiAll().values()].filter(l=>l.day===day);
+  if(!lists.length) return '<div class="panel"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa · nessuna lista ancora creata</span></div></div>';
+  resolveNames(lists.map(l=>l.uid));
+  let h='<div class="panel stack"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa</span></div><div class="rows">';
+  for(const l of lists){ const done=l.aziende.filter(a=>workedOn(a,day)).length; const tot=l.aziende.length||1; h+='<div class="row"><span>'+esc(whoFull(l.uid))+'</span><div class="bar"><i class="c-'+(done>=l.aziende.length?"demo":"int")+'" style="width:'+Math.min(100,done/tot*100)+'%"></i></div><span class="n">'+done+'/'+l.aziende.length+'</span></div>'; }
+  return h+'</div></div>';
+}
+
+// ---------- task ----------
+function allTasks(){ const m=new Map(S.taskRecent); for(const [k,v] of S.taskOpen) m.set(k,v); return m; }
+function taskLink(t){
+  if(t.cid){ const c=S.byId.get(t.cid); if(c) return '<a href="#c-'+esc(t.cid)+'">'+esc(nome(c))+(c.az?' · '+esc(c.az):'')+'</a>'; }
+  if(t.aid){ const a=S.az.get(t.aid); if(a) return '<a href="#a-'+esc(t.aid)+'">'+esc(a.nome)+'</a>'; }
+  return "";
+}
+function taskRow(id,t){
+  const day=today(); const late=!t.fatto&&t.giorno<day;
+  const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+(momentoOf(t)==="mattina"?"in mattinata":"nel pomeriggio"));
+  const link=taskLink(t);
+  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+'</div>'
+    +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
+    +'<div class="meta">creato da '+esc(t.by===S.uid?"te":who(t.by))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
+}
+function sortTasks(arr){ return arr.sort((a,b)=>(a[1].fatto?1:0)-(b[1].fatto?1:0)||a[1].giorno.localeCompare(b[1].giorno)||(a[1].ora||"99").localeCompare(b[1].ora||"99")); }
+function taskForm(){
+  return '<div class="tform"><input type="text" id="tTxt" placeholder="Es. richiamare il responsabile acquisti" maxlength="300" aria-label="Task"><select id="tCamp" aria-label="Campagna"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select><input type="date" id="tDay" aria-label="Giorno"><select id="tMom" aria-label="Momento"><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select><input type="time" id="tTime" aria-label="Ora (facoltativa)"><button class="btn pri" id="tAdd">Aggiungi</button></div>';
+}
+function taskPanel(ref){
+  const list=sortTasks([...allTasks()].filter(([id,t])=>(ref.cid?t.cid===ref.cid:t.aid===ref.aid)));
+  resolveNames(list.map(x=>x[1].by));
+  let h='<div class="panel stack"><div class="sec-t"><h2>Task</h2><span class="muted mini">promemoria con giorno e ora, compaiono in Oggi</span></div>';
+  h+= list.length?'<div class="list">'+list.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted">Nessun task aperto qui.</div>';
+  if(S.canWrite) h+=taskForm();
+  return h+'</div>';
+}
+let taskDraft={txt:"",day:"",time:"",camp:"",mom:""};
+function wireTasks(ref){
+  app.querySelectorAll("input[data-tid]").forEach(cb=>cb.addEventListener("change",()=>toggleTask(cb.dataset.tid,cb.checked)));
+  const add=$("#tAdd"); if(!add) return;
+  $("#tTxt").value=taskDraft.txt; $("#tDay").value=taskDraft.day||today(); $("#tTime").value=taskDraft.time; $("#tCamp").value=taskDraft.camp||(S.taskFilter.camp&&S.taskFilter.camp!=="_"?S.taskFilter.camp:""); $("#tMom").value=taskDraft.mom||(new Date().getHours()>=13?"pomeriggio":"mattina");
+  $("#tCamp").addEventListener("change",e=>taskDraft.camp=e.target.value);
+  $("#tMom").addEventListener("change",e=>taskDraft.mom=e.target.value);
+  $("#tTxt").addEventListener("input",e=>taskDraft.txt=e.target.value);
+  $("#tDay").addEventListener("change",e=>taskDraft.day=e.target.value);
+  $("#tTime").addEventListener("change",e=>taskDraft.time=e.target.value);
+  $("#tTxt").addEventListener("keydown",e=>{ if(e.key==="Enter") add.click(); });
+  add.addEventListener("click",async()=>{
+    const testo=$("#tTxt").value.trim(); const giorno=$("#tDay").value||today(); const ora=$("#tTime").value||""; const campagna=$("#tCamp").value||""; const momento=ora?(ora<"13:00"?"mattina":"pomeriggio"):$("#tMom").value;
+    if(!testo){ toast("Scrivi cosa devi ricordarti"); return; }
+    add.disabled=true;
+    const doc={testo:testo.slice(0,300),giorno,ora,momento,campagna,fatto:false,by:S.uid||null,creato:new Date().toISOString()};
+    if(ref&&ref.aid) doc.aid=ref.aid; if(ref&&ref.cid) doc.cid=ref.cid;
+    try{ const r=S.db.collection("task").doc(); await r.set(doc); S.taskOpen.set(r.id,doc); taskDraft={txt:"",day:"",time:"",camp:"",mom:""}; toast("Task aggiunto per "+(giorno===today()?"oggi":fmtD(giorno))); render(true); }
+    catch(e){ add.disabled=false; failSave(e); }
+  });
+}
+async function toggleTask(id,done){
+  const t=allTasks().get(id); if(!t) return;
+  try{ await S.db.collection("task").doc(id).update(done?{fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null}:{fatto:false,fattoAt:""}); toast(done?"Task fatto":"Task riaperto"); }
+  catch(e){ failSave(e); render(true); }
+}
+
+// ---------- pagina Oggi ----------
+function renderOggi(){
+  const day=today(); const n=goalFor(day); const mine=myList(day);
+  let h='<div class="stack"><div><h1>Oggi</h1><div class="muted">'+esc(new Date().toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}))+'</div></div>';
+  // obiettivo e lista
+  h+='<div class="panel stack">';
+  if(!mine&&n===0){ h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">Nessuna lista</div><div class="muted">Per oggi non è previsto un obiettivo di aziende.</div></div>'; }
+  else if(!mine){
+    h+='<div class="goal"><div class="lbl">Obiettivo di oggi</div><div class="big">'+n+' aziende</div><div class="muted">La lista non è ancora pronta. Prendo prima le aziende rimaste da ieri, poi quelle nuove con un cellulare, senza sovrapporti al collega.</div></div>';
+    h+='<div>'+(S.canWrite?'<button class="btn pri" id="mkList">Crea la mia lista di oggi</button>':'<span class="muted">Accesso in sola lettura.</span>')+'</div>';
+  } else {
+    const done=mine.aziende.filter(a=>workedOn(a,day));
+    const pct=mine.aziende.length?done.length/mine.aziende.length*100:0;
+    h+='<div class="goal"><div class="sec-t"><span class="lbl">Obiettivo di oggi</span><span class="muted mini">lista creata '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+done.length+' / '+mine.aziende.length+' aziende</div><div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
+    if(mine.aziende.length!==n && S.canWrite) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna la lista</button></div>';
+    const todo=mine.aziende.filter(a=>!workedOn(a,day));
+    h+='<div class="pager">'+(todo.length?'<a class="btn pri" href="#a-'+esc(todo[0])+'">Inizia dalla prossima ('+todo.length+' rimaste)</a>':'')+'</div>';
+    h+='<div class="list">';
+    for(const aid of todo.concat(done)){ const a=S.az.get(aid); if(!a) continue; const w=workedOn(aid,day); const tel=a.contacts.filter(c=>c.tel).length;
+      h+='<a class="item" href="#a-'+esc(aid)+'"><span class="nm">'+(w?'<span class="done-mark">✓</span> ':'')+esc(a.nome)+'</span><span class="rt">'+pillA(stA(aid))+'</span><span class="sub">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</span><span class="sub">'+a.contacts.length+' contatti · '+tel+' con cellulare</span></a>'; }
+    h+='</div>';
+  }
+  h+='</div>';
+  // task del giorno
+  const tasks=sortTasks([...allTasks()].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day))));
+  const future=sortTasks([...S.taskOpen].filter(([id,t])=>(S.showAllTasks||t.by===S.uid)&&t.giorno>day)).slice(0,10);
+  resolveNames(tasks.concat(future).map(x=>x[1].by));
+  h+='<div class="panel stack"><div class="toolbar"><h2>Task di oggi</h2><label class="chk"><input type="checkbox" id="allT"'+(S.showAllTasks?' checked':'')+'> Anche quelli del collega</label></div>';
+  for(const [m,lab] of [["mattina","Mattina"],["pomeriggio","Pomeriggio"]]){
+    const part=tasks.filter(([id,t])=>momentoOf(t)===m);
+    h+='<div class="slot"><h3>'+lab+'</h3><span class="muted mini">'+part.filter(x=>!x[1].fatto).length+' da fare</span></div>';
+    h+= part.length?'<div class="list">'+part.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted mini">Niente in programma.</div>';
+  }
+  if(S.canWrite) h+=taskForm();
+  if(future.length) h+='<h3>Prossimi giorni</h3><div class="list">'+future.map(([id,t])=>taskRow(id,t)).join("")+'</div>';
+  h+='</div>';
+  h+='</div>';
+  app.innerHTML=h;
+  const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
+  const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
+  $("#allT").addEventListener("change",e=>{ S.showAllTasks=e.target.checked; renderOggi(); });
+  wireTasks(null);
+}
+
+// ---------- pagina Task per campagna ----------
+function renderTaskPage(){
+  const F=S.taskFilter; const day=today();
+  let list=[...allTasks()].filter(([id,t])=>(F.who==="all"||t.by===S.uid)&&(F.done||!t.fatto));
+  resolveNames(list.map(x=>x[1].by));
+  const groups=new Map(); for(const c of campagne()) groups.set(c,[]); groups.set("_",[]);
+  for(const x of list){ const c=x[1].campagna||"_"; if(!groups.has(c)) groups.set(c,[]); groups.get(c).push(x); }
+  let h='<div class="stack"><div class="toolbar"><h1>Task per campagna</h1></div>';
+  h+='<div class="filters" style="grid-template-columns:1fr 1fr 1fr"><select id="fWho" aria-label="Di chi"><option value="mine">I miei task</option><option value="all">Tutti i task</option></select><select id="fCamp" aria-label="Campagna"><option value="">Tutte le campagne</option>'+[...groups.keys()].map(c=>'<option value="'+esc(c)+'">'+esc(c==="_"?"Senza campagna":c)+'</option>').join("")+'</select><label class="chk"><input type="checkbox" id="fDone"'+(F.done?' checked':'')+'> Anche quelli fatti (7 gg)</label></div>';
+  if(S.canWrite) h+='<div class="panel stack"><h2>Nuovo task</h2>'+taskForm()+'</div>';
+  for(const [c,arr] of groups){
+    if(F.camp&&F.camp!==c) continue;
+    if(!arr.length&&c==="_") continue;
+    const open=arr.filter(x=>!x[1].fatto); const late=open.filter(x=>x[1].giorno<day).length; const tday=open.filter(x=>x[1].giorno===day).length;
+    h+='<div class="panel stack"><div class="sec-t"><h2>'+esc(c==="_"?"Senza campagna":c)+'</h2><span class="muted mini">'+open.length+' aperti · '+tday+' per oggi'+(late?' · <span style="color:var(--bad);font-weight:600">'+late+' in ritardo</span>':'')+'</span></div>';
+    h+= arr.length?'<div class="list">'+sortTasks(arr).map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted mini">Nessun task in questa campagna.</div>';
+    h+='</div>';
+  }
+  h+='</div>';
+  app.innerHTML=h;
+  $("#fWho").value=F.who; $("#fCamp").value=F.camp;
+  $("#fWho").addEventListener("change",e=>{F.who=e.target.value;renderTaskPage();});
+  $("#fCamp").addEventListener("change",e=>{F.camp=e.target.value;renderTaskPage();});
+  $("#fDone").addEventListener("change",e=>{F.done=e.target.checked;renderTaskPage();});
+  wireTasks(null);
+}
+
+// ---------- Admin ----------
+function renderAdmin(){
+  if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
+  const w=S.config.get("settimana")||{};
+  const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];
+  let h='<div class="stack"><div><h1>Admin</h1><div class="muted">Obiettivi, campagne, utenti, import dei contatti e collegamento ad Attio. Solo gli admin vedono questa sezione.</div></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno</h2><span class="muted mini">per ogni SDR, da lunedì a venerdì</span></div><div class="adm-week">';
+  for(const [k,l] of days) h+='<label>'+l+'<input type="number" min="0" max="500" inputmode="numeric" data-wd="'+k+'" value="'+(Number.isFinite(w[k])?w[k]:"")+'" placeholder="'+goalFor("default")+'"></label>';
+  h+='</div><div class="mini muted">Il sabato e la domenica non si crea nessuna lista. Un giorno lasciato vuoto usa il valore predefinito ('+goalFor("default")+').</div>';
+  h+='<div class="adm-row"><span class="mini">Valore predefinito</span><input type="number" min="0" max="500" inputmode="numeric" id="defGoal" style="width:90px" value="'+goalFor("default")+'"></div></div>';
+  const exc=[...S.obiettivi.entries()].filter(([k])=>k!=="default"&&k>=today()).sort((a,b)=>a[0].localeCompare(b[0]));
+  h+='<div class="panel stack"><div class="sec-t"><h2>Giorni speciali</h2><span class="muted mini">un numero diverso per una data precisa</span></div>';
+  h+= exc.length?'<div class="list">'+exc.map(([k,v])=>'<div class="task"><span></span><div class="tx">'+esc(fmtD(k))+' · '+v.n+' aziende</div><div class="meta"><button class="btn mini" data-delx="'+esc(k)+'">Rimuovi</button></div></div>').join("")+'</div>':'<div class="muted mini">Nessun giorno speciale impostato.</div>';
+  h+='<div class="adm-row"><input type="date" id="exDay" min="'+today()+'" style="width:auto"><input type="number" id="exN" min="0" max="500" placeholder="n." style="width:90px"><button class="btn" id="exAdd">Aggiungi</button></div></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Campagne</h2><span class="muted mini">compaiono nella scelta della campagna di ogni task</span></div><div class="chips">'+campagne().map(c=>'<span class="chip" style="cursor:default">'+esc(c)+' <button class="btn mini" data-delc="'+esc(c)+'" aria-label="Rimuovi '+esc(c)+'" style="padding:2px 8px;margin-left:4px">×</button></span>').join("")+'</div>';
+  h+='<div class="adm-row"><input type="text" id="newCamp" maxlength="40" placeholder="Nome nuova campagna"><button class="btn pri" id="campAdd">Aggiungi campagna</button></div></div>';
+  h+=adminExtraHTML();
+  h+='</div>';
+  app.innerHTML=h;
+  wireAdminExtra();
+  const cfg=k=>S.db.collection("config").doc(k);
+  app.querySelectorAll("input[data-wd]").forEach(inp=>inp.addEventListener("change",async()=>{
+    const cur={...(S.config.get("settimana")||{})}; const v=inp.value.trim();
+    if(v==="") delete cur[inp.dataset.wd]; else cur[inp.dataset.wd]=Math.max(0,Math.min(500,parseInt(v,10)||0));
+    try{ await cfg("settimana").set(cur); S.config.set("settimana",cur); toast("Obiettivo salvato"); }catch(e){ failSave(e); }
+  }));
+  $("#defGoal").addEventListener("change",async e=>{ const n=Math.max(0,Math.min(500,parseInt(e.target.value,10)||0)); try{ await S.db.collection("obiettivi").doc("default").set({n,at:new Date().toISOString()}); toast("Valore predefinito salvato"); }catch(err){ failSave(err); } });
+  $("#exAdd").addEventListener("click",async()=>{ const d=$("#exDay").value, v=$("#exN").value.trim(); if(!d||v===""){ toast("Scegli la data e il numero"); return; } try{ await S.db.collection("obiettivi").doc(d).set({n:Math.max(0,Math.min(500,parseInt(v,10)||0)),at:new Date().toISOString()}); toast("Giorno speciale aggiunto"); }catch(e){ failSave(e); } });
+  app.querySelectorAll("[data-delx]").forEach(bt=>bt.addEventListener("click",async()=>{ try{ await S.db.collection("obiettivi").doc(bt.dataset.delx).delete(); toast("Rimosso"); }catch(e){ failSave(e); } }));
+  const saveCamps=async list=>{ try{ await cfg("campagne").set({list}); S.config.set("campagne",{list}); toast("Campagne aggiornate"); render(true); }catch(e){ failSave(e); } };
+  $("#campAdd").addEventListener("click",()=>{ const v=$("#newCamp").value.trim(); if(!v) return; const l=campagne(); if(l.includes(v)){ toast("Campagna già presente"); return; } saveCamps(l.concat([v])); });
+  app.querySelectorAll("[data-delc]").forEach(bt=>bt.addEventListener("click",()=>saveCamps(campagne().filter(c=>c!==bt.dataset.delc))));
+}
+
+// ---------- Admin: utenti, import, Attio ----------
+S.adm={users:null,attio:null,test:null,loading:false};
+async function loadAdm(){
+  if(S.adm.loading) return; S.adm.loading=true;
+  try{ const [u,a]=await Promise.all([CRM.api("GET","/api/users"),CRM.api("GET","/api/attio/status")]); S.adm.users=u; S.adm.attio=a; }
+  catch(e){ toast(e.message); }
+  S.adm.loading=false; if(route()==="admin") render(true);
+}
+function adminExtraHTML(){
+  if(!S.adm.users&&!S.adm.loading) loadAdm();
+  let h='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">gli SDR vedono tutto tranne questa sezione</span></div>';
+  if(!S.adm.users) h+='<div class="muted">Caricamento…</div>';
+  else {
+    h+='<table class="tbl"><thead><tr><th>Nome</th><th>Utente</th><th>Ruolo</th><th>Email Attio</th><th></th></tr></thead><tbody>';
+    for(const u of S.adm.users){
+      h+='<tr'+(u.active?'':' style="opacity:.5"')+'><td>'+esc(u.name)+'</td><td>'+esc(u.username)+'</td><td>'+(u.role==="admin"?"Admin":"SDR")+'</td><td>'+(u.attio_email?esc(u.attio_email):'<span class="muted">—</span>')+'</td>'
+        +'<td class="r"><button class="btn mini" data-uedit="'+u.id+'">Modifica</button></td></tr>';
+    }
+    h+='</tbody></table>';
+  }
+  h+='<h3>Nuovo utente</h3><div class="adm-row"><input type="text" id="uName" placeholder="Nome (es. Giulia)" maxlength="80"><input type="text" id="uUser" placeholder="Nome utente (es. giulia)" maxlength="40" autocapitalize="off"><input type="text" id="uPass" placeholder="Password (min 8)" maxlength="100" autocomplete="new-password"></div>';
+  h+='<div class="adm-row"><input type="text" id="uEmail" placeholder="Email su Attio (per assegnare i task, facoltativa)" maxlength="120" autocapitalize="off"><select id="uRole" style="width:auto"><option value="sdr">SDR</option><option value="admin">Admin</option></select><button class="btn pri" id="uAdd">Crea utente</button></div>';
+  h+='<div class="mini muted">Comunica tu nome utente e password all\'SDR: potrà cambiarla dal suo nome in alto a destra.</div></div>';
+
+  h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
+  h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.</div>';
+  h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Importa</button></div><div id="impMsg" class="mini"></div></div>';
+
+  const a=S.adm.attio;
+  h+='<div class="panel stack"><div class="sec-t"><h2>Attio</h2><span class="muted mini">chiamate, esiti, note e task vengono copiati su Attio</span></div>';
+  if(!a) h+='<div class="muted">Caricamento…</div>';
+  else {
+    if(!a.configured) h+='<div class="banner">Non collegato: aggiungi la variabile ATTIO_API_KEY su Railway (vedi la guida nel README).</div>';
+    else h+='<div class="kpis"><div class="kpi"><span class="lbl">Inviati (24 h)</span><b>'+a.done24h+'</b><span class="mini muted">'+a.done+' in totale</span></div><div class="kpi"><span class="lbl">In coda</span><b>'+a.pending+'</b></div><div class="kpi"><span class="lbl">Errori</span><b>'+a.failed+'</b></div><div class="kpi"><span class="lbl">Stato</span><b style="font-size:18px">'+(a.paused?"In pausa":"Attivo")+'</b></div></div>';
+    if(S.adm.test) h+='<div class="'+(S.adm.test.ok?'':'banner')+'">'+(S.adm.test.ok?'✅ Collegato al workspace <b>'+esc(S.adm.test.workspace)+'</b>':'Collegamento non riuscito: '+esc(S.adm.test.error||""))+'</div>';
+    if(a.errors&&a.errors.length) h+='<div class="mini"><b>Ultimi errori</b><br>'+a.errors.map(e=>esc(fmtDT(e.created_at))+' · '+esc(e.kind)+' · '+esc((e.last_error||"").slice(0,200))).join('<br>')+'</div>';
+    h+='<div class="pager"><button class="btn" id="atTest">Prova il collegamento</button><button class="btn" id="atRefresh">Aggiorna</button>'+(a.failed?'<button class="btn" id="atRetry">Riprova gli errori</button>':'')+'</div>';
+  }
+  h+='</div>';
+  return h;
+}
+let xlsxLib=null;
+function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej();}; document.head.appendChild(s); }); return xlsxLib; }
+function wireAdminExtra(){
+  app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
+  const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
+    const body={name:$("#uName").value.trim(),username:$("#uUser").value.trim(),password:$("#uPass").value,attio_email:$("#uEmail").value.trim(),role:$("#uRole").value};
+    if(!body.name||!body.username||!body.password){ toast("Compila nome, utente e password"); return; }
+    ua.disabled=true;
+    try{ await CRM.api("POST","/api/users",body); toast("Utente creato"); S.adm.users=null; ["uName","uUser","uPass","uEmail"].forEach(id=>$("#"+id).value=""); loadAdm(); }
+    catch(e){ toast(e.message); ua.disabled=false; }
+  });
+  const ig=$("#impGo"); if(ig) ig.addEventListener("click",async()=>{
+    const f=$("#impFile").files[0]; const msg=$("#impMsg"); if(!f){ toast("Scegli il file da importare"); return; }
+    ig.disabled=true; msg.textContent="Leggo il file…";
+    try{
+      await loadXLSX();
+      const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}); const ws=wb.Sheets[wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});
+      msg.textContent="Importo "+rows.length+" righe…";
+      const r=await CRM.api("POST","/api/import",{rows});
+      msg.textContent="Fatto: "+r.imported+" contatti nuovi in "+r.companies+" aziende, "+r.skipped+" saltati (già presenti o vuoti).";
+      CRM.sync();
+    }catch(e){ msg.textContent="Import non riuscito: "+(e.message||"file non leggibile"); }
+    ig.disabled=false;
+  });
+  const at=$("#atTest"); if(at) at.addEventListener("click",async()=>{ at.disabled=true; try{ S.adm.test=await CRM.api("POST","/api/attio/test"); }catch(e){ S.adm.test={ok:false,error:e.message}; } render(true); });
+  const ar=$("#atRefresh"); if(ar) ar.addEventListener("click",()=>{ S.adm.users=null; loadAdm(); });
+  const rt=$("#atRetry"); if(rt) rt.addEventListener("click",async()=>{ try{ await CRM.api("POST","/api/attio/retry"); toast("Rimessi in coda"); loadAdm(); }catch(e){ toast(e.message); } });
+}
+function editUser(u){
+  if(!u) return;
+  const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog");
+  m.innerHTML='<div class="box" style="max-width:380px;text-align:left;align-items:stretch"><h2>Modifica utente</h2>'
+    +'<label class="lbl">Nome<input type="text" id="eName" class="ein"></label>'
+    +'<label class="lbl">Email su Attio<input type="text" id="eEmail" class="ein" autocapitalize="off"></label>'
+    +'<label class="lbl">Ruolo<select id="eRole" class="ein"><option value="sdr">SDR</option><option value="admin">Admin</option></select></label>'
+    +'<label class="lbl">Nuova password (lascia vuoto per non cambiarla)<input type="text" id="ePass" class="ein" autocomplete="new-password"></label>'
+    +'<label class="chkline"><input type="checkbox" id="eActive"> Utente attivo (può entrare)</label>'
+    +'<div class="pager"><button class="btn pri" id="eSave">Salva</button><button class="btn" id="eClose">Annulla</button></div></div>';
+  m.querySelectorAll(".ein").forEach(i=>{ i.style.cssText="display:block;width:100%;margin-top:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--fg);font-size:15px"; });
+  m.querySelector("#eName").value=u.name; m.querySelector("#eEmail").value=u.attio_email||""; m.querySelector("#eRole").value=u.role; m.querySelector("#eActive").checked=u.active;
+  const close=()=>m.remove();
+  m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#eClose").addEventListener("click",close);
+  m.querySelector("#eSave").addEventListener("click",async()=>{
+    const body={name:m.querySelector("#eName").value.trim(),attio_email:m.querySelector("#eEmail").value.trim(),role:m.querySelector("#eRole").value,active:m.querySelector("#eActive").checked};
+    const pw=m.querySelector("#ePass").value; if(pw) body.password=pw;
+    try{ await CRM.api("PATCH","/api/users/"+u.id,body); toast("Utente aggiornato"); close(); S.adm.users=null; loadAdm(); }catch(e){ toast(e.message); }
+  });
+  document.body.appendChild(m);
+}
+
+// ---------- Account: cambio password ----------
+function renderAccount(){
+  const me=S.me||{};
+  let h='<div class="stack"><div><h1>Il tuo account</h1><div class="muted">'+esc(me.name||"")+' · utente <b>'+esc(me.username||"")+'</b> · '+(me.role==="admin"?"Admin":"SDR")+'</div></div>';
+  h+='<div class="panel stack" style="max-width:420px"><h2>Cambia password</h2>';
+  h+='<input type="password" id="pOld" class="pin" placeholder="Password attuale" autocomplete="current-password">';
+  h+='<input type="password" id="pNew" class="pin" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
+  h+='<input type="password" id="pNew2" class="pin" placeholder="Ripeti la nuova password" autocomplete="new-password">';
+  h+='<div><button class="btn pri" id="pSave">Cambia password</button></div></div></div>';
+  app.innerHTML=h;
+  app.querySelectorAll(".pin").forEach(i=>i.style.cssText="background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%");
+  $("#pSave").addEventListener("click",async()=>{
+    const o=$("#pOld").value,n=$("#pNew").value,n2=$("#pNew2").value;
+    if(n!==n2){ toast("Le due password nuove non coincidono"); return; }
+    try{ await CRM.api("POST","/api/me/password",{oldPassword:o,newPassword:n}); toast("Password cambiata"); ["pOld","pNew","pNew2"].forEach(id=>$("#"+id).value=""); }catch(e){ toast(e.message); }
+  });
+}
+
+// ---------- boot ----------
+function rebuild(all){
+  all.sort((a,b)=>a.id.localeCompare(b.id));
+  S.contacts=all; S.byId=new Map(all.map(c=>[c.id,c]));
+  const az=new Map();
+  for(const c of all){ const k=c.aid||("x"+c.id); if(!az.has(k)) az.set(k,{aid:k,nome:c.az||"Senza azienda",set:c.set,dip:c.dip,web:c.web,lia:c.lia,cit:c.cit,reg:c.reg,ind:c.ind,contacts:[]}); const a=az.get(k); a.contacts.push(c); if(!a.cit&&c.cit) a.cit=c.cit; if(a.reg==="Altro"&&c.reg!=="Altro") a.reg=c.reg; }
+  for(const a of az.values()) a.contacts.sort((x,y)=>(x.tel?0:1)-(y.tel?0:1)||nome(x).localeCompare(nome(y),"it"));
+  S.az=az; S.azList=[...az.values()].sort((x,y)=>x.nome.localeCompare(y.nome,"it"));
+}
+async function boot(){
+  const cl=window.claude;
+  if(!cl||!cl.use){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p><a href="/login">Vai al login</a></p></div>'; return; }
+  const [db,user]=await Promise.all([cl.use("db"),cl.use("user")]);
+  S.user=user;
+  if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
+  S.db=db;
+  if(user){
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; $("#me").textContent="👤 "+(me.name||me.username)+(me.role==="admin"?" · admin":""); }catch(e){}
+    try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
+    try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; }catch(e){}
+  }
+  const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
+  db.collection("contatti").onSnapshot(snap=>{
+    const all=[]; snap.docs.forEach(d=>{ const v=d.data(); if(v&&Array.isArray(v.items)) all.push(...v.items); });
+    rebuild(all);
+    if(!snap.metadata.fromCache||all.length){ S.loaded=true; clearTimeout(timer); }
+    schedule();
+  },()=>{ clearTimeout(timer); app.innerHTML='<div class="panel empty">Impossibile leggere i contatti in questo momento.</div>'; });
+  const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+  sub("obiettivi",S.obiettivi);
+  sub("config",S.config);
+  S.oggiTutti=new Map(); sub("oggi",S.oggiTutti,db.collection("oggi").where("day",">=",ymd(new Date(Date.now()-7*864e5))));
+  sub("task",S.taskOpen,db.collection("task").where("fatto","==",false));
+  sub("task",S.taskRecent,db.collection("task").where("giorno",">=",ymd(new Date(Date.now()-7*864e5))));
+  for(let b=0;b<BUCKETS;b++){
+    db.collection("stato").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.stato.delete(ch.doc.id); else S.stato.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+    db.collection("aziende").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.astato.delete(ch.doc.id); else S.astato.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+  }
+}
+render();
+boot();
+})();
+</script>
+
+</body></html>
