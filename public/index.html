@@ -2,41 +2,44 @@
 <title>CRM SDR</title>
 <meta name="robots" content="noindex">
 <script src="/shim.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&display=swap">
 <style>
 /* Layout: barra in alto con 2 schede (Dashboard, Contatti), contenuto a colonna singola su mobile, griglia su desktop */
 :root{
-  --bg:#f3f5f6; --surface:#ffffff; --fg:#14211f; --muted:#5b6b69; --line:#dde3e2;
-  --accent:#0d6b5c; --accent-ink:#ffffff; --accent-soft:#dff0ec;
-  --good:#1f7a3a; --good-soft:#e1f2e5; --warn:#9a5b00; --warn-soft:#fbeed8; --bad:#b3261e; --bad-soft:#f9e1df; --info:#2f5aa8; --info-soft:#e2eaf8;
-  --font-d:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --font-b:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg:#f8f9fc; --surface:#ffffff; --fg:#161a26; --muted:#646b7d; --line:#e0e3ec; --line-soft:#eef0f5;
+  --accent:#783afb; --accent-hover:#630de3; --accent-ink:#ffffff; --accent-soft:#f1ebff; --brand:#e5432f;
+  --good:#1f7a3a; --good-soft:#e3f4e8; --warn:#9a5b00; --warn-soft:#fdf0d9; --bad:#c4321f; --bad-soft:#fde7e3; --info:#2f5aa8; --info-soft:#e6edfa;
+  --font-d:-apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-b:-apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
   --r:12px;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0f1514; --surface:#18201f; --fg:#e6eeec; --muted:#9aaba8; --line:#2a3634;
-  --accent:#4cc3a9; --accent-ink:#06201b; --accent-soft:#163b34;
+  --bg:#0e1017; --surface:#171a24; --fg:#e9ebf3; --muted:#9ba1b4; --line:#2a2f3e; --line-soft:#202431;
+  --accent:#a585ff; --accent-hover:#b89dff; --accent-ink:#150a33; --accent-soft:#261c45; --brand:#ff6a55;
   --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0f1514; --surface:#18201f; --fg:#e6eeec; --muted:#9aaba8; --line:#2a3634;
-  --accent:#4cc3a9; --accent-ink:#06201b; --accent-soft:#163b34;
+  --bg:#0e1017; --surface:#171a24; --fg:#e9ebf3; --muted:#9ba1b4; --line:#2a2f3e; --line-soft:#202431;
+  --accent:#a585ff; --accent-hover:#b89dff; --accent-ink:#150a33; --accent-soft:#261c45; --brand:#ff6a55;
   --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}
 *{box-sizing:border-box}
+.btn.pri:hover,.demo:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn:not(.pri):not(.demo):hover{background:var(--bg)}
+.panel,.list,.kpi{box-shadow:0 1px 2px rgba(20,24,40,.04)}
+::selection{background:var(--accent-soft)}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:15px;line-height:1.45}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
 .wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 48px}
-header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
-header.top .in{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.brand{font-family:var(--font-d);font-weight:700;font-size:18px;letter-spacing:-.01em;margin-right:auto}
-.brand small{font-family:var(--font-b);font-weight:500;color:var(--muted);font-size:12px;margin-left:6px}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:color-mix(in oklab,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.top .in{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px;min-height:68px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-family:var(--font-d);font-weight:650;font-size:19px;letter-spacing:-.03em;margin-right:auto;display:flex;align-items:center;gap:7px;color:var(--fg);text-decoration:none}
+.brand .mark{color:var(--brand);font-weight:800;letter-spacing:-.08em;font-size:20px}
+.brand small{font-family:var(--font-b);font-weight:500;color:var(--muted);font-size:13px;letter-spacing:0;margin-left:2px;padding-left:9px;border-left:1px solid var(--line)}
 nav.tabs{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px}
 nav.tabs a{padding:7px 14px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
-nav.tabs a.on{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+nav.tabs a.on{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(20,24,40,.08),0 0 0 1px var(--line)}
 .me{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .me img{width:24px;height:24px;border-radius:50%}
-h1,h2,h3{font-family:var(--font-d);letter-spacing:-.01em;text-wrap:balance;margin:0}
-h1{font-size:26px} h2{font-size:18px} h3{font-size:15px}
+h1,h2,h3{font-family:var(--font-d);font-weight:650;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:30px;letter-spacing:-.035em} h2{font-size:19px} h3{font-size:15px}
 .muted{color:var(--muted)}
 .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
@@ -67,7 +70,7 @@ input,select,textarea,button{font:inherit;color:inherit}
 input[type=search],input[type=date],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 textarea{min-height:90px;resize:vertical}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;text-decoration:none;color:var(--fg)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 15px;font-weight:500;font-size:14px;cursor:pointer;text-decoration:none;color:var(--fg)}
 .btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px}
@@ -128,7 +131,8 @@ nav.tabs a{white-space:nowrap}
 .tform select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;width:100%}
 .pager{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pager .sp{flex:1}
-.demo{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.demo{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.demo::after{content:"›";font-size:17px;line-height:1;margin-left:2px}
 .sec-t{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .co-link{font-weight:600;text-decoration:none}
 .kpis.k3{grid-template-columns:repeat(3,1fr)}
@@ -165,7 +169,7 @@ a.phone{color:var(--fg);text-decoration:none}
 </style>
 
 <header class="top"><div class="in">
-  <div class="brand">CRM SDR<small>Sicilia e Sardegna</small></div>
+  <a class="brand" href="#oggi" aria-label="Positive CRM SDR"><span class="mark" aria-hidden="true">&lt;&gt;</span>Positive<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#dashboard" id="t-dashboard">Stats</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
@@ -179,7 +183,7 @@ a.phone{color:var(--fg);text-decoration:none}
 (function(){
 "use strict";
 // Link per prenotare la demo: da impostare quando arriva
-const DEMO_URL = "";
+const DEMO_URL = "https://calendar.positive.app/book/demo-positive";
 const DEMO_LABEL = "calic";
 
 const ESITI_C = [
