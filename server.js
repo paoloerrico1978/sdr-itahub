@@ -559,10 +559,10 @@ async function oneTimeFixes() {
   // 2026-12-03: su richiesta del titolare, le aziende assegnate al suo account passano a Denise Guerrera
   const key = "fix_assegna_titolare_a_denise_20261203";
   const done = await pool.query("SELECT 1 FROM meta WHERE key=$1", [key]);
-  if (done.rows[0]) return;
+  if (done.rows[0]) return assignAllToDenise();
   const u = await pool.query("SELECT id,username FROM users WHERE lower(username) IN ('erricopaolo78@gmail.com','denise.guerrera@positivegroup.com')");
   const src = u.rows.find(r => r.username.toLowerCase() === "erricopaolo78@gmail.com"), dst = u.rows.find(r => r.username.toLowerCase() === "denise.guerrera@positivegroup.com");
-  if (!src || !dst) { console.log("fix assegnazioni: utenti non trovati, salto"); return; }
+  if (!src || !dst) { console.log("fix assegnazioni: utenti non trovati, salto"); return assignAllToDenise(); }
   const client = await pool.connect(); let n = 0;
   try {
     await client.query("BEGIN");
@@ -572,6 +572,31 @@ async function oneTimeFixes() {
     await client.query("COMMIT");
   } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   console.log("fix assegnazioni: " + n + " aziende passate a " + dst.username);
+  await assignAllToDenise();
+}
+// 2026-12-03 (dopo): su richiesta del titolare TUTTE le aziende (e quindi i loro contatti), anche quelle libere o di altri SDR, vanno a Denise Guerrera
+async function assignAllToDenise() {
+  const key = "fix_tutte_a_denise_20261203";
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const u = await pool.query("SELECT id FROM users WHERE lower(username)='denise.guerrera@positivegroup.com' AND active");
+  if (!u.rows[0]) { console.log("fix tutte a Denise: utente non trovato, salto"); return; }
+  const uid = "u" + u.rows[0].id;
+  const client = await pool.connect(); let n = 0;
+  try {
+    await client.query("BEGIN");
+    const aids = (await client.query("SELECT DISTINCT it->>'aid' AS aid FROM docs d, jsonb_array_elements(d.data->'items') it WHERE d.col='contatti' AND NOT d.deleted AND it->>'aid' IS NOT NULL")).rows.map(r => r.aid);
+    const cur = new Map((await client.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted")).rows.map(r => [r.id, r.data]));
+    const now = new Date().toISOString();
+    for (const aid of aids) {
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
+      const prev = cur.get(aid);
+      if (prev && prev.uid === uid) continue;
+      await putDoc("assegna", aid, Object.assign({}, prev || {}, { uid, at: now, by: "fix" }), client); n++;
+    }
+    await client.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ n, tot: aids.length, at: now })]);
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  console.log("fix tutte a Denise: " + n + " aziende riassegnate");
 }
 
 migrate().then(() => oneTimeFixes()).then(() => phoneApi.init()).then(() => {
