@@ -160,7 +160,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .task .meta{grid-column:2;font-size:12px;color:var(--muted)}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
-.tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.nadd{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.nadd textarea{min-height:64px}.notes{display:flex;flex-direction:column;gap:8px}.note-r{border:1px solid var(--line);border-left:3px solid var(--accent,#783afb);border-radius:10px;padding:9px 12px;background:var(--surface)}.note-r .nh{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}.note-r .nh b{color:var(--text,inherit)}.note-r .nt{white-space:pre-wrap;margin-top:4px}@media (max-width:640px){.nadd{grid-template-columns:1fr}}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 .tedit{display:grid;grid-template-columns:2fr 1.3fr 1fr 1.3fr auto auto;gap:6px;margin-top:6px}
 @media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
@@ -315,7 +315,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -527,6 +527,48 @@ function contactItem(c,inCompany){
   return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
 }
 
+// ---------- note come record ----------
+// ogni nota è un evento salvato nello storico (contatto o azienda) con data, ora e autore
+function notesOf(list,extra){ return (list||[]).filter(ev=>ev.nota).map(ev=>Object.assign({},ev,extra||{})); }
+function noteTag(ev){
+  if(ev.tipo==="chiamata") return (ev.centralino?"Chiamata al centralino":"Chiamata")+(ev.esito?": "+(ev.kind==="a"?labA(ev.esito):labC(ev.esito==="app"?"demo":ev.esito)):"");
+  if(ev.esito) return "Feedback: "+(ev.kind==="a"?labA(ev.esito):labC(ev.esito));
+  return "";
+}
+function notesPanel(items,ph,sub){
+  items=items.slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""));
+  resolveNames(items.map(x=>x.by).filter(Boolean));
+  let h='<div class="panel stack"><div class="sec-t"><h2>Note</h2><span class="muted mini">'+(sub||'ogni nota resta salvata con data, ora e autore')+'</span></div>';
+  if(S.canWrite) h+='<div class="nadd"><textarea id="nNew" maxlength="4000" placeholder="'+esc(ph||"Scrivi una nota…")+'"></textarea><button class="btn pri" id="nIns">Inserisci</button></div>';
+  h+= items.length?'<div class="notes">'+items.map(n=>{ const tag=noteTag(n); return '<div class="note-r"><div class="nh"><b>'+esc(fmtDT(n.at))+'</b><span>'+esc(whoFull(n.by))+'</span>'+(n.lab?'<span>su '+n.lab+'</span>':'')+(tag?'<span class="pill" style="font-size:11px">'+esc(tag)+'</span>':'')+'</div><div class="nt">'+esc(n.nota)+'</div></div>'; }).join("")+'</div>':'<div class="muted mini">Nessuna nota ancora.</div>';
+  return h+'</div>';
+}
+let noteDraft={k:"",v:""};
+function wireNotes(key,save){
+  const ta=$("#nNew"), b=$("#nIns"); if(!ta||!b) return;
+  if(noteDraft.k===key) ta.value=noteDraft.v; else noteDraft={k:key,v:""};
+  ta.addEventListener("input",e=>noteDraft.v=e.target.value);
+  ta.addEventListener("keydown",e=>{ if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)) b.click(); });
+  b.addEventListener("click",async()=>{ const v=ta.value.trim(); if(!v){ toast("Scrivi la nota"); return; } b.disabled=true;
+    try{ await save(v.slice(0,4000)); noteDraft={k:key,v:""}; toast("Nota inserita"); render(true); }catch(e){ b.disabled=false; failSave(e); } });
+}
+async function addNoteC(c,nota){
+  const now=new Date().toISOString(); const ev={at:now,by:S.uid||null,tipo:"nota",nota};
+  await writeStato(c,ev,prev=>prev.ultimo?{}:{ultimo:now,by:S.uid||null});
+}
+async function addNoteA(aid,nota){
+  const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(aid);
+  const snap=await ref.get(); const prev=snap.exists?snap.data():{};
+  const doc={aid,bucket:bucketOf(aid),storico:(prev.storico||[]).concat([{at:now,by:S.uid||null,tipo:"nota",nota}]),esito:prev.esito||"",chiamate:prev.chiamate||0,ultimo:prev.ultimo||now,by:prev.by||S.uid||null};
+  await ref.set(doc); S.astato.set(aid,doc);
+}
+function notesForAz(a){
+  const s=S.astato.get(a.aid)||{};
+  let items=notesOf(s.storico,{kind:"a"});
+  for(const c of a.contacts){ const cs=S.stato.get(c.id); if(cs) items=items.concat(notesOf(cs.storico,{kind:"c",lab:'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a>'})); }
+  return items;
+}
+
 // ---------- storico ----------
 function timeline(list,labFn){
   const st=(list||[]).slice().reverse();
@@ -566,12 +608,13 @@ function renderAzienda(aid){
   h+='<div class="grid2"><div class="panel stack"><h2>Feedback azienda</h2>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito azienda</div><div class="chips" id="chips">'+ESITI_A.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
   h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
-  h+='<div><label class="lbl" for="aNota">Nota sull\'azienda</label><textarea id="aNota" placeholder="Chi decide, che strumenti usano, momento giusto, obiezioni…"></textarea></div>';
+  h+='<div><label class="lbl" for="aNota">Commento all\'esito (facoltativo)</label><textarea id="aNota" rows="2" placeholder="Finisce tra le note con data e autore"></textarea></div>';
   h+='<div><button class="btn pri" id="aSave">Salva</button></div></div>';
   h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
+  h+=notesPanel(notesForAz(a),"Nota sull'azienda: chi decide, che strumenti usano, momento giusto…","note dell'azienda e dei suoi contatti, le più recenti in alto");
   h+=taskPanel({aid});
   h+='</div>';
-  app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a);
+  app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a); wireNotes("a-"+aid,v=>addNoteA(aid,v));
   const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
@@ -607,9 +650,10 @@ function renderContatto(id){
   h+='<div class="grid2"><div class="panel stack"><h2>Registra chiamata</h2>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito</div><div class="chips" id="chips">'+ESITI_C.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fc.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
   h+='<div id="ricBox"'+(fc.esito==="ric"?"":" hidden")+'><label class="lbl" for="ricDate">Richiamare il</label><input type="date" id="ricDate" min="'+today()+'"></div>';
-  h+='<div><label class="lbl" for="nota">Nota sul contatto</label><textarea id="nota" placeholder="Com\'è andata, obiezioni, prossimi passi…"></textarea></div>';
-  h+='<div class="pager"><button class="btn pri" id="saveCall">Salva chiamata</button><button class="btn" id="saveNote">Salva solo nota</button></div></div>';
+  h+='<div><label class="lbl" for="nota">Commento alla chiamata (facoltativo)</label><textarea id="nota" rows="2" placeholder="Finisce tra le note con data e autore"></textarea></div>';
+  h+='<div class="pager"><button class="btn pri" id="saveCall">Salva chiamata</button></div></div>';
   h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
+  h+=notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…");
   h+=taskPanel({aid:c.aid,cid:c.id});
   h+='<div class="panel stack"><h2>Anagrafica</h2><dl class="f">'
     +field("Nome",c.n)+field("Cognome",c.c)+field("Ruolo",c.t)+field("Seniority",c.sen)+field("Reparto",[c.dep,c.sub].filter(Boolean).join(" · "))
@@ -617,7 +661,7 @@ function renderContatto(id){
     +field("Cellulare",c.tel)+field("Email",c.em,c.em?("mailto:"+c.em):"")+field("Città",c.cit)+field("Zona",c.ind)+field("Regione",c.reg)
     +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web))+'</dl></div>';
   h+='</div>';
-  app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id});
+  app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id}); wireNotes("c-"+c.id,v=>addNoteC(c,v));
   $("#nota").value=fc.nota; $("#ricDate").value=fc.richiamo;
   $("#nota").addEventListener("input",e=>fc.nota=e.target.value);
   $("#ricDate").addEventListener("change",e=>fc.richiamo=e.target.value);
@@ -626,7 +670,6 @@ function renderContatto(id){
   const cp=$("#copy"); if(cp) cp.addEventListener("click",()=>{ navigator.clipboard.writeText(c.tel).then(()=>toast("Numero copiato"),()=>{ const r=document.createRange(); r.selectNodeContents($(".phone")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Numero selezionato: copialo"); }); });
   $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fc.esito=fc.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fc.esito))); $("#ricBox").hidden=fc.esito!=="ric"; if(fc.esito==="ric"&&!fc.richiamo){ const d=new Date(); d.setDate(d.getDate()+1); fc.richiamo=ymd(d); $("#ricDate").value=fc.richiamo; } });
   $("#saveCall").addEventListener("click",()=>saveContatto(c,"chiamata"));
-  $("#saveNote").addEventListener("click",()=>saveContatto(c,"nota"));
   if(!S.canWrite) app.querySelectorAll("#saveCall,#saveNote,.chip,#nota,#ricDate").forEach(x=>x.disabled=true);
 }
 
@@ -1233,8 +1276,11 @@ function renderLavora(tid){
   h+='<label class="chk"><input type="checkbox" id="dDone"'+(st.done?' checked':'')+'> Task completato</label>';
   h+='<div class="pager"><button class="btn pri callbtn" id="dSave">Salva e vai al prossimo ▶</button><button class="btn" id="dSkip">Salta ▶</button></div>';
   h+='<div class="mini muted">Scorciatoie: tasti 1-7 per l\'esito, frecce ← → per spostarti tra i task.</div></div>';
+  { const items=a?notesForAz(a):(sel?notesOf((S.stato.get(sel.id)||{}).storico,{kind:"c",lab:esc(nome(sel))}):[]);
+    if(a||sel) h+=notesPanel(items,sel?"Nota su "+nome(sel)+"…":"Nota sull'azienda…",(a?"note dell'azienda e dei contatti":"note del contatto")+" · la nuova nota va su "+(sel?nome(sel):"l'azienda")); }
   h+='</div>';
   app.innerHTML=h; wireDemo();
+  if(sel) wireNotes("c-"+sel.id,v=>addNoteC(sel,v)); else if(a) wireNotes("a-"+a.aid,v=>addNoteA(a.aid,v));
   // wiring
   app.querySelectorAll(".dc").forEach(el=>el.addEventListener("click",e=>{ if(e.target.closest("a")&&!e.target.closest("[data-call]")) return; if(st.cid!==el.dataset.cid){ st.cid=el.dataset.cid; st.sopConfirm=false; renderLavora(tid); } }));
   $("#dchips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; dialPick(tid,b.dataset.k); });
