@@ -185,6 +185,10 @@ a.phone{color:var(--fg);text-decoration:none}
 .kbd{display:inline-block;min-width:16px;font-size:11px;opacity:.6}
 .btn.bad{background:var(--bad);color:#fff;border-color:var(--bad)}
 @media (max-width:640px){.dc{flex-direction:column;align-items:stretch}.dcall{text-align:center}}
+.item .qk{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;margin-top:4px}
+.qb{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--fg)}
+.qb:hover{border-color:var(--accent)}.qb.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.qform input[type=text]{flex:1;min-width:180px}
 .admnav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
 .admnav a{padding:6px 12px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
 .admnav a.on{background:var(--accent);color:#fff}
@@ -203,7 +207,7 @@ a.phone{color:var(--fg);text-decoration:none}
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Positive CRM SDR"><span class="mark" aria-hidden="true">&lt;&gt;</span>Positive<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#dashboard" id="t-dashboard">Stats</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
@@ -217,7 +221,7 @@ a.phone{color:var(--fg);text-decoration:none}
 "use strict";
 // Link per prenotare la demo: da impostare quando arriva
 const DEMO_URL = "https://calendar.positive.app/book/demo-positive";
-const DEMO_LABEL = "calic";
+const DEMO_LABEL = "Inserisci demo";
 
 const ESITI_C = [
   {k:"nr",t:"Non risponde"},{k:"ric",t:"Da richiamare"},{k:"int",t:"Interessato"},{k:"demo",t:"Demo fissata"},
@@ -284,7 +288,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -527,7 +531,7 @@ function renderAzienda(aid){
   h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Contatti</span><b>'+a.contacts.length+'</b><span class="mini muted">'+lav+' lavorati</span></div><div class="kpi"><span class="lbl">Chiamate fatte</span><b>'+callsA(aid)+'</b><span class="mini muted">'+(s.chiamate||0)+' al centralino</span></div><div class="kpi"><span class="lbl">Dipendenti</span><b>'+(a.dip!=null?a.dip:"—")+'</b><span class="mini muted">da Apollo</span></div></div>';
   h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
-  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">tocca un nome per aprire la scheda</span></div><div class="list">'+a.contacts.map(c=>contactItem(c,true)).join("")+'</div></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+a.contacts.filter(c=>!isSopp(c.id)).map(c=>contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>')).join("")+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Feedback azienda</h2>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito azienda</div><div class="chips" id="chips">'+ESITI_A.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
   h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
@@ -536,7 +540,7 @@ function renderAzienda(aid){
   h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
   h+=taskPanel({aid});
   h+='</div>';
-  app.innerHTML=h; wireDemo(); wireTasks({aid});
+  app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a);
   const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
@@ -816,6 +820,48 @@ function demoPanel(){
       +'<span class="sub">presa '+esc(d.creata?fmtDT(d.creata):"")+' da <b>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</b>'+(d.sdrFrom==="crm"?' <span class="muted">(dal CRM)</span>':'')+' · AE <b>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</b>'+(d.meeting?' · demo il '+esc(fmtD(d.meeting)):'')+(d.url?' · <a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</span></div>';
   }
   return h+'</div></div>';
+}
+
+// ---------- Esito veloce dalla scheda azienda ----------
+const QK=[["nr","Non risponde"],["ric","Richiama"],["int","Interessato"],["demo","Demo"],["no","No"],["nref","Non referente"],["err","N. errato"]];
+S.qk={cid:"",mode:"",ric:"",nota:""};
+function quickBar(c,a){
+  const Q=S.qk; const open=Q.cid===c.id;
+  let h='<span class="sub qk">'+QK.map(([k,l])=>'<button type="button" class="qb'+(open&&Q.mode===k?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="'+k+'">'+esc(l)+'</button>').join("")+'<button type="button" class="qb'+(open&&Q.mode==="nota"?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="nota">📝 Nota</button></span>';
+  if(open&&Q.mode){
+    h+='<span class="sub qk qform">'+(Q.mode==="ric"?'<input type="date" id="qRic" min="'+today()+'">':'')+'<input type="text" id="qNota" maxlength="2000" placeholder="'+(Q.mode==="nota"?'Scrivi la nota':'Nota (facoltativa)')+'"><button type="button" class="btn pri mini" id="qSave">Salva</button><button type="button" class="btn mini" id="qX">Annulla</button></span>';
+  }
+  return h;
+}
+function wireQuick(a){
+  const Q=S.qk;
+  app.querySelectorAll("[data-qk]").forEach(b=>b.addEventListener("click",e=>{
+    e.preventDefault(); e.stopPropagation(); if(!S.canWrite) return;
+    const cid=b.dataset.qc, k=b.dataset.qk; const c=S.byId.get(cid); if(!c) return;
+    if(k==="ric"||k==="nota"||k==="demo"||k==="int"||k==="no"){ if(Q.cid===cid&&Q.mode===k){ S.qk={cid:"",mode:"",ric:"",nota:""}; } else { S.qk={cid,mode:k,ric:"",nota:""}; } render(true); return; }
+    quickSave(c,a,k,"");
+  }));
+  const r=$("#qRic"); if(r){ if(!Q.ric){ const d=new Date(); d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); Q.ric=ymd(d); } r.value=Q.ric; r.addEventListener("change",e=>Q.ric=e.target.value); }
+  const n=$("#qNota"); if(n){ n.value=Q.nota; n.addEventListener("input",e=>Q.nota=e.target.value); n.addEventListener("keydown",e=>{ if(e.key==="Enter") $("#qSave").click(); }); n.focus(); }
+  const sv=$("#qSave"); if(sv) sv.addEventListener("click",()=>{ const c=S.byId.get(Q.cid); if(c) quickSave(c,a,Q.mode,Q.nota.trim()); });
+  const x=$("#qX"); if(x) x.addEventListener("click",()=>{ S.qk={cid:"",mode:"",ric:"",nota:""}; render(true); });
+}
+async function quickSave(c,a,k,nota){
+  if(saving) return; const Q=S.qk;
+  if(k==="nota"&&!nota){ toast("Scrivi la nota"); return; }
+  if(k==="ric"&&!Q.ric){ toast("Indica quando richiamare"); return; }
+  const pl=S.assign&&S.assign.get(c.aid); const camp=(pl&&pl.campagna)||"";
+  saving=true; const now=new Date().toISOString();
+  try{
+    const ev={at:now,by:S.uid||null,tipo:k==="nota"?"nota":"chiamata"}; if(camp) ev.campagna=camp;
+    if(k!=="nota"){ ev.esito=k; if(k==="ric") ev.richiamo=Q.ric; }
+    if(nota) ev.nota=nota.slice(0,4000);
+    await writeStato(c,ev,prev=>{ if(k==="nota") return prev.ultimo?{}:{ultimo:now,by:S.uid||null}; const x={esito:k,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:k==="ric"?Q.ric:""}; if(k==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
+    if(k==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
+    S.qk={cid:"",mode:"",ric:"",nota:""}; saving=false;
+    toast(nome(c)+": "+(k==="nota"?"nota salvata":labC(k)));
+    render(true);
+  }catch(e){ saving=false; failSave(e); }
 }
 
 // ---------- Tipi di task e scheda di lavoro (chiama e vai avanti) ----------
