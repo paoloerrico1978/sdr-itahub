@@ -1,6 +1,6 @@
 # CRM SDR
 
-Mini CRM per gli SDR: login con utente e password, ruoli **admin** e **SDR**, aziende con i loro contatti, chiamate ed esiti, note, task per campagna, obiettivi giornalieri e report. Ogni chiamata, esito, nota e task viene copiato in automatico su **Attio**.
+Mini CRM per gli SDR: login con email e password, ruoli **super admin**, **admin** e **SDR**, aziende con i loro contatti, chiamate ed esiti, note, task per campagna, obiettivi giornalieri e report. Ogni chiamata, esito, nota e task viene copiato in automatico su **Attio**.
 
 Tecnologia: Node.js + Express + PostgreSQL. Pensato per girare su [Railway](https://railway.com).
 
@@ -16,21 +16,34 @@ Tecnologia: Node.js + Express + PostgreSQL. Pensato per girare su [Railway](http
    | Variabile | Valore |
    |---|---|
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (scrivilo così: Railway lo collega al database) |
-   | `ADMIN_USERNAME` | il tuo nome utente, es. `paolo` |
+   | `ADMIN_USERNAME` | `erricopaolo78@gmail.com` (l'email del super admin che entra per primo) |
    | `ADMIN_PASSWORD` | una password di almeno 8 caratteri |
-   | `ADMIN_NAME` | il nome da mostrare, es. `Paolo` |
+   | `ADMIN_NAME` | `Paolo Errico` |
    | `TZ` | `Europe/Rome` |
    | `ATTIO_API_KEY` | la chiave di Attio (vedi punto 2, puoi aggiungerla anche dopo) |
 
 5. Sempre nel servizio, scheda **Settings** → **Networking** → **Generate Domain**. Ottieni un indirizzo tipo `sdr-itahub-production.up.railway.app`.
-6. Aspetta che il deploy diventi verde, apri l'indirizzo e accedi con `ADMIN_USERNAME` e `ADMIN_PASSWORD`.
+6. Aspetta che il deploy diventi verde, apri l'indirizzo e accedi con `ADMIN_USERNAME` (la tua email) e `ADMIN_PASSWORD`.
 
-L'utente admin viene creato solo al primo avvio. Dopo puoi cambiare la password dal tuo nome in alto a destra.
+La password presa da `ADMIN_PASSWORD` vale solo al primo accesso: dopo la cambi dal tuo nome in alto a destra, e cambiare la variabile non la modifica più.
 
 ### Primo avvio nel CRM
 
 1. **Admin → Importa contatti:** carica l'export Apollo (xls, xlsx o csv). I contatti vengono raggruppati per azienda. Puoi ricaricare altri file in futuro: i doppioni vengono saltati.
-2. **Admin → Utenti:** crea un utente per ogni SDR (nome, nome utente, password). Nel campo "Email su Attio" metti l'email con cui l'SDR entra in Attio, così i task gli vengono assegnati.
+2. **Admin → Utenti:** al primo avvio trovi già creati questi utenti, senza password:
+
+   | Email | Ruolo |
+   |---|---|
+   | erricopaolo78@gmail.com | Super admin (password da `ADMIN_PASSWORD`) |
+   | paolo.errico@advision.it | Super admin |
+   | alice.migneco@advision.it | Admin |
+   | denise.guerrera@positivegroup.com | SDR |
+   | filippo.bella@positivegroup.com | SDR |
+   | francesca.vertaldi@positivegroup.com | SDR |
+   | giorgia.vittorio@positivegroup.com | SDR |
+   | gaetano.maira@positivegroup.com | SDR |
+
+   Per ognuno clicca **Link password**: ottieni un link (valido 7 giorni, usabile una volta) da copiare o mandare con "Apri email". La persona apre il link, sceglie la password ed entra. Lo stesso tasto, **Reset password**, serve se qualcuno la dimentica. L'email di accesso è usata anche per assegnare i task su Attio: se in Attio qualcuno usa un'altra email, cambiala da **Modifica**.
 3. Imposta gli obiettivi da lunedì a venerdì e le campagne.
 
 ---
@@ -68,7 +81,8 @@ L'invio avviene in sottofondo entro pochi secondi. Se Attio non risponde, il CRM
 
 ## Ruoli
 
-- **Admin:** tutto, più la sezione Admin (utenti, obiettivi, campagne, import, Attio).
+- **Super admin:** tutto, compresa la gestione degli altri super admin.
+- **Admin:** tutto, più la sezione Admin (utenti, obiettivi, campagne, import, Attio). Non può creare o modificare super admin.
 - **SDR:** Oggi, Task, Stats, Aziende, Contatti, Report. Non vede la sezione Admin e non può cambiare obiettivi e campagne.
 
 ## Sviluppo in locale

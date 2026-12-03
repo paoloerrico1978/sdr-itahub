@@ -15,6 +15,26 @@ const pool = new Pool({ connectionString: DATABASE_URL, ssl: useSSL ? { rejectUn
 const SESSION_DAYS = 30;
 const PROD = process.env.NODE_ENV === "production" || !!process.env.RAILWAY_ENVIRONMENT;
 
+// Ruoli: superadmin > admin > sdr
+const ROLES = ["superadmin", "admin", "sdr"];
+const isAdminRole = r => r === "admin" || r === "superadmin";
+const SEED_USERS = [
+  ["erricopaolo78@gmail.com", "superadmin"],
+  ["paolo.errico@advision.it", "superadmin"],
+  ["alice.migneco@advision.it", "admin"],
+  ["denise.guerrera@positivegroup.com", "sdr"],
+  ["filippo.bella@positivegroup.com", "sdr"],
+  ["francesca.vertaldi@positivegroup.com", "sdr"],
+  ["giorgia.vittorio@positivegroup.com", "sdr"],
+  ["gaetano.maira@positivegroup.com", "sdr"],
+];
+function nameFromEmail(e) {
+  const local = String(e).split("@")[0].replace(/\d+$/, "");
+  return local.split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(" ") || e;
+}
+const VALID_USERNAME = /^[a-z0-9._+-]{2,64}(@[a-z0-9.-]{2,120}\.[a-z]{2,})?$/;
+const sha = t => crypto.createHash("sha256").update(t).digest("hex");
+
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
   contatti: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
@@ -27,7 +47,7 @@ async function migrate() {
       username TEXT UNIQUE NOT NULL,
       name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'sdr' CHECK (role IN ('admin','sdr')),
+      role TEXT NOT NULL DEFAULT 'sdr',
       attio_email TEXT,
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -66,6 +86,11 @@ async function migrate() {
       done_at TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS attio_queue_pending ON attio_queue(status, run_after);
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_expires TIMESTAMPTZ;
   `);
   // Primo avvio: crea l'admin dalle variabili d'ambiente
   const { rows } = await pool.query("SELECT count(*)::int AS n FROM users");
@@ -75,10 +100,26 @@ async function migrate() {
     if (!p || p.length < 8) {
       console.warn("ATTENZIONE: nessun utente. Imposta ADMIN_USERNAME e ADMIN_PASSWORD (min 8 caratteri) e riavvia.");
     } else {
-      await pool.query("INSERT INTO users(username,name,password_hash,role) VALUES($1,$2,$3,'admin')",
-        [u, process.env.ADMIN_NAME || "Admin", await bcrypt.hash(p, 10)]);
-      console.log("Creato l'utente admin:", u);
+      await pool.query("INSERT INTO users(username,name,password_hash,role,attio_email) VALUES($1,$2,$3,'superadmin',$4)",
+        [u, process.env.ADMIN_NAME || nameFromEmail(u), await bcrypt.hash(p, 10), u.includes("@") ? u : null]);
+      console.log("Creato il super admin:", u);
     }
+  }
+  // Utenti iniziali, creati una sola volta e senza password: l'admin genera per ciascuno il link per impostarla
+  const seeded = await pool.query("SELECT 1 FROM meta WHERE key='seed_users_v1'");
+  if (!seeded.rows.length) {
+    for (const [email, role] of SEED_USERS) {
+      await pool.query("INSERT INTO users(username,name,password_hash,role,attio_email) VALUES($1,$2,NULL,$3,$1) ON CONFLICT (username) DO NOTHING",
+        [email, nameFromEmail(email), role]);
+    }
+    await pool.query("INSERT INTO meta(key,value) VALUES('seed_users_v1',now()::text)");
+    console.log("Utenti iniziali creati:", SEED_USERS.length);
+  }
+  // Se il super admin indicato nelle variabili non ha ancora una password, gliela imposta
+  if (process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length >= 8) {
+    const r = await pool.query("UPDATE users SET password_hash=$1 WHERE username=$2 AND password_hash IS NULL",
+      [await bcrypt.hash(process.env.ADMIN_PASSWORD, 10), process.env.ADMIN_USERNAME.trim().toLowerCase()]);
+    if (r.rowCount) console.log("Password iniziale impostata per", process.env.ADMIN_USERNAME);
   }
   if (!(await getDoc("config", "campagne"))) await putDoc("config", "campagne", { list: ["USER", "Signitic"] });
 }
@@ -112,7 +153,7 @@ function setSession(res, token) {
   res.setHeader("Set-Cookie", `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${PROD ? "; Secure" : ""}`);
 }
 const needUser = (req, res, next) => req.user ? next() : res.status(401).json({ error: "Accesso richiesto" });
-const needAdmin = (req, res, next) => req.user && req.user.role === "admin" ? next() : res.status(403).json({ error: "Solo admin" });
+const needAdmin = (req, res, next) => req.user && isAdminRole(req.user.role) ? next() : res.status(403).json({ error: "Solo admin" });
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Tentativi di login: blocco semplice per IP
@@ -136,6 +177,7 @@ app.post("/api/login", wrap(async (req, res) => {
   const password = String(req.body.password || "");
   const { rows } = await pool.query("SELECT * FROM users WHERE username=$1 AND active", [username]);
   const u = rows[0];
+  if (u && !u.password_hash) { fail(ip); return res.status(401).json({ error: "Questo utente non ha ancora una password: chiedi all'admin il link per impostarla" }); }
   if (!u || !(await bcrypt.compare(password, u.password_hash))) { fail(ip); return res.status(401).json({ error: "Utente o password errati" }); }
   loginFails.delete(ip);
   const token = crypto.randomBytes(32).toString("hex");
@@ -143,6 +185,26 @@ app.post("/api/login", wrap(async (req, res) => {
   await pool.query("DELETE FROM sessions WHERE expires_at<now()");
   setSession(res, token);
   res.json({ ok: true });
+}));
+// Link di invito / reset: imposta la password con un token monouso
+app.post("/api/set-password", wrap(async (req, res) => {
+  const ip = req.ip;
+  if (tooMany(ip)) return res.status(429).json({ error: "Troppi tentativi. Riprova tra 15 minuti." });
+  const token = String((req.body && req.body.token) || ""); const pw = String((req.body && req.body.password) || "");
+  if (pw.length < 8) return res.status(400).json({ error: "La password deve avere almeno 8 caratteri" });
+  const { rows } = await pool.query("SELECT id FROM users WHERE invite_hash=$1 AND invite_expires>now() AND active", [sha(token)]);
+  if (!rows[0]) { fail(ip); return res.status(400).json({ error: "Link non valido o scaduto: chiedine uno nuovo all'admin" }); }
+  await pool.query("UPDATE users SET password_hash=$1, invite_hash=NULL, invite_expires=NULL WHERE id=$2", [await bcrypt.hash(pw, 10), rows[0].id]);
+  await pool.query("DELETE FROM sessions WHERE user_id=$1", [rows[0].id]);
+  const tok = crypto.randomBytes(32).toString("hex");
+  await pool.query("INSERT INTO sessions(token,user_id,expires_at) VALUES($1,$2,now()+($3||' days')::interval)", [tok, rows[0].id, String(SESSION_DAYS)]);
+  setSession(res, tok);
+  res.json({ ok: true });
+}));
+app.get("/api/invite-info", wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT username,name FROM users WHERE invite_hash=$1 AND invite_expires>now() AND active", [sha(String(req.query.token || ""))]);
+  if (!rows[0]) return res.status(404).json({ error: "Link non valido o scaduto" });
+  res.json(rows[0]);
 }));
 app.post("/api/logout", wrap(async (req, res) => {
   const tok = parseCookies(req.headers.cookie).sid;
@@ -168,26 +230,36 @@ app.get("/api/people", needUser, wrap(async (req, res) => {
 
 // ---------- gestione utenti (admin) ----------
 app.get("/api/users", needAdmin, wrap(async (req, res) => {
-  const { rows } = await pool.query("SELECT id,username,name,role,attio_email,active,created_at FROM users ORDER BY id");
+  const { rows } = await pool.query("SELECT id,username,name,role,attio_email,active,created_at,(password_hash IS NOT NULL) AS has_password,(invite_expires>now()) AS invite_open FROM users ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, name");
   res.json(rows);
 }));
 app.post("/api/users", needAdmin, wrap(async (req, res) => {
   const b = req.body || {};
   const username = String(b.username || "").trim().toLowerCase();
-  if (!/^[a-z0-9._-]{3,40}$/.test(username)) return res.status(400).json({ error: "Nome utente: 3-40 caratteri tra lettere, numeri, punto, trattino" });
-  if (!b.password || String(b.password).length < 8) return res.status(400).json({ error: "La password deve avere almeno 8 caratteri" });
-  const role = b.role === "admin" ? "admin" : "sdr";
+  if (!VALID_USERNAME.test(username)) return res.status(400).json({ error: "Usa un'email o un nome utente senza spazi" });
+  if (b.password && String(b.password).length < 8) return res.status(400).json({ error: "La password deve avere almeno 8 caratteri" });
+  const role = ROLES.includes(b.role) ? b.role : "sdr";
+  if (role === "superadmin" && req.user.role !== "superadmin") return res.status(403).json({ error: "Solo un super admin può creare super admin" });
   try {
     await pool.query("INSERT INTO users(username,name,password_hash,role,attio_email) VALUES($1,$2,$3,$4,$5)",
-      [username, String(b.name || username).slice(0, 80), await bcrypt.hash(String(b.password), 10), role, b.attio_email ? String(b.attio_email).trim() : null]);
-  } catch (e) { if (e.code === "23505") return res.status(400).json({ error: "Nome utente già esistente" }); throw e; }
+      [username, String(b.name || nameFromEmail(username)).slice(0, 80), b.password ? await bcrypt.hash(String(b.password), 10) : null, role,
+       b.attio_email ? String(b.attio_email).trim() : (username.includes("@") ? username : null)]);
+  } catch (e) { if (e.code === "23505") return res.status(400).json({ error: "Utente già esistente" }); throw e; }
   res.json({ ok: true });
 }));
 app.patch("/api/users/:id", needAdmin, wrap(async (req, res) => {
   const id = parseInt(req.params.id, 10); const b = req.body || {};
-  if (id === req.user.id && (b.active === false || b.role === "sdr")) return res.status(400).json({ error: "Non puoi disattivare o declassare te stesso" });
+  const { rows: tr } = await pool.query("SELECT role FROM users WHERE id=$1", [id]);
+  if (!tr[0]) return res.status(404).json({ error: "Utente non trovato" });
+  if ((tr[0].role === "superadmin" || b.role === "superadmin") && req.user.role !== "superadmin") return res.status(403).json({ error: "Solo un super admin può modificare un super admin" });
+  if (id === req.user.id && (b.active === false || (b.role && b.role !== req.user.role))) return res.status(400).json({ error: "Non puoi disattivare o cambiare ruolo a te stesso" });
+  if (b.username != null) {
+    const un = String(b.username).trim().toLowerCase();
+    if (!VALID_USERNAME.test(un)) return res.status(400).json({ error: "Usa un'email o un nome utente senza spazi" });
+    try { await pool.query("UPDATE users SET username=$1 WHERE id=$2", [un, id]); } catch (e) { if (e.code === "23505") return res.status(400).json({ error: "Utente già esistente" }); throw e; }
+  }
   if (b.name != null) await pool.query("UPDATE users SET name=$1 WHERE id=$2", [String(b.name).slice(0, 80), id]);
-  if (b.role) await pool.query("UPDATE users SET role=$1 WHERE id=$2", [b.role === "admin" ? "admin" : "sdr", id]);
+  if (b.role && ROLES.includes(b.role)) await pool.query("UPDATE users SET role=$1 WHERE id=$2", [b.role, id]);
   if (b.attio_email !== undefined) await pool.query("UPDATE users SET attio_email=$1 WHERE id=$2", [b.attio_email ? String(b.attio_email).trim() : null, id]);
   if (b.active !== undefined) { await pool.query("UPDATE users SET active=$1 WHERE id=$2", [!!b.active, id]); if (!b.active) await pool.query("DELETE FROM sessions WHERE user_id=$1", [id]); }
   if (b.password) {
@@ -196,6 +268,18 @@ app.patch("/api/users/:id", needAdmin, wrap(async (req, res) => {
     await pool.query("DELETE FROM sessions WHERE user_id=$1", [id]);
   }
   res.json({ ok: true });
+}));
+
+// Link per impostare la password (valido 7 giorni, monouso)
+app.post("/api/users/:id/invite", needAdmin, wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const { rows } = await pool.query("SELECT role FROM users WHERE id=$1", [id]);
+  if (!rows[0]) return res.status(404).json({ error: "Utente non trovato" });
+  if (rows[0].role === "superadmin" && req.user.role !== "superadmin") return res.status(403).json({ error: "Solo un super admin" });
+  const token = crypto.randomBytes(24).toString("base64url");
+  await pool.query("UPDATE users SET invite_hash=$1, invite_expires=now()+interval '7 days' WHERE id=$2", [sha(token), id]);
+  const base = process.env.PUBLIC_URL || (req.protocol + "://" + req.get("host"));
+  res.json({ url: base.replace(/\/$/, "") + "/imposta-password#" + token });
 }));
 
 // ---------- dati ----------
@@ -211,7 +295,7 @@ app.get("/api/sync", needUser, wrap(async (req, res) => {
 function canWrite(req, col) {
   const need = COLLECTIONS[col];
   if (!need) return false;
-  return need === "user" || req.user.role === "admin";
+  return need === "user" || isAdminRole(req.user.role);
 }
 const validId = id => /^[A-Za-z0-9_\-.:@]{1,120}$/.test(id);
 
@@ -228,7 +312,7 @@ async function writeDoc(req, col, id, mode, body) {
       if (mode === "update" && !prev) { await client.query("ROLLBACK"); return { status: 404 }; }
       next = mode === "update" ? Object.assign({}, prev, body) : body;
       // Gli SDR non possono cambiare la lista del giorno di un collega
-      if (col === "oggi" && req.user.role !== "admin" && next.uid && next.uid !== "u" + req.user.id) { await client.query("ROLLBACK"); return { status: 403 }; }
+      if (col === "oggi" && !isAdminRole(req.user.role) && next.uid && next.uid !== "u" + req.user.id) { await client.query("ROLLBACK"); return { status: 403 }; }
       await putDoc(col, id, next, client);
     }
     await client.query("COMMIT");
@@ -326,6 +410,7 @@ app.post("/api/attio/retry", needAdmin, wrap(async (req, res) => { await pool.qu
 
 // ---------- pagine ----------
 const pub = path.join(__dirname, "public");
+app.get("/imposta-password", (req, res) => res.sendFile(path.join(pub, "password.html")));
 app.get("/login", (req, res) => req.user ? res.redirect("/") : res.sendFile(path.join(pub, "login.html")));
 app.get("/", (req, res) => req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"));
 app.use(express.static(pub, { index: false, maxAge: "5m" }));

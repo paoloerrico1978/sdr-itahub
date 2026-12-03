@@ -48,7 +48,8 @@
         const cols = new Set();
         for (const d of j.docs) { cols.add(d.col); if (d.deleted) colMap(d.col).delete(d.id); else colMap(d.col).set(d.id, d.data); }
         seq = j.seq; ready = true;
-        if (cols.size || !notify.first) { notify.first = true; notify(cols.size ? cols : null); }
+        const first = !notify.first; notify.first = true;
+        if (first) notify(null); else if (cols.size) notify(cols);
       } catch (e) { if (e.code !== "unauthenticated") console.warn("sync", e.message); }
       finally { syncing = null; }
     })();
@@ -86,7 +87,7 @@
     async me() { if (!me) me = await api("GET", "/api/me"); return { id: me.id, name: me.name, role: me.role, username: me.username }; },
     async profiles(ids) { if (!people) people = await api("GET", "/api/people"); const o = {}; for (const id of ids) if (people[id]) o[id] = { name: people[id] }; return o; },
     async can() { return true; },
-    async isOwner() { await user.me(); return me.role === "admin"; },
+    async isOwner() { await user.me(); return me.role === "admin" || me.role === "superadmin"; },
   };
   window.CRM = { api, db, user, sync };
   window.claude = { use: async (k) => (k === "db" ? db : k === "user" ? user : null) };

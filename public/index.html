@@ -820,6 +820,23 @@ function renderAdmin(){
 
 // ---------- Admin: utenti, import, Attio ----------
 S.adm={users:null,attio:null,test:null,loading:false};
+const ROLE_L={superadmin:"Super admin",admin:"Admin",sdr:"SDR"};
+function roleOpts(){ return '<option value="sdr">SDR</option><option value="admin">Admin</option>'+(S.me&&S.me.role==="superadmin"?'<option value="superadmin">Super admin</option>':''); }
+async function inviteLink(u,btn){
+  if(btn) btn.disabled=true;
+  try{
+    const r=await CRM.api("POST","/api/users/"+u.id+"/invite");
+    const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog");
+    m.innerHTML='<div class="box" style="max-width:420px"><h2>Link per '+esc(u.name)+'</h2><div class="mini muted">Mandalo a <b>'+esc(u.username)+'</b>: apre una pagina dove sceglie la sua password. Vale 7 giorni e si usa una volta sola.</div><input type="text" readonly id="invUrl" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px"><div class="pager"><button class="btn pri" id="invCopy">Copia link</button><a class="btn" id="invMail">Apri email</a><button class="btn" id="invClose">Chiudi</button></div></div>';
+    document.body.appendChild(m);
+    m.querySelector("#invUrl").value=r.url;
+    m.querySelector("#invMail").href="mailto:"+encodeURIComponent(u.username)+"?subject="+encodeURIComponent("Il tuo accesso al CRM SDR")+"&body="+encodeURIComponent("Ciao "+u.name.split(" ")[0]+",\n\nper entrare nel CRM SDR scegli la tua password da questo link (vale 7 giorni):\n"+r.url+"\n\nPoi accedi con la tua email: "+u.username+"\n");
+    const close=()=>m.remove(); m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#invClose").addEventListener("click",close);
+    m.querySelector("#invCopy").addEventListener("click",()=>{ const i=m.querySelector("#invUrl"); navigator.clipboard.writeText(r.url).then(()=>toast("Link copiato"),()=>{ i.select(); toast("Link selezionato: copialo"); }); });
+    S.adm.users=null; loadAdm();
+  }catch(e){ toast(e.message); }
+  if(btn) btn.disabled=false;
+}
 async function loadAdm(){
   if(S.adm.loading) return; S.adm.loading=true;
   try{ const [u,a]=await Promise.all([CRM.api("GET","/api/users"),CRM.api("GET","/api/attio/status")]); S.adm.users=u; S.adm.attio=a; }
@@ -831,16 +848,16 @@ function adminExtraHTML(){
   let h='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">gli SDR vedono tutto tranne questa sezione</span></div>';
   if(!S.adm.users) h+='<div class="muted">Caricamento…</div>';
   else {
-    h+='<table class="tbl"><thead><tr><th>Nome</th><th>Utente</th><th>Ruolo</th><th>Email Attio</th><th></th></tr></thead><tbody>';
+    h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Nome</th><th>Email di accesso</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead><tbody>';
     for(const u of S.adm.users){
-      h+='<tr'+(u.active?'':' style="opacity:.5"')+'><td>'+esc(u.name)+'</td><td>'+esc(u.username)+'</td><td>'+(u.role==="admin"?"Admin":"SDR")+'</td><td>'+(u.attio_email?esc(u.attio_email):'<span class="muted">—</span>')+'</td>'
-        +'<td class="r"><button class="btn mini" data-uedit="'+u.id+'">Modifica</button></td></tr>';
+      h+='<tr'+(u.active?'':' style="opacity:.5"')+'><td>'+esc(u.name)+'</td><td>'+esc(u.username)+'</td><td>'+esc(ROLE_L[u.role]||u.role)+'</td><td>'+(!u.active?'<span class="muted">disattivato</span>':u.has_password?'<span style="color:var(--good)">attivo</span>':'<span style="color:var(--warn)">'+(u.invite_open?'link inviato':'senza password')+'</span>')+'</td>'
+        +'<td class="r" style="white-space:nowrap">'+(u.active?'<button class="btn mini" data-uinv="'+u.id+'">'+(u.has_password?'Reset password':'Link password')+'</button> ':'')+'<button class="btn mini" data-uedit="'+u.id+'">Modifica</button></td></tr>';
     }
-    h+='</tbody></table>';
+    h+='</tbody></table></div>';
   }
-  h+='<h3>Nuovo utente</h3><div class="adm-row"><input type="text" id="uName" placeholder="Nome (es. Giulia)" maxlength="80"><input type="text" id="uUser" placeholder="Nome utente (es. giulia)" maxlength="40" autocapitalize="off"><input type="text" id="uPass" placeholder="Password (min 8)" maxlength="100" autocomplete="new-password"></div>';
-  h+='<div class="adm-row"><input type="text" id="uEmail" placeholder="Email su Attio (per assegnare i task, facoltativa)" maxlength="120" autocapitalize="off"><select id="uRole" style="width:auto"><option value="sdr">SDR</option><option value="admin">Admin</option></select><button class="btn pri" id="uAdd">Crea utente</button></div>';
-  h+='<div class="mini muted">Comunica tu nome utente e password all\'SDR: potrà cambiarla dal suo nome in alto a destra.</div></div>';
+  h+='<h3>Nuovo utente</h3><div class="adm-row"><input type="text" id="uUser" placeholder="Email di accesso" maxlength="180" autocapitalize="off" inputmode="email"><input type="text" id="uName" placeholder="Nome e cognome (facoltativo)" maxlength="80"><input type="text" id="uPass" placeholder="Password (facoltativa, min 8)" maxlength="100" autocomplete="new-password"></div>';
+  h+='<div class="adm-row"><input type="text" id="uEmail" placeholder="Email su Attio, se diversa (per assegnare i task)" maxlength="120" autocapitalize="off"><select id="uRole" style="width:auto">'+roleOpts()+'</select><button class="btn pri" id="uAdd">Crea utente</button></div>';
+  h+='<div class="mini muted">Se non metti la password, dopo aver creato l\'utente usa \"Link password\" e mandagli il link: sceglie lui la sua password.</div></div>';
 
   h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
   h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.</div>';
@@ -862,10 +879,11 @@ function adminExtraHTML(){
 let xlsxLib=null;
 function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej();}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
+  app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
   const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
     const body={name:$("#uName").value.trim(),username:$("#uUser").value.trim(),password:$("#uPass").value,attio_email:$("#uEmail").value.trim(),role:$("#uRole").value};
-    if(!body.name||!body.username||!body.password){ toast("Compila nome, utente e password"); return; }
+    if(!body.username){ toast("Scrivi l'email dell'utente"); return; }
     ua.disabled=true;
     try{ await CRM.api("POST","/api/users",body); toast("Utente creato"); S.adm.users=null; ["uName","uUser","uPass","uEmail"].forEach(id=>$("#"+id).value=""); loadAdm(); }
     catch(e){ toast(e.message); ua.disabled=false; }
@@ -892,18 +910,19 @@ function editUser(u){
   if(!u) return;
   const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog");
   m.innerHTML='<div class="box" style="max-width:380px;text-align:left;align-items:stretch"><h2>Modifica utente</h2>'
+    +'<label class="lbl">Email di accesso<input type="text" id="eUser" class="ein" autocapitalize="off"></label>'
     +'<label class="lbl">Nome<input type="text" id="eName" class="ein"></label>'
     +'<label class="lbl">Email su Attio<input type="text" id="eEmail" class="ein" autocapitalize="off"></label>'
-    +'<label class="lbl">Ruolo<select id="eRole" class="ein"><option value="sdr">SDR</option><option value="admin">Admin</option></select></label>'
+    +'<label class="lbl">Ruolo<select id="eRole" class="ein">'+roleOpts()+'</select></label>'
     +'<label class="lbl">Nuova password (lascia vuoto per non cambiarla)<input type="text" id="ePass" class="ein" autocomplete="new-password"></label>'
     +'<label class="chkline"><input type="checkbox" id="eActive"> Utente attivo (può entrare)</label>'
     +'<div class="pager"><button class="btn pri" id="eSave">Salva</button><button class="btn" id="eClose">Annulla</button></div></div>';
   m.querySelectorAll(".ein").forEach(i=>{ i.style.cssText="display:block;width:100%;margin-top:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--fg);font-size:15px"; });
-  m.querySelector("#eName").value=u.name; m.querySelector("#eEmail").value=u.attio_email||""; m.querySelector("#eRole").value=u.role; m.querySelector("#eActive").checked=u.active;
+  m.querySelector("#eUser").value=u.username; m.querySelector("#eName").value=u.name; m.querySelector("#eEmail").value=u.attio_email||""; m.querySelector("#eRole").value=u.role; m.querySelector("#eActive").checked=u.active;
   const close=()=>m.remove();
   m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#eClose").addEventListener("click",close);
   m.querySelector("#eSave").addEventListener("click",async()=>{
-    const body={name:m.querySelector("#eName").value.trim(),attio_email:m.querySelector("#eEmail").value.trim(),role:m.querySelector("#eRole").value,active:m.querySelector("#eActive").checked};
+    const body={username:m.querySelector("#eUser").value.trim(),name:m.querySelector("#eName").value.trim(),attio_email:m.querySelector("#eEmail").value.trim(),role:m.querySelector("#eRole").value,active:m.querySelector("#eActive").checked};
     const pw=m.querySelector("#ePass").value; if(pw) body.password=pw;
     try{ await CRM.api("PATCH","/api/users/"+u.id,body); toast("Utente aggiornato"); close(); S.adm.users=null; loadAdm(); }catch(e){ toast(e.message); }
   });
@@ -913,7 +932,7 @@ function editUser(u){
 // ---------- Account: cambio password ----------
 function renderAccount(){
   const me=S.me||{};
-  let h='<div class="stack"><div><h1>Il tuo account</h1><div class="muted">'+esc(me.name||"")+' · utente <b>'+esc(me.username||"")+'</b> · '+(me.role==="admin"?"Admin":"SDR")+'</div></div>';
+  let h='<div class="stack"><div><h1>Il tuo account</h1><div class="muted">'+esc(me.name||"")+' · <b>'+esc(me.username||"")+'</b> · '+esc(ROLE_L[me.role]||me.role)+'</div></div>';
   h+='<div class="panel stack" style="max-width:420px"><h2>Cambia password</h2>';
   h+='<input type="password" id="pOld" class="pin" placeholder="Password attuale" autocomplete="current-password">';
   h+='<input type="password" id="pNew" class="pin" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
@@ -945,7 +964,7 @@ async function boot(){
   if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
   S.db=db;
   if(user){
-    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; $("#me").textContent="👤 "+(me.name||me.username)+(me.role==="admin"?" · admin":""); }catch(e){}
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; }catch(e){}
   }
