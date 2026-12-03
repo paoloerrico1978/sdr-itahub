@@ -219,7 +219,7 @@ a.phone{color:var(--fg);text-decoration:none}
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report">Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none">📱<span id="phoneSt"></span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
@@ -330,7 +330,7 @@ function render(force){
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
   if(r==="aziende") return renderAziende();
   if(r==="contatti"||r==="lista") return renderContatti();
-  if(r==="report") return renderReport();
+  if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="task") return renderTaskPage();
   if(r==="lavora"||r.startsWith("lavora/")) return renderLavora(r.slice(7));
@@ -737,6 +737,25 @@ function adminReport(){
   const nm=u=>u?teamName(u):"—";
   sdrs.sort((a,b)=>nm(a).localeCompare(nm(b),"it"));
   let h='';
+  // 0) riepilogo per SDR: una riga per ogni SDR attivo, anche senza attività
+  {
+    const team=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false).map(t=>t.id);
+    const ids=[...new Set(team.concat(calls.map(e=>e.by).filter(Boolean)))].filter(u=>{ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; });
+    const demosAll=[...(S.demo||new Map()).entries()];
+    const tasksAll=[...allTasks()];
+    const rows0=ids.sort((a,b)=>nm(a).localeCompare(nm(b),"it")).map(u=>{
+      const mine=calls.filter(e=>e.by===u), cc=mine.filter(e=>e.kind==="c");
+      const risp=cc.filter(e=>e.esito&&!["nr","err"].includes(e.esito)).length;
+      const az=new Set(evs.filter(e=>e.by===u).map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
+      const dm=demosAll.filter(([,d])=>d.sdr===u&&((d.creata&&inP(dayOf(d.creata)))||(d.meeting&&inP(d.meeting))));
+      const by=k=>dm.filter(([,d])=>d.stato===k).length;
+      const rif=tasksAll.filter(([tid,t])=>t.by===u&&tipoOf(t)==="noshow"&&!t.fatto).length;
+      const tk=tasksAll.filter(([,t])=>t.by===u&&t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))).length;
+      return [nm(u),mine.length,cc.length?Math.round(risp/cc.length*100)+"%":"—",cc.filter(e=>e.esito==="int").length,cc.filter(e=>e.esito==="demo"||e.esito==="app").length,az,tk,dm.length,by("attiva"),by("fatta"),by("saltata"),by("riprogrammare"),by("persa"),rif];
+    });
+    const sum=i=>rows0.reduce((s,r)=>s+(typeof r[i]==="number"?r[i]:0),0);
+    h+=repTable("sdr","Riepilogo per SDR","una riga per ogni SDR · demo = prese o in calendario nel periodo, per stato attuale in Attio · task rifissare = no show ancora da riprogrammare",["SDR","Chiamate","Risposta","Interessati","Demo segnate","Aziende lavorate","Task chiusi","Demo in Attio","In programma","Fatte","No show","Da riprogrammare","Annullate","Task rifissare aperti"],rows0,["Totale",sum(1),"",sum(3),sum(4),sum(5),sum(6),sum(7),sum(8),sum(9),sum(10),sum(11),sum(12),sum(13)]);
+  }
   // 1) chiamate per giorno
   const cd=new Map(); for(const e of calls){ const d=dayOf(e.at); const m=cd.get(d)||{}; m[e.by||"?"]=(m[e.by||"?"]||0)+1; m._=(m._||0)+1; cd.set(d,m); }
   const rows1=days.filter(d=>cd.has(d)).map(d=>[fmtD(d)].concat(sdrs.map(u=>cd.get(d)[u]||0)).concat([cd.get(d)._]));
@@ -1679,7 +1698,7 @@ async function boot(){
     try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
-    try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; }catch(e){}
+    try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
   }
   const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
   db.collection("contatti").onSnapshot(snap=>{
