@@ -209,7 +209,7 @@ app.get("/api/invite-info", wrap(async (req, res) => {
 app.post("/api/logout", wrap(async (req, res) => {
   const tok = parseCookies(req.headers.cookie).sid;
   if (tok) await pool.query("DELETE FROM sessions WHERE token=$1", [tok]);
-  res.setHeader("Set-Cookie", "sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+  res.setHeader("Set-Cookie", `sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${PROD ? "; Secure" : ""}`);
   res.json({ ok: true });
 }));
 app.get("/api/me", needUser, (req, res) => res.json({ id: "u" + req.user.id, username: req.user.username, name: req.user.name, role: req.user.role }));
