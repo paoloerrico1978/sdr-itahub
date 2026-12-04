@@ -406,7 +406,7 @@ function renderDash(){
    +'<a class="kpi" href="#aziende" data-fa="demo"><span class="lbl">Demo fissate</span><b>'+ca.demo+'</b><span class="mini muted">'+ca.int+' aziende interessate</span></a>'
    +'</div>';
   h+=goalsSummary();
-  h+=demoPanel();
+  if(S.isOwner) h+=demoPanel(); else h+=myDemoPanel()+myProdPanel();
   h+='<div class="grid2"><div class="panel stack"><div class="sec-t"><h2>Aziende</h2><span class="muted mini">'+lavA+' lavorate su '+totA+'</span></div>'+bars(["nuovo",...ESITI_A.map(e=>e.k)],ca,totA,labA)+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti</h2><span class="muted mini">'+lavC+' lavorati su '+totC+'</span></div>'+bars(["nuovo",...ESITI_C.map(e=>e.k)],cc,totC,labC)+'</div></div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Chiamate per SDR</h2>';
@@ -1294,6 +1294,34 @@ async function toggleTask(id,done){
 const DSTATO={attiva:["In programma","s-int"],fatta:["Fatta","s-demo"],saltata:["Saltata (no show)","s-no"],riprogrammare:["Da riprogrammare","s-ric"],verificare:["Data passata, esito mancante","s-nr"],persa:["Persa","s-no"],annullata:["Annullata","s-no"]};
 const ESITI_DEMO=[["confermata","Confermata col cliente"],["fatta","Demo fatta"],["noshow","No show"],["riprogrammare","Da riprogrammare"],["annullata","Annullata dal cliente"]];const LDE=Object.fromEntries(ESITI_DEMO);
 function demoPill(d){ const x=DSTATO[d.stato]||[d.stage||"",""]; return '<span class="pill '+x[1]+'">'+esc(x[0])+'</span>'; }
+// SDR: solo i numeri delle proprie demo (l'elenco lo vedono gli admin)
+function myDemoPanel(){
+  const all=[...(S.demo||new Map()).values()].filter(d=>d.sdr===S.uid);
+  const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
+  const n=k=>all.filter(d=>d.creata&&dayOf(d.creata)>=k).length, by=k=>all.filter(d=>d.stato===k).length;
+  const segnate=S.contacts.filter(c=>stC(c.id)==="demo"&&(S.stato.get(c.id)||{}).by===S.uid), daVer=segnate.filter(c=>!demoCheck(c).ok).length;
+  let h='<div class="panel stack"><div class="sec-t"><h2>Le mie demo</h2><span class="muted mini">da Attio, aggiornate a ogni sync</span></div>';
+  h+='<div class="kpis"><div class="kpi"><span class="lbl">Oggi</span><b>'+all.filter(d=>d.creata&&dayOf(d.creata)===t).length+'</b></div><div class="kpi"><span class="lbl">Ultimi 7 giorni</span><b>'+n(wk)+'</b></div><div class="kpi"><span class="lbl">Questo mese</span><b>'+n(mese)+'</b></div><div class="kpi"><span class="lbl">Totali</span><b>'+all.length+'</b></div></div>';
+  h+='<div class="chips">'+Object.keys(DSTATO).filter(k=>by(k)).map(k=>demoPill({stato:k}).replace('</span>',': '+by(k)+'</span>')).join("")+(daVer?'<span class="dchk wait">'+daVer+' segnate su Ponte da verificare su Attio</span>':'')+'</div>';
+  return h+'</div>';
+}
+// SDR: la mia produttività (oggi, 7 giorni, mese)
+function myProdPanel(){
+  const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
+  const evs=allEvents().filter(e=>e.by===S.uid); const tasks=[...allTasks().values()].filter(x=>x.by===S.uid);
+  const col=from=>{ const E=evs.filter(e=>dayOf(e.at)>=from); const calls=E.filter(isCall), cc=calls.filter(e=>e.kind==="c");
+    const risp=cc.filter(e=>e.esito&&!NO_RISP.includes(e.esito)).length;
+    const az=new Set(E.map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
+    return {calls:calls.length,contatti:new Set(cc.map(e=>e.id)).size,risp:cc.length?Math.round(risp/cc.length*100)+"%":"—",az,demo:cc.filter(e=>e.esito==="demo"||e.esito==="app").length,ric:cc.filter(e=>e.esito==="ric").length,li:cc.filter(e=>e.esito==="li").length,task:tasks.filter(x=>x.fatto&&x.fattoAt&&dayOf(x.fattoAt)>=from).length,es:cc}; };
+  const P=[["Oggi",col(t)],["7 giorni",col(wk)],["Mese",col(mese)]];
+  const rows=[["Chiamate","calls"],["Contatti chiamati","contatti"],["Risposta","risp"],["Aziende lavorate","az"],["Demo fissate","demo"],["Richiamare","ric"],["Msg LinkedIn","li"],["Task chiusi","task"]];
+  let h='<div class="panel stack"><div class="sec-t"><h2>La mia produttività</h2><span class="muted mini">solo il tuo lavoro · risposta = esiti diversi da numero errato, numero privato, msg LinkedIn</span></div>';
+  h+='<table class="tbl"><thead><tr><th></th>'+P.map(p=>'<th class="r">'+p[0]+'</th>').join("")+'</tr></thead><tbody>'+rows.map(([l,k])=>'<tr><td>'+l+'</td>'+P.map(p=>'<td class="r">'+p[1][k]+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+  const oggi=P[0][1].es; const cnt={}; oggi.forEach(e=>{ const k=e.esito==="app"?"demo":e.esito; if(k) cnt[k]=(cnt[k]||0)+1; });
+  if(oggi.length) h+='<div class="lbl">Esiti di oggi</div><div class="chips">'+Object.keys(cnt).map(k=>pillC(k).replace('</span>',': '+cnt[k]+'</span>')).join("")+'</div>';
+  const open=tasks.filter(x=>!x.fatto&&x.giorno<=t).length; h+='<div class="mini muted">Task aperti per oggi o in ritardo: <b>'+open+'</b> · <a href="#oggi">vai a Oggi</a></div>';
+  return h+'</div>';
+}
 function demoPanel(){
   const all=[...(S.demo||new Map()).values()]; if(!all.length) return '<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio</span></div><div class="muted mini">Ancora nessuna demo arrivata da Attio. Si aggiornano ogni ora.</div></div>';
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
