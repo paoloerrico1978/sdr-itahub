@@ -599,7 +599,35 @@ async function assignAllToDenise() {
   console.log("fix tutte a Denise: " + n + " aziende riassegnate");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => phoneApi.init()).then(() => {
+// 2026-12-04: reset delle attività confermato dal titolare. Cancella chiamate, esiti, note, clic sul numero,
+// task e piani del giorno; tutte le aziende tornano "da lavorare". Restano utenti, aziende (col fisso aziendale),
+// contatti, campagne, obiettivi, demo da Attio e assegnazioni. Su Attio non cambia nulla.
+async function resetAttivita() {
+  const key = "fix_reset_attivita_20261204";
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const client = await pool.connect(); const n = {};
+  try {
+    await client.query("BEGIN");
+    const del = async (col) => (await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND NOT deleted", [col])).rowCount;
+    n.stato = await del("stato");
+    n.task = await del("task");
+    n.oggi = await del("oggi");
+    const az = (await client.query("SELECT id,data FROM docs WHERE col='aziende' AND NOT deleted")).rows;
+    n.aziende = 0; n.fissi = 0;
+    for (const r of az) {
+      const f = r.data && r.data.fisso;
+      if (f) { await putDoc("aziende", r.id, { aid: r.id, bucket: r.data.bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, fisso: f }, client); n.fissi++; }
+      else await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='aziende' AND id=$1", [r.id]);
+      n.aziende++;
+    }
+    n.coda = (await client.query("UPDATE attio_queue SET status='skipped', last_error='reset attività 2026-12-04' WHERE status IN ('pending','failed')")).rowCount;
+    await client.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify(Object.assign({ at: new Date().toISOString() }, n))]);
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  console.log("reset attività fatto: " + JSON.stringify(n));
+}
+
+migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

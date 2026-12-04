@@ -345,16 +345,16 @@ function render(force){
 }
 
 // ---------- eventi (calcoli condivisi) ----------
-// Statistiche: un esito vale una volta per persona (stesso contatto + stesso esito = 1).
-// "Non risponde" e "Da richiamare" valgono una volta al giorno. I clic sul numero non contano come chiamate.
+// Statistiche: gli esiti sono unici nel giorno di attività. Se lo stesso contatto (o azienda) viene esitato
+// più volte nello stesso giorno, conta una volta sola, con l'ultimo esito del giorno. I clic sul numero non contano come chiamate.
 function allEvents(){
   const out=[]; const seen=new Set();
   const push=(ev,kind,id)=>{
-    if(ev.tipo==="chiamata"&&ev.esito){ const k=kind+"|"+id+"|"+ev.esito+((ev.esito==="nr"||ev.esito==="ric")?"|"+dayOf(ev.at):""); if(seen.has(k)) return; seen.add(k); }
+    if(ev.tipo==="chiamata"){ const k=kind+"|"+id+"|"+dayOf(ev.at); if(seen.has(k)) return; seen.add(k); }
     out.push({...ev,kind,id});
   };
-  for(const [id,s] of S.stato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(a.at||"").localeCompare(b.at||""))) push(ev,"c",id);
-  for(const [aid,s] of S.astato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(a.at||"").localeCompare(b.at||""))) push(ev,"a",aid);
+  for(const [id,s] of S.stato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"c",id);
+  for(const [aid,s] of S.astato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"a",aid);
   return out;
 }
 function isCall(ev){ return ev.tipo==="chiamata"; }
