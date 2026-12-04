@@ -652,6 +652,41 @@ function wireAnag(kind,o,key){
     catch(e){ toast(e.message); ev.target.disabled=false; }
   });
 }
+// Apollo on demand: cerca le persone dell'azienda (gratis), aggiunge solo quelle scelte (crediti Apollo)
+S.ap={aid:"",busy:false,list:null,sel:new Set(),err:"",needDomain:false,domain:"",info:""};
+function apolloBox(aid){
+  const A=S.ap; if(A.aid!==aid) return "";
+  let h='<div class="stack" id="apBox">';
+  if(A.busy) h+='<div class="muted">Cerco su Apollo…</div>';
+  if(A.err) h+='<div class="banner">'+esc(A.err)+'</div>';
+  if(A.needDomain) h+='<div class="adm-row"><label class="lbl">Sito dell\'azienda <input id="apDom" placeholder="es. azienda.it" value="'+esc(A.domain)+'"></label><button class="btn mini pri" id="apDomGo">Cerca</button></div>';
+  if(A.list){
+    const L=A.list.people;
+    h+='<div class="mini muted">'+esc(A.info)+'</div>';
+    if(!L.length) h+='<div class="muted">Nessuna persona trovata su Apollo per '+esc(A.list.domains.join(", "))+'.</div>';
+    else { h+='<div class="list">'+L.map(p=>'<label class="item" style="cursor:pointer"><span class="nm"><input type="checkbox" data-apid="'+esc(p.id)+'"'+(A.sel.has(p.id)?' checked':'')+(p.gia?' disabled':'')+'> '+esc((p.n+" "+p.c).trim())+'</span><span class="rt">'+(p.gia?'<span class="pill">già in Ponte</span>':'')+(p.email?'<span>✉ email</span>':'')+(p.tel?'<span>📞 tel</span>':'')+'</span><span class="sub">'+esc(p.t||"—")+'</span></label>').join("")+'</div>';
+      h+='<div class="pager"><button class="btn pri" id="apAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Aggiungi selezionati ('+A.sel.size+')</button><button class="btn" id="apClose">Chiudi</button></div><div class="mini muted">Aggiungendo, Apollo scala i crediti di arricchimento per ogni persona scelta (nome completo, email, LinkedIn). I numeri di telefono di Apollo non vengono presi.</div>'; }
+  }
+  return h+'</div>';
+}
+async function apolloSearch(aid,domain){
+  const A=S.ap; Object.assign(A,{aid,busy:true,err:"",list:null,needDomain:false}); A.sel=new Set(); render(true);
+  try{ const r=await CRM.api("POST","/api/apollo/search",domain?{aid,domain}:{aid}); A.list=r; A.info=r.total+" persone su Apollo per "+r.domains.join(", ")+(r.total>r.people.length?" (mostro le prime "+r.people.length+")":""); }
+  catch(e){ A.err=e.message; A.needDomain=/sito/i.test(e.message); }
+  A.busy=false; render(true);
+}
+function wireApollo(aid){
+  const A=S.ap; const g=$("#apGo"); if(g) g.addEventListener("click",()=>apolloSearch(aid));
+  app.querySelectorAll("[data-apid]").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) A.sel.add(cb.dataset.apid); else A.sel.delete(cb.dataset.apid); render(true); }));
+  const dg=$("#apDomGo"); if(dg) dg.addEventListener("click",()=>{ A.domain=$("#apDom").value.trim(); if(A.domain) apolloSearch(aid,A.domain); });
+  const cl=$("#apClose"); if(cl) cl.addEventListener("click",()=>{ S.ap.aid=""; render(true); });
+  const ad=$("#apAdd"); if(ad) ad.addEventListener("click",async()=>{
+    A.busy=true; render(true);
+    try{ const r=await CRM.api("POST","/api/apollo/add",{aid,ids:[...A.sel]}); await CRM.sync(); toast(r.added.length?"Aggiunti "+r.added.length+" contatti da Apollo"+(r.skipped?" ("+r.skipped+" già presenti)":""):"Nessun contatto nuovo da aggiungere"); S.ap.aid=""; }
+    catch(e){ A.err=e.message; }
+    A.busy=false; render(true);
+  });
+}
 // Chiamate registrate dall'app Android "Ponte Chiamate" (durata e risposta lette dal telefono)
 function telAll(){ const out=[]; for(const [id,d] of (S.tel||new Map())) for(const x of (d.calls||[])) out.push(Object.assign({cid:d.cid,aid:d.aid},x)); return out; }
 function telOf(cid){ return ((S.tel&&S.tel.get(cid))||{}).calls||[]; }
@@ -731,7 +766,8 @@ function renderAzienda(arg){
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=k==="chiusa"?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   if(S.canWrite&&k!=="chiusa"){
-    h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2>'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'</div>';
+    h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2><span style="display:flex;gap:6px">'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'<button class="btn mini" id="apGo">🔎 Cerca su Apollo</button></span></div>';
+    h+=apolloBox(aid);
     if(S.ncAz===aid) h+='<div class="anag-ed">'+[["n","Nome"],["c","Cognome"],["t","Ruolo"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]].map(([f,l])=>'<label class="lbl">'+l+'<input data-nc="'+f+'" maxlength="200"'+(f==="tel"?' inputmode="tel"':f==="em"?' inputmode="email"':'')+'></label>').join("")+'</div><div class="pager"><button class="btn pri" id="ncSave">Aggiungi contatto</button><button class="btn" id="ncX">Annulla</button></div>';
     h+='</div>';
   }
@@ -752,6 +788,7 @@ function renderAzienda(arg){
     const o=$("#ncOpen"); if(o) o.addEventListener("click",()=>{ S.ncAz=aid; S.ncDraft={}; render(true); const f=app.querySelector("[data-nc]"); if(f) f.focus(); });
     app.querySelectorAll("[data-nc]").forEach(i=>{ i.value=D[i.dataset.nc]||""; i.addEventListener("input",()=>D[i.dataset.nc]=i.value); });
     const x=$("#ncX"); if(x) x.addEventListener("click",()=>{ S.ncAz=""; render(true); });
+    wireApollo(aid);
     const sv=$("#ncSave"); if(sv) sv.addEventListener("click",async()=>{
       sv.disabled=true;
       try{ const r=await CRM.api("POST","/api/contacts",Object.assign({aid},D)); await CRM.sync(); S.ncAz=""; S.ncDraft={}; toast("Contatto aggiunto: "+nome(r.contact)); render(true); }

@@ -690,6 +690,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
+require("./apollo")({ app, pool, wrap, needUser, putDoc });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 
@@ -738,7 +739,7 @@ app.get("/telefono", (req, res) => req.user ? res.sendFile(path.join(pub, "telef
 app.get("/sw.js", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.setHeader("Service-Worker-Allowed", "/"); res.sendFile(path.join(pub, "sw.js")); });
 app.get("/", (req, res) => req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"));
 app.use(express.static(pub, { index: false, maxAge: "5m" }));
-
+app.use((err, req, res, next) => { console.error(err); res.status(err.status && err.status < 600 ? err.status : 500).json({ error: err.status ? err.message : "Errore del server" }); });
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: "Errore del server" }); });
 
 // Correzioni una tantum sui dati, ognuna eseguita una sola volta (segnata in meta)

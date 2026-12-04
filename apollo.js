@@ -1,0 +1,100 @@
+// Apollo on demand: dalla scheda azienda cerca su Apollo le persone di quell'azienda (gratis, senza email),
+// l'SDR sceglie chi aggiungere e solo quelle vengono arricchite (consuma crediti Apollo) e create come contatti.
+// Serve la variabile d'ambiente APOLLO_API_KEY (chiave API di Apollo con accesso a mixed_people/api_search e people/bulk_match).
+const BASE = process.env.APOLLO_BASE || "https://api.apollo.io/api/v1";
+
+function domainOf(v) {
+  const s = String(v || "").trim().toLowerCase();
+  if (!s) return "";
+  const m = s.includes("@") ? s.split("@").pop() : s.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[\/?#]/)[0];
+  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(m) ? m : "";
+}
+const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|alice|tin|tiscali|icloud|me|msn|aol|fastwebnet|email|pec|legalmail|inwind|katamail)\./;
+
+module.exports = function apollo({ app, pool, wrap, needUser, putDoc }) {
+  const key = () => process.env.APOLLO_API_KEY || "";
+  async function call(path, body) {
+    const r = await fetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-cache", "x-api-key": key() }, body: JSON.stringify(body) });
+    const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
+    if (!r.ok) { const e = new Error(r.status === 401 || r.status === 403 ? "Apollo rifiuta la chiave API (controlla APOLLO_API_KEY e i permessi della chiave)" : r.status === 429 ? "Troppe richieste ad Apollo: riprova tra qualche minuto" : "Apollo ha risposto con un errore (" + r.status + ")" + (j.error ? ": " + String(j.error).slice(0, 200) : "")); e.status = 502; throw e; }
+    return j;
+  }
+  async function companyItems(aid) {
+    const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    const items = []; let maxC = 0;
+    for (const b of rows) for (const x of (b.data.items || [])) { maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); if (x.aid === aid) items.push(x); }
+    return { blocks: rows, items, maxC };
+  }
+  function domainsOf(items) {
+    const d = new Set();
+    for (const x of items) { const w = domainOf(x.web); if (w) d.add(w); }
+    if (!d.size) for (const x of items) { const e = domainOf(x.em); if (e && !WEBMAIL.test(e)) d.add(e); }
+    return [...d].slice(0, 5);
+  }
+
+  app.get("/api/apollo/status", needUser, (req, res) => res.json({ ok: !!key() }));
+
+  // 1) ricerca: chi c'è su Apollo per il dominio dell'azienda (non consuma crediti)
+  app.post("/api/apollo/search", needUser, wrap(async (req, res) => {
+    if (!key()) return res.status(400).json({ error: "Apollo non è ancora collegato: manca la chiave API (APOLLO_API_KEY)" });
+    const aid = String((req.body || {}).aid || "");
+    const { items } = await companyItems(aid);
+    if (!items.length) return res.status(404).json({ error: "Azienda non trovata" });
+    const domains = (req.body.domain ? [domainOf(req.body.domain)] : domainsOf(items)).filter(Boolean);
+    if (!domains.length) return res.status(400).json({ error: "Non trovo il sito dell'azienda: aggiungilo nei Dati azienda (Sito web) e riprova", needDomain: true });
+    const page = Math.max(1, Math.min(20, parseInt((req.body || {}).page, 10) || 1));
+    const j = await call("/mixed_people/api_search", { q_organization_domains_list: domains, page, per_page: 50 });
+    const known = new Set(items.map(x => String(x.apollo || "")).filter(Boolean));
+    const people = (j.people || []).map(p => ({
+      id: p.id, n: p.first_name || "", c: p.last_name || p.last_name_obfuscated || "", t: p.title || "",
+      email: !!(p.has_email || p.email), tel: !!(p.has_direct_phone === true || p.has_direct_phone === "Yes"),
+      citta: [p.city, p.country].filter(Boolean).join(", ") || (p.has_city ? "" : ""), gia: known.has(String(p.id)),
+    }));
+    res.json({ ok: true, domains, total: j.total_entries || (j.pagination && j.pagination.total_entries) || people.length, page, people });
+  }));
+
+  // 2) aggiunta: arricchisce solo le persone scelte (crediti Apollo) e le crea come contatti dell'azienda
+  app.post("/api/apollo/add", needUser, wrap(async (req, res) => {
+    if (!key()) return res.status(400).json({ error: "Apollo non è ancora collegato: manca la chiave API (APOLLO_API_KEY)" });
+    const aid = String((req.body || {}).aid || "");
+    const ids = [...new Set(((req.body || {}).ids || []).map(String).filter(x => /^[A-Za-z0-9]{6,40}$/.test(x)))].slice(0, 25);
+    if (!ids.length) return res.status(400).json({ error: "Scegli almeno una persona" });
+    const found = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const j = await call("/people/bulk_match?reveal_personal_emails=false&reveal_phone_number=false", { details: ids.slice(i, i + 10).map(id => ({ id })) });
+      for (const m of (j.matches || [])) if (m && m.id) found.push(m);
+    }
+    const s = v => String(v || "").trim().slice(0, 200);
+    const client = await pool.connect(); const added = [], skipped = [];
+    try {
+      await client.query("BEGIN");
+      await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+      const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+      let maxC = 0, base = null; const seen = new Set();
+      for (const bl of blocks) for (const x of (bl.data.items || [])) {
+        maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0);
+        if (x.aid === aid) { if (!base) base = x; for (const k of [x.apollo, x.em, x.li]) if (k) seen.add(String(k).toLowerCase()); }
+      }
+      if (!base) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Azienda non trovata" }); }
+      const now = new Date().toISOString(); const nuovi = [];
+      for (const m of found) {
+        const em = s(m.email && !/email_not_unlocked|domain\.com$/.test(m.email) ? m.email : ""), li = s(m.linkedin_url);
+        if ([String(m.id), em, li].some(k => k && seen.has(k.toLowerCase()))) { skipped.push(m.id); continue; }
+        const c = { n: s(m.first_name), c: s(m.last_name), t: s(m.title), em, li, sen: s(m.seniority), dep: s((m.departments || [])[0]), apollo: String(m.id) };
+        for (const k of ["az", "set", "web", "lia", "cit", "ind", "reg", "dip"]) if (base[k] != null && base[k] !== "") c[k] = base[k];
+        c.aid = aid; c.id = "c" + String(++maxC).padStart(4, "0"); c.nuovo = true; c.da = "u" + req.user.id; c.creato = now; c.fonte = "apollo";
+        for (const k of Object.keys(c)) if (c[k] === "") delete c[k];
+        nuovi.push(c); added.push({ id: c.id, nome: [c.n, c.c].filter(Boolean).join(" ") }); [c.apollo, c.em, c.li].forEach(k => k && seen.add(k.toLowerCase()));
+      }
+      let last = blocks[blocks.length - 1], nb = blocks.length;
+      while (nuovi.length) {
+        if (last && (last.data.items || []).length < 100) {
+          const room = 100 - last.data.items.length; const items = last.data.items.concat(nuovi.splice(0, room));
+          await putDoc("contatti", last.id, { items, n: items.length }, client); last = null;
+        } else { const items = nuovi.splice(0, 100); await putDoc("contatti", "b" + String(nb++).padStart(2, "0"), { items, n: items.length }, client); }
+      }
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+    res.json({ ok: true, added, skipped: skipped.length, missing: ids.length - found.length });
+  }));
+};
