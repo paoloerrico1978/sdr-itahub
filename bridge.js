@@ -224,6 +224,20 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
       return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
     }
+    // ?az=nome azienda: assegnazione, piani Oggi e task di quell'azienda
+    const qa = String(req.query.az || "").trim().toLowerCase();
+    if (qa.length >= 3) {
+      const aids = [...new Set(items.filter(c => String(c.az || "").toLowerCase().includes(qa)).map(c => c.aid))].slice(0, 5);
+      const out = [];
+      for (const aid of aids) {
+        const { rows: as } = await pool.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]);
+        const { rows: og } = await pool.query("SELECT id FROM docs WHERE col='oggi' AND NOT deleted AND data->'aziende' ? $1", [aid]);
+        const cids = items.filter(c => c.aid === aid).map(c => c.id);
+        const { rows: tk } = await pool.query("SELECT id,data->>'by' by_,data->>'assegnatoDa' da,data->>'fatto' fatto,data->>'giorno' giorno,data->>'testo' testo FROM docs WHERE col='task' AND NOT deleted AND (data->>'aid'=$1 OR data->>'cid' = ANY($2))", [aid, cids]);
+        out.push({ aid, nome: (items.find(c => c.aid === aid) || {}).az, contatti: cids.length, assegna: as[0] ? as[0].data : null, oggi: og.map(r => r.id), task: tk });
+      }
+      return res.json({ az: qa, out });
+    }
     // ?q=cognome: stato e task di quei contatti (per verifiche sui task)
     const q = String(req.query.q || "").trim().toLowerCase();
     if (q.length >= 3) {
