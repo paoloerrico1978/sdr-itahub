@@ -630,7 +630,8 @@ async function logDial(target,tel){
 
 // ---------- scheda azienda ----------
 let fa={aid:null,esito:"",call:false,nota:""};
-function renderAzienda(aid){
+function renderAzienda(arg){
+  const [aid,tid]=String(arg).split("/"); const pt=tid?allTasks().get(tid):null;
   const a=S.az.get(aid);
   if(!a){ app.innerHTML='<div class="panel empty">Azienda non trovata. <a href="#aziende">Torna alle aziende</a></div>'; return; }
   if(fa.aid!==aid) fa={aid,esito:"",call:false,nota:""};
@@ -640,6 +641,15 @@ function renderAzienda(aid){
   const prev=list[i-1], next=list[i+1];
   const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length;
   let h='<div class="stack">';
+  if(pt){
+    // aperta dal piano di Oggi: stessa scheda azienda, con avanti/indietro nel piano e il task che si chiude con l'esito
+    const D=S.dl||(S.dl={ids:[],st:{}}); if(!D.ids.includes(tid)) D.ids=dialQueue().map(x=>x[0]); if(!D.ids.includes(tid)) D.ids.unshift(tid);
+    const j=D.ids.indexOf(tid), pp=D.ids[j-1], nn=D.ids[j+1]; const openN=D.ids.filter(id=>{ const x=allTasks().get(id); return x&&!x.fatto; }).length;
+    h+='<div class="pager"><a href="#oggi" class="btn mini">← Oggi</a><span class="sp"></span><span class="mini muted">Piano: '+(j+1)+' di '+D.ids.length+' · '+openN+' da fare</span>'
+      +(pp?'<a class="btn mini" href="'+esc(planHref(pp))+'">◀ Prec.</a>':'<button class="btn mini" disabled>◀ Prec.</button>')
+      +(nn?'<a class="btn mini" href="'+esc(planHref(nn))+'">Succ. ▶</a>':'<a class="btn mini" href="#lavora/fine">Fine ▶</a>')+'</div>';
+    h+='<div class="banner">'+tipoTag(pt)+(pt.campagna?'<span class="camp">'+esc(pt.campagna)+'</span>':'')+esc(pt.testo)+(pt.fatto?' · <b>fatto</b>':' · esita i contatti qui sotto, poi l\'azienda: il task si chiude col salvataggio dell\'esito azienda')+'</div>';
+  } else
   h+='<div class="pager"><a href="#aziende" class="btn mini">← Aziende</a><span class="sp"></span>'
     +(prev?'<a class="btn mini" href="#a-'+esc(prev.aid)+'">◀ Azienda prec.</a>':'<button class="btn mini" disabled>◀ Azienda prec.</button>')
     +(next?'<a class="btn mini" href="#a-'+esc(next.aid)+'">Azienda succ. ▶</a>':'<button class="btn mini" disabled>Azienda succ. ▶</button>')+'</div>';
@@ -663,7 +673,7 @@ function renderAzienda(aid){
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
   $("#aCall").addEventListener("change",e=>fa.call=e.target.checked);
   $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fa.esito=fa.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fa.esito))); });
-  $("#aSave").addEventListener("click",()=>saveAzienda(a));
+  $("#aSave").addEventListener("click",()=>saveAzienda(a,pt&&!pt.fatto?tid:null));
   if(!S.canWrite) app.querySelectorAll("#aSave,.chip,#aNota,#aCall").forEach(x=>x.disabled=true);
 }
 
@@ -761,7 +771,7 @@ async function saveContatto(c,tipo){
     toast(tipo==="chiamata"?"Esito salvato":"Nota salvata"); lock(false); render(true);
   }catch(e){ lock(false); failSave(e); }
 }
-async function saveAzienda(a){
+async function saveAzienda(a,tid){
   if(saving) return; const nota=fa.nota.trim();
   if(!fa.esito&&!fa.call){ toast("Scegli l'esito dell'azienda o segna la chiamata al centralino"); return; }
   if(!nota){ toast("Scrivi la nota: per esitare è obbligatoria"); $("#aNota").focus(); return; }
@@ -773,6 +783,7 @@ async function saveAzienda(a){
     storico.push(ev);
     const doc=Object.assign({},prev,{aid:a.aid,bucket:bucketOf(a.aid),storico,esito:fa.esito||prev.esito||"",chiamate:(prev.chiamate||0)+(fa.call?1:0),ultimo:now,by:S.uid||null});
     await ref.set(doc); S.astato.set(a.aid,doc); fa={aid:a.aid,esito:"",call:false,nota:""};
+    if(tid){ await closeTask(tid); const D=S.dl||{ids:[]}; const n=nextOpen(D,D.ids.indexOf(tid)); toast("Esito salvato, task chiuso"); lock(false); location.hash=n?planHref(n):"#lavora/fine"; return; }
     toast("Esito salvato"); lock(false); render(true);
   }catch(e){ lock(false); failSave(e); }
 }
@@ -1050,7 +1061,7 @@ function planPanel(){
     const lab=k==="oltre"?"Oltre l'orario":k+"–"+m2hm(hm2m(k)+60);
     h+='<div class="plan-h"><b>'+lab+'</b><span class="muted mini">'+arr.length+' chiamate</span><div class="bar"><i class="c-int" style="width:'+Math.min(100,arr.length/PLAN.per*100)+'%"></i></div></div><div>';
     for(const x of arr){ const t=x.t; const isNow=k!=="oltre"&&hm2m(k)===curH;
-      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" href="#lavora/'+esc(x.id)+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
+      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
     h+='</div>';
   }
   if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
@@ -1278,6 +1289,7 @@ function taskContacts(t){
   if(fc0){ list=list.filter(c=>c.id!==fc0.id); list.unshift(fc0); }
   return {a,list};
 }
+function planHref(tid){ const t=allTasks().get(tid); return t&&tipoOf(t)==="azienda"&&t.aid&&S.az.has(t.aid)?"#a-"+t.aid+"/"+tid:"#lavora/"+tid; }
 function nextOpen(D,from){ for(let j=from+1;j<D.ids.length;j++){ const t=allTasks().get(D.ids[j]); if(t&&!t.fatto) return D.ids[j]; } return null; }
 function renderLavora(tid){
   const D=S.dl||(S.dl={ids:[],st:{}});
@@ -1289,6 +1301,7 @@ function renderLavora(tid){
     app.innerHTML='<div class="panel empty"><h2>Nessun task da fare adesso 🎉</h2><p>'+done+' task chiusi oggi.</p><p><a class="btn pri" href="#oggi">Torna a Oggi</a></p></div>'; return;
   }
   const t=allTasks().get(tid);
+  if(t&&tipoOf(t)==="azienda"&&t.aid&&S.az.has(t.aid)){ location.replace("#a-"+t.aid+"/"+tid); return; }
   if(!t){ app.innerHTML='<div class="panel empty"><h2>Task non trovato</h2><p><a href="#oggi">Torna a Oggi</a></p></div>'; return; }
   const i=D.ids.indexOf(tid); const prev=D.ids[i-1], next=D.ids[i+1];
   const openN=D.ids.filter(id=>{ const x=allTasks().get(id); return x&&!x.fatto; }).length;
