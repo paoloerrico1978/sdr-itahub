@@ -536,6 +536,37 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
+
+// Esito della demo dato dall'SDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
+const ESITI_DEMO = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
+app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const id = String(b.id || ""); const esito = String(b.esito || ""); const nota = String(b.nota || "").trim().slice(0, 2000);
+  if (!validId(id) || !ESITI_DEMO[esito]) return res.status(400).json({ error: "Esito non valido" });
+  if (!nota) return res.status(400).json({ error: "La nota è obbligatoria" });
+  const uid = "u" + req.user.id;
+  const client = await pool.connect(); let prev, next;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted FOR UPDATE", [id]);
+    if (!rows[0]) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Demo non trovata" }); }
+    prev = rows[0].data;
+    if (prev.sdr && prev.sdr !== uid && !isAdminRole(req.user.role)) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Puoi esitare solo le tue demo" }); }
+    const at = new Date().toISOString();
+    const ev = { esito, nota, at, by: uid };
+    next = Object.assign({}, prev, { esitoSdr: esito, esitoSdrAt: at, esitoSdrBy: uid, esitiSdr: (Array.isArray(prev.esitiSdr) ? prev.esitiSdr : []).concat([ev]).slice(-30) });
+    await putDoc("demo", id, next, client);
+    // no show o da riprogrammare: task di recupero per l'SDR della demo (o per chi esita)
+    if (esito === "noshow" || esito === "riprogrammare") {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+      const tid = "dsdr_" + id + "_" + day.replace(/-/g, "");
+      const ex = await client.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
+      if (!ex.rows[0]) await putDoc("task", tid, { tipo: "noshow", testo: (esito === "noshow" ? "No show: riprogrammare la demo · " : "Demo da riprogrammare · ") + (prev.azienda || prev.nome || ""), giorno: day, ora: "", momento: "mattina", campagna: (prev.prodotti || [])[0] || "", fatto: false, by: prev.sdr || uid, creato: at, aid: prev.aid || null, cid: prev.cid || null, noAttio: true, origine: "demo", url: prev.url || "" }, client);
+    }
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+  attio.onWrite({ col: "demo", id, prev, next, user: req.user }).catch(e => console.error("attio enqueue", e.message));
+  res.json({ ok: true });
+}));
 app.get("/api/bridge/status", needAdmin, wrap(async (req, res) => res.json(await bridgeApi.status())));
 
 // ---------- Attio (admin) ----------

@@ -150,6 +150,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .modal .box{background:var(--surface);color:var(--fg);border-radius:16px;padding:20px;max-width:340px;width:100%;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
 .modal .box.tbox{max-width:760px;text-align:left;align-items:stretch}.tbox .tform{grid-template-columns:1fr 1fr 1fr}.tbox .tform #tTxt{grid-column:1/-1}.tbox .tform2{grid-template-columns:1fr 1fr}.tbox .tform2 #tChi{grid-column:1/-1}.tbox .tform2 button{grid-column:1/-1}.tbox .mh{display:flex;justify-content:space-between;align-items:center}
 @media (max-width:640px){.tbox .tform{grid-template-columns:1fr 1fr}}
+.dtbl .drow{cursor:pointer}.dtbl .drow:hover td,.dtbl .drow.on td{background:var(--bg)}.ddet td{background:var(--bg)}.ddbox{display:flex;flex-direction:column;gap:6px;padding:4px 2px 8px}.ddgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media (max-width:640px){.ddgrid{grid-template-columns:1fr}}
 .tfil{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr 1fr auto;gap:8px;align-items:center}.tfil input,.tfil select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}@media (max-width:760px){.tfil{grid-template-columns:1fr 1fr}.tfil #fQ{grid-column:1/-1}}
 .modal .qr{background:#fff;padding:12px;border-radius:12px;width:244px;height:244px;display:flex;align-items:center;justify-content:center}
 .goal{display:flex;flex-direction:column;gap:8px}
@@ -316,7 +317,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ","deNota"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -1198,7 +1199,8 @@ async function toggleTask(id,done){
 }
 
 // ---------- Demo da Attio (prese con calic) ----------
-const DSTATO={attiva:["In programma","s-int"],fatta:["Fatta","s-demo"],saltata:["Saltata (no show)","s-no"],riprogrammare:["Da riprogrammare","s-ric"],verificare:["Data passata, esito mancante","s-nr"],persa:["Persa","s-no"]};
+const DSTATO={attiva:["In programma","s-int"],fatta:["Fatta","s-demo"],saltata:["Saltata (no show)","s-no"],riprogrammare:["Da riprogrammare","s-ric"],verificare:["Data passata, esito mancante","s-nr"],persa:["Persa","s-no"],annullata:["Annullata","s-no"]};
+const ESITI_DEMO=[["confermata","Confermata col cliente"],["fatta","Demo fatta"],["noshow","No show"],["riprogrammare","Da riprogrammare"],["annullata","Annullata dal cliente"]];const LDE=Object.fromEntries(ESITI_DEMO);
 function demoPill(d){ const x=DSTATO[d.stato]||[d.stage||"",""]; return '<span class="pill '+x[1]+'">'+esc(x[0])+'</span>'; }
 function demoPanel(){
   const all=[...(S.demo||new Map()).values()]; if(!all.length) return '<div class="panel stack"><div class="sec-t"><h2>Demo prese</h2><span class="muted mini">da Attio</span></div><div class="muted mini">Ancora nessuna demo arrivata da Attio. Si aggiornano ogni ora.</div></div>';
@@ -1468,7 +1470,7 @@ async function rolloverTasks(){
 S.demoF={sdr:"",stato:"",q:""};
 function renderDemoPage(){
   const F=S.demoF; const own=S.isOwner;
-  let all=[...(S.demo||new Map()).values()];
+  let all=[...(S.demo||new Map())].map(([id,d])=>Object.assign({_id:id},d));
   if(!own) all=all.filter(d=>d.sdr===S.uid);
   const sdrs=[...new Set(all.map(d=>d.sdr||"_"))];
   resolveNames(sdrs.filter(x=>x!=="_"));
@@ -1484,8 +1486,10 @@ function renderDemoPage(){
     +'<select id="dSt" aria-label="Stato"><option value="">Tutti gli stati</option>'+Object.entries(DSTATO).map(([k,v])=>'<option value="'+k+'">'+esc(v[0])+'</option>').join("")+'</select><button class="btn mini" id="dReset">Azzera</button></div></div>';
   if(!list.length) h+='<div class="panel muted">'+(all.length?'Nessuna demo con questi filtri.':'Ancora nessuna demo.')+'</div>';
   else {
-    h+='<div class="panel" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Presa il</th><th>Azienda</th>'+(own?'<th>SDR</th>':'')+'<th>AE</th><th>Demo il</th><th>Stato</th><th></th></tr></thead><tbody>';
-    for(const d of list.slice(0,500)) h+='<tr><td>'+esc(d.creata?fmtDT(d.creata):"—")+'</td><td>'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome||""))+((d.prodotti||[]).length?'<div class="mini muted">'+esc(d.prodotti.join(", "))+'</div>':'')+'</td>'+(own?'<td>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</td>':'')+'<td>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</td><td>'+esc(d.meeting?fmtD(d.meeting):"—")+'</td><td>'+demoPill(d)+'</td><td>'+(d.url&&safeUrl(d.url)?'<a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</td></tr>';
+    h+='<div class="mini muted" style="margin:-4px 2px">Tocca una demo per vedere note e informazioni di Calic e per esitarla.</div><div class="panel" style="overflow-x:auto"><table class="tbl dtbl"><thead><tr><th>Presa il</th><th>Azienda</th>'+(own?'<th>SDR</th>':'')+'<th>AE</th><th>Demo il</th><th>Stato Attio</th><th>Esito SDR</th><th></th></tr></thead><tbody>';
+    const ncol=own?8:7;
+    for(const d of list.slice(0,500)) h+='<tr class="drow'+(S.demoOpen===d._id?' on':'')+'" data-did="'+esc(d._id)+'"><td>'+esc(d.creata?fmtDT(d.creata):"—")+'</td><td>'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome||""))+((d.prodotti||[]).length?'<div class="mini muted">'+esc(d.prodotti.join(", "))+'</div>':'')+'</td>'+(own?'<td>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</td>':'')+'<td>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</td><td>'+esc(d.meeting?fmtD(d.meeting):"—")+'</td><td>'+demoPill(d)+'</td><td>'+(d.esitoSdr?'<span class="pill">'+esc(LDE[d.esitoSdr]||d.esitoSdr)+'</span>':'<span class="muted mini">da esitare</span>')+'</td><td>'+(d.url&&safeUrl(d.url)?'<a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</td></tr>'
+      +(S.demoOpen===d._id?'<tr class="ddet"><td colspan="'+ncol+'">'+demoDetail(d)+'</td></tr>':'');
     h+='</tbody></table></div>';
   }
   h+='</div>';
@@ -1494,6 +1498,32 @@ function renderDemoPage(){
   $("#dSt").addEventListener("change",e=>{F.stato=e.target.value;renderDemoPage();});
   let qt; $("#dQ").addEventListener("input",e=>{ F.q=e.target.value; clearTimeout(qt); qt=setTimeout(()=>{ renderDemoPage(); const i=$("#dQ"); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); });
   $("#dReset").addEventListener("click",()=>{ S.demoF={sdr:"",stato:"",q:""}; renderDemoPage(); });
+  app.querySelectorAll(".drow").forEach(r=>r.addEventListener("click",e=>{ if(e.target.closest("a")) return; S.demoOpen=S.demoOpen===r.dataset.did?"":r.dataset.did; S.deDraft={k:"",nota:""}; renderDemoPage(); }));
+  wireDemoEsito();
+}
+// Dettaglio demo: informazioni e note di Calic/Attio, esito dell'SDR
+function demoDetail(d){
+  const c=d.contatto||{}; const can=S.canWrite&&(S.isOwner||!d.sdr||d.sdr===S.uid);
+  const when=d.meetingAt?new Date(d.meetingAt).toLocaleString("it-IT",{timeZone:"Europe/Rome",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):(d.meeting?fmtD(d.meeting):"");
+  let h='<div class="ddbox"><div class="ddgrid"><div><div class="lbl">Demo</div><div><b>'+esc(when||"data da definire")+'</b>'+(d.meetingPrec?' <span class="muted mini">(prima era il '+esc(fmtD(d.meetingPrec))+')</span>':'')+'</div><div class="mini muted">'+esc([(d.prodotti||[]).join(", "),d.source,d.stage,d.outcome].filter(Boolean).join(" · "))+'</div><div class="mini">AE '+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</div></div>';
+  h+='<div><div class="lbl">Contatto</div><div><b>'+esc(c.nome||"—")+'</b>'+(d.cid&&S.byId.has(d.cid)?' · <a href="#c-'+esc(d.cid)+'">scheda</a>':'')+'</div>'+(c.tel?'<div><a href="'+esc(telHref(c.tel))+'"'+(d.cid?' data-call="'+esc(d.cid)+'"':'')+'>📞 '+esc(c.tel)+'</a></div>':'')+(c.email?'<div><a href="mailto:'+esc(c.email)+'">✉ '+esc(c.email)+'</a></div>':'')+'</div></div>';
+  const notes=d.note||[];
+  h+='<div class="lbl" style="margin-top:10px">Note da Calic e Attio</div>'+(notes.length?'<div class="notes">'+notes.map(n=>'<div class="note-r"><div class="nh"><b>'+esc(n.at?fmtDT(n.at):"")+'</b><span>'+esc(n.title||"")+'</span></div><div class="nt">'+esc(n.content||"")+'</div></div>').join("")+'</div>':'<div class="muted mini">Nessuna nota ancora: arrivano col prossimo giro di sync.</div>');
+  const es=(d.esitiSdr||[]).slice().reverse();
+  if(es.length){ resolveNames(es.map(x=>x.by)); h+='<div class="lbl" style="margin-top:10px">Esiti dell\'SDR</div><div class="notes">'+es.map(x=>'<div class="note-r"><div class="nh"><b>'+esc(fmtDT(x.at))+'</b><span>'+esc(whoFull(x.by))+'</span><span class="pill" style="font-size:11px">'+esc(LDE[x.esito]||x.esito)+'</span></div><div class="nt">'+esc(x.nota||"")+'</div></div>').join("")+'</div>'; }
+  if(can){ const D=S.deDraft||{}; h+='<div class="lbl" style="margin-top:10px">Esita la demo</div><div class="chips" id="deChips">'+ESITI_DEMO.map(([k,l])=>'<button type="button" class="chip" data-dk="'+k+'" aria-pressed="'+(D.k===k)+'">'+esc(l)+'</button>').join("")+'</div><div class="nadd" style="margin-top:8px"><textarea id="deNota" maxlength="2000" placeholder="Nota obbligatoria: cosa ti ha detto il cliente…">'+esc(D.nota||"")+'</textarea><button class="btn pri" id="deSave" data-did="'+esc(d._id)+'">Salva esito</button></div><div class="mini muted">L\'esito resta su Ponte e va su Attio come nota sul deal al prossimo giro di sync.</div>'; }
+  return h+'</div>';
+}
+function wireDemoEsito(){
+  const ch=$("#deChips"); if(!ch) return; S.deDraft=S.deDraft||{k:"",nota:""};
+  ch.addEventListener("click",e=>{ const b=e.target.closest("[data-dk]"); if(!b) return; e.stopPropagation(); S.deDraft.k=S.deDraft.k===b.dataset.dk?"":b.dataset.dk; ch.querySelectorAll("[data-dk]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.dk===S.deDraft.k))); });
+  const ta=$("#deNota"); ta.addEventListener("input",e=>S.deDraft.nota=e.target.value); ta.addEventListener("click",e=>e.stopPropagation());
+  const sv=$("#deSave"); sv.addEventListener("click",async e=>{ e.stopPropagation();
+    if(!S.deDraft.k){ toast("Scegli l'esito della demo"); return; } if(!S.deDraft.nota.trim()){ toast("Scrivi la nota: per esitare è obbligatoria"); ta.focus(); return; }
+    sv.disabled=true;
+    try{ await CRM.api("POST","/api/demo/esito",{id:sv.dataset.did,esito:S.deDraft.k,nota:S.deDraft.nota.trim()}); S.deDraft={k:"",nota:""}; toast("Esito della demo salvato"); await CRM.sync(); renderDemoPage(); }
+    catch(err){ sv.disabled=false; toast(err.message||"Salvataggio non riuscito"); }
+  });
 }
 
 // ---------- pagina Task: tutti i task, con ricerca per giorno e motivazione ----------

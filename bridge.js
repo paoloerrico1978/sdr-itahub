@@ -69,6 +69,12 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       return Object.assign(base, { company: t.aid ? await companyRef(t.aid, byAid) : (c ? await companyRef(c.aid, byAid) : null), person: await personRef(c),
         task: { local_id: p.tid, attio_id: await link("task", p.tid), content, deadline_at: romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), assignee_email: sdr.attio_email, done: !!t.fatto, link_to: ["company", "person"] } });
     }
+    if (job.kind === "demo_esito") {
+      const L = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
+      const ev = p.ev || {};
+      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Esito: " + (L[ev.esito] || ev.esito), p.demo && p.demo.meeting ? "Demo del: " + p.demo.meeting : null, "", ev.nota || "", "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
+      return Object.assign(base, { company: null, person: null, note: { parent: "deal", deal_id: p.deal_id, title: "🎯 Esito demo da Ponte · " + (L[ev.esito] || ev.esito), content, at: ev.at } });
+    }
     if (job.kind === "task_status") {
       const id = p.attio_id || await link("task", p.tid);
       return Object.assign(base, { status: { task_attio_id: id, done: !!p.done, local_id: p.tid } });
@@ -148,9 +154,22 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       if (!sdr && aid) { sdr = await lastWorker(aid, pc && pc.id, d.created_at); if (sdr) sdrFrom = "crm"; }
       const doc = { deal_id: d.deal_id, nome: d.name || "", stage: d.stage || "", outcome: d.meeting_outcome || "", source: d.source || "", prodotti: d.products || [], creata: d.created_at || prev.creata || new Date().toISOString(),
         meeting: d.meeting_date || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || "", url: d.url || "", aggiornata: new Date().toISOString() };
+      // Informazioni e note arrivate da Calic / Attio (se il giro le manda; altrimenti restano quelle di prima)
+      const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+      if (Array.isArray(d.notes)) doc.note = d.notes.filter(n => n && (n.title || n.content)).map(n => ({ title: str(n.title, 200), content: str(n.content, 3000), at: str(n.created_at, 40) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 15);
+      else if (prev.note) doc.note = prev.note;
+      const cont = { nome: str(d.person_name || (prev.contatto && prev.contatto.nome), 120), email: str(d.person_email || (prev.contatto && prev.contatto.email), 160), tel: str(d.person_phone || (prev.contatto && prev.contatto.tel), 40) };
+      if (cont.nome || cont.email || cont.tel) doc.contatto = cont;
+      if (d.meeting_at || prev.meetingAt) doc.meetingAt = str(d.meeting_at || prev.meetingAt, 40);
+      // l'esito dato dall'SDR su Ponte non si perde ai giri successivi
+      for (const k of ["esitoSdr", "esitoSdrAt", "esitoSdrBy", "esitiSdr"]) if (prev[k] !== undefined) doc[k] = prev[k];
+      // ultima nota di stato scritta da Calic (es. "Meeting cancelled", "No show", "Meeting rescheduled")
       // Stato della demo: attiva (in programma), fatta, saltata (no show), da riprogrammare, da verificare (data passata senza esito)
       const today = romeDay(new Date().toISOString());
-      if (/no.?show/i.test(doc.outcome)) doc.stato = "saltata";
+      const calicLatest = (doc.note || []).find(n => /^calic\b/i.test(n.title || "") && /cancel|annull|no.?show|resched|riprogramm/i.test((n.title || "") + " " + (n.content || "")));
+      const calicTxt = calicLatest ? calicLatest.title + " " + calicLatest.content : "";
+      if (/no.?show/i.test(doc.outcome) || /no.?show/i.test(calicTxt)) doc.stato = "saltata";
+      else if (!/held|svolt/i.test(doc.outcome) && /cancel|annull/i.test(calicTxt)) doc.stato = "annullata";
       else if (/resched|riprogramm/i.test(doc.outcome)) doc.stato = "riprogrammare";
       else if (/held|svolt/i.test(doc.outcome) || /demo done|discovery done|offer|contract|won/i.test(doc.stage)) doc.stato = "fatta";
       else if (/lost/i.test(doc.stage)) doc.stato = "persa";

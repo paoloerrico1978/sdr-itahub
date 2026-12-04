@@ -180,6 +180,10 @@ async function onWrite({ col, id, prev, next, user }) {
       else await enqueue("company_event", { aid: id, ev, user: u });
     }
   }
+  if (col === "demo" && next && next.deal_id) {
+    const before = (prev && prev.esitiSdr) || []; const after = next.esitiSdr || [];
+    for (const ev of after.slice(before.length)) await enqueue("demo_esito", { deal_id: next.deal_id, demo: { nome: next.nome, azienda: next.azienda, meeting: next.meeting }, ev, user: u });
+  }
   // i richiami nati da un esito "Da richiamare" hanno già il loro task su Attio
   // task arrivati da Attio: si rimanda solo il "fatto"
   if (col === "task" && next && next.attio_id && prev && !!prev.fatto !== !!next.fatto) await enqueue("task_status", { tid: id, attio_id: next.attio_id, done: !!next.fatto });
