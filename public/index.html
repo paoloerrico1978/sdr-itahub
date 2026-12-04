@@ -1916,7 +1916,7 @@ S.phone={devices:[],loaded:false};
 // Chiama con: "phone" = il numero va al cellulare (mai FaceTime), "computer" = link tel: del computer (FaceTime / app Telefono)
 function callMode(){ let m=""; try{ m=localStorage.getItem("ponteCallMode")||""; }catch(e){} return m==="computer"?"computer":"phone"; }
 function setCallMode(m){ try{ localStorage.setItem("ponteCallMode",m); }catch(e){} phoneBadge(); }
-function phoneBadge(){ const el=$("#phoneSt"); if(!el) return; if(IS_MOBILE){ el.textContent="📱"; return; } el.textContent=callMode()==="computer"?"💻 Chiama col Mac":(S.phone.devices.length?"📱 Chiama col cell ✓":"📱 Chiama col cell"); const l=$("#phoneLink"); if(l) l.title=callMode()==="computer"?"Le chiamate partono da questo computer (FaceTime). Clicca per cambiare.":"Le chiamate partono dal cellulare. Clicca per cambiare o abbinare il telefono."; }
+function phoneBadge(){ const el=$("#phoneSt"); if(!el) return; if(IS_MOBILE){ el.textContent=S.phone.devices.length?"📱 ✓":"📱 Chiamate"; return; } el.textContent=callMode()==="computer"?"💻 Chiama col Mac":(S.phone.devices.length?"📱 Chiama col cell ✓":"📱 Chiama col cell"); const l=$("#phoneLink"); if(l) l.title=callMode()==="computer"?"Le chiamate partono da questo computer (FaceTime). Clicca per cambiare.":"Le chiamate partono dal cellulare. Clicca per cambiare o abbinare il telefono."; }
 async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } phoneBadge(); return S.phone; }
 function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(d.length<6) return null; return S.contacts.find(c=>c.tel&&String(c.tel).replace(/\D/g,"").slice(-9)===d)||null; }
 async function sendToPhone(tel,c){
@@ -1954,6 +1954,14 @@ function renderTelefono(){
   const url=location.origin+"/telefono"; const devs=S.phone.devices;
   let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama col cellulare</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
   const mode=callMode();
+  if(IS_MOBILE){
+    // dal telefono: niente QR, il tasto porta dritto alla pagina che attiva le notifiche
+    h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Attiva questo telefono')+'</h2><div class="muted">Apri la pagina Telefono e tocca <b>Attiva le chiamate dal computer</b>, poi consenti le notifiche. Va fatto una volta sola, da Chrome su Android.</div>'
+      +'<a class="btn pri callbtn" href="/telefono" style="text-align:center">📲 Attiva le chiamate dal computer</a>'
+      +(devs.length?'<div class="list">'+devs.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="sub">abbinato il '+esc(fmtDT(d.created_at))+'</span></div>').join("")+'</div>':'')+'</div>';
+    h+='<div class="panel stack"><h2>Come si usa</h2><div class="muted">Sul computer premi 📞 accanto a un contatto: su questo telefono arriva la notifica “📞 Chiama Nome”, la tocchi e parte la chiamata. L\'esito lo segni sul computer, come sempre.</div></div></div>';
+    app.innerHTML=h; return;
+  }
   if(!IS_MOBILE) h+='<div class="panel stack"><h2>Quando clicchi un numero, chiama con</h2><div class="chips" id="cmode"><button type="button" class="chip" data-m="phone" aria-pressed="'+(mode==="phone")+'">📱 Il mio cellulare</button><button type="button" class="chip" data-m="computer" aria-pressed="'+(mode==="computer")+'">💻 Questo computer (FaceTime)</button></div><div class="mini muted">'+(mode==="phone"?(devs.length?'Il numero arriva come notifica sul cellulare abbinato.':'Nessun cellulare abbinato ancora: finché non lo abbini, cliccando un numero vedi un QR da inquadrare col telefono.'):'Il numero si apre con l\'app del Mac (FaceTime o Telefono via iPhone).')+' La scelta vale per questo computer.</div></div>';
   h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Abbina il tuo telefono (una volta sola)')+'</h2>';
   h+='<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Sul telefono Android apri <b>Chrome</b> e inquadra questo QR (o vai su <b>'+esc(url)+'</b>).</li><li>Entra con la tua email e password di Ponte.</li><li>Tocca <b>Attiva le chiamate dal computer</b> e consenti le notifiche.</li><li>Facoltativo: menu ⋮ › <b>Aggiungi a schermata Home</b>, così hai l\'icona di Ponte.</li></ol>';
