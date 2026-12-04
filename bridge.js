@@ -218,6 +218,12 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const items = []; bl.forEach(b => items.push(...(b.data.items || [])));
     const aidN = new Map(); let noAz = 0, noAid = 0; const azByAid = new Map();
     for (const c of items) { if (!c.az) noAz++; if (!c.aid) noAid++; aidN.set(c.aid, (aidN.get(c.aid) || 0) + 1); if (c.az && !azByAid.has(c.aid)) azByAid.set(c.aid, true); }
+    // ?apollo=dominio: prova la chiave Apollo con la ricerca persone (non consuma crediti); restituisce solo conteggi
+    if (req.query.apollo) {
+      const r = await fetch((process.env.APOLLO_BASE || "https://api.apollo.io/api/v1") + "/mixed_people/api_search", { method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-cache", "x-api-key": process.env.APOLLO_API_KEY || "" }, body: JSON.stringify({ q_organization_domains_list: [String(req.query.apollo).slice(0, 100)], page: 1, per_page: 5 }) });
+      const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
+      return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
+    }
     // ?q=cognome: stato e task di quei contatti (per verifiche sui task)
     const q = String(req.query.q || "").trim().toLowerCase();
     if (q.length >= 3) {
