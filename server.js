@@ -130,6 +130,8 @@ async function getDoc(col, id) {
   return rows[0] ? rows[0].data : null;
 }
 async function putDoc(col, id, data, client) {
+  // le schede azienda/stato si leggono per "bucket": senza il campo non arrivano alle pagine
+  if ((col === "aziende" || col === "stato") && data && data.bucket == null) data = Object.assign({}, data, { bucket: (parseInt(String(id).replace(/\D/g, ""), 10) || 0) % 4 });
   await (client || pool).query(
     `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES($1,$2,$3,false,nextval('docs_seq'),now())
      ON CONFLICT (col,id) DO UPDATE SET data=EXCLUDED.data, deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
@@ -404,6 +406,43 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
     else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [c], n: 1 }, client);
     await client.query("COMMIT");
     res.json({ ok: true, contact: c });
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+}));
+
+// Nuova azienda a mano (SDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
+// si salva un segnaposto nascosto che porta i dati dell'azienda.
+app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const s = (v, n) => String(v || "").trim().slice(0, n || 200);
+  const nomeAz = s(b.nome, 160); if (!nomeAz) return res.status(400).json({ error: "Scrivi il nome dell'azienda" });
+  const az = { az: nomeAz, set: s(b.set), cit: s(b.cit), reg: ["Sicilia", "Sardegna"].includes(b.reg) ? b.reg : "Altro", web: s(b.web, 300), lia: s(b.lia, 300) };
+  const dip = parseInt(String(b.dip || "").replace(/\D/g, ""), 10); if (Number.isFinite(dip)) az.dip = dip;
+  const c0 = { n: s(b.n), c: s(b.c), t: s(b.t), tel: s(b.tel), em: s(b.em), li: s(b.li, 300) };
+  if (c0.em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c0.em)) return res.status(400).json({ error: "Email non valida" });
+  let uid = b.uid ? String(b.uid) : null;
+  if (uid && !isAdminRole(req.user.role) && uid !== "u" + req.user.id) return res.status(403).json({ error: "Puoi assegnare l'azienda solo a te" });
+  if (uid && !(await validUid(uid))) return res.status(400).json({ error: "Utente non valido" });
+  const fisso = s(b.fisso, 40);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    let maxC = 0, maxA = 0;
+    for (const bl of blocks) for (const x of (bl.data.items || [])) {
+      maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); maxA = Math.max(maxA, parseInt(String(x.aid || "").replace(/\D/g, ""), 10) || 0);
+      if (String(x.az || "").trim().toLowerCase() === nomeAz.toLowerCase()) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Esiste già un'azienda con questo nome", aid: x.aid }); }
+    }
+    const aid = "a" + String(maxA + 1).padStart(4, "0"); const now = new Date().toISOString();
+    const hasC = !!(c0.n || c0.c);
+    const item = Object.assign({}, hasC ? c0 : {}, az, { aid, id: "c" + String(maxC + 1).padStart(4, "0"), nuovo: true, da: "u" + req.user.id, creato: now, fonte: "manuale" }, hasC ? {} : { segnaposto: true });
+    for (const k of Object.keys(item)) if (item[k] === "") delete item[k];
+    const last = blocks[blocks.length - 1];
+    if (last && (last.data.items || []).length < 100) { const items = (last.data.items || []).concat([item]); await putDoc("contatti", last.id, { items, n: items.length }, client); }
+    else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [item], n: 1 }, client);
+    if (fisso) await putDoc("aziende", aid, { aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, fisso }, client);
+    if (uid) await assignMany([aid], uid, "u" + req.user.id, client);
+    await client.query("COMMIT");
+    res.json({ ok: true, aid, cid: hasC ? item.id : null });
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
 
@@ -881,7 +920,16 @@ async function fixAssegnaDenise(key = "fix_assegna_denise_20261204") {
   console.log("fix assegna Denise: " + n + " aziende");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixTaskDenise()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+// Schede azienda salvate senza bucket (fisso dall'import, "No target" dal file): invisibili nelle pagine
+async function fixBucket(key = "fix_bucket_aziende_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows } = await pool.query("SELECT col,id,data FROM docs WHERE col IN ('aziende','stato') AND NOT deleted AND data->'bucket' IS NULL");
+  for (const r of rows) await putDoc(r.col, r.id, r.data, null);
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), n: rows.length })]);
+  console.log("fix bucket: " + rows.length + " schede");
+}
+
+migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixTaskDenise()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
