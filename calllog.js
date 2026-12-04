@@ -80,7 +80,7 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const { rows: bl } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
     for (const b of bl) for (const c of (b.data.items || [])) { const k = numKey(c.tel); if (k && !idx.has(k)) idx.set(k, { cid: c.id, aid: c.aid }); }
     const { rows: az } = await pool.query("SELECT id,data->>'fisso' AS f FROM docs WHERE col='aziende' AND NOT deleted AND COALESCE(data->>'fisso','')<>''");
-    for (const a of az) { const k = numKey(a.f); if (k && !idx.has(k)) idx.set(k, { cid: null, aid: a.id }); }
+    for (const a of az) { const k = numKey(a.f); if (k && !idx.has(k)) idx.set(k, { cid: null, aid: String(a.id).split("@")[0] }); }
     return idx;
   }
 

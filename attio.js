@@ -147,7 +147,7 @@ async function handle(job) {
     const companyId = await ensureCompany(p.aid); if (!companyId) return;
     const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) + (ev.chiusura ? " · " + (LCH[ev.chiusura] || ev.chiusura) : "") : "";
     const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
-    await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"], ev.at);
+    await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"], ev.at);
     return;
   }
   if (job.kind === "task_create") {
@@ -177,8 +177,11 @@ async function onWrite({ col, id, prev, next, user }) {
     const before = (prev && prev.storico) || []; const after = next.storico || [];
     for (const ev of after.slice(before.length)) {
       if (ev.tipo === "click") continue; // il clic sul numero è solo un'attività in Ponte, non va su Attio
-      if (col === "stato") await enqueue("contact_event", { cid: id, ev, user: u });
-      else await enqueue("company_event", { aid: id, ev, user: u });
+      // id per campagna: "c0012@campagna" → contatto c0012; la campagna finisce nella nota
+      const base = String(id).split("@")[0], camp = String(id).split("@")[1] || "";
+      const ev2 = (!ev.campagna && camp && camp !== "generale") ? Object.assign({}, ev, { campagna: next.campagna || camp }) : ev;
+      if (col === "stato") await enqueue("contact_event", { cid: base, ev: ev2, user: u });
+      else await enqueue("company_event", { aid: base, ev: ev2, user: u });
     }
   }
   if (col === "demo" && next && next.deal_id) {
