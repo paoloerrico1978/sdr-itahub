@@ -862,7 +862,26 @@ async function fixTaskDenise(key = "fix_task_import_denise_20261204") {
   console.log("fix task Denise: " + n + " task spostati a " + den);
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixTaskDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+// Import del 4/12 (lista Denise): Denise era scelta nel menu SDR ma senza "Assegna le selezionate", quindi nessuna azienda assegnata.
+// Se non c'è nessuna assegnazione, tutte le aziende presenti vanno a Denise.
+async function fixAssegnaDenise(key = "fix_assegna_denise_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows: us } = await pool.query("SELECT id FROM users WHERE active AND name ILIKE 'Denise%'");
+  const { rows: ex } = await pool.query("SELECT count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted");
+  let n = 0;
+  if (us.length === 1 && ex[0].n === 0) {
+    const den = "u" + us[0].id;
+    const { rows: bl } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+    const aids = [...new Set(bl.flatMap(b => (b.data.items || []).map(x => x.aid)).filter(Boolean))];
+    const client = await pool.connect();
+    try { await client.query("BEGIN"); await assignMany(aids, den, "sistema", client); await client.query("COMMIT"); n = aids.length; }
+    catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), n })]);
+  console.log("fix assegna Denise: " + n + " aziende");
+}
+
+migrate().then(() => oneTimeFixes()).then(() => fixTaskDenise()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

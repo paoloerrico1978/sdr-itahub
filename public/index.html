@@ -2214,11 +2214,11 @@ function renderImport(){
   }
   h+='</div>';
   if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
-  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">le altre restano libere</span><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido">Conferma e importa</button></div>';
+  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">'+(P.to&&!I.groups.some(g=>g.owner)?'se confermi così, tutte vanno a <b>'+esc(teamName(P.to))+'</b> (scelto nel menu SDR)':'le altre restano libere')+'</span><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido">Conferma e importa</button></div>';
   h+='<div id="iMsg" class="mini"></div></div>';
   app.innerHTML=h;
   $("#ito").value=P.to||""; $("#icamp").value=P.camp; $("#iday").value=P.day; $("#imom").value=P.mom;
-  $("#ito").addEventListener("change",e=>P.to=e.target.value);
+  $("#ito").addEventListener("change",e=>{ P.to=e.target.value; renderImport(); });
   $("#icamp").addEventListener("change",e=>P.camp=e.target.value);
   $("#iday").addEventListener("change",e=>P.day=e.target.value||"");
   $("#inoday").addEventListener("click",()=>{ P.day=""; $("#iday").value=""; });
@@ -2238,6 +2238,8 @@ function renderImport(){
   $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin/import"; });
   $("#ido").addEventListener("click",async()=>{
     const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
+    // SDR scelto nel menu ma mai premuto "Assegna le selezionate": vale per tutte le aziende ancora senza SDR
+    if(I.plan.to&&!I.groups.some(g=>g.owner)){ const byK=new Map(I.groups.map(g=>[g.key,g])); for(const g of I.groups) setPlan(byK.get(g.key),I.plan.to,I.plan); }
     const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
       const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2});
