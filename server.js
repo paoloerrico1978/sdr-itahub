@@ -628,6 +628,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       if (!uid) { const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]); uid = (ar[0] && ar[0].data.uid) || null; }
       await putDoc("assegna", aid, Object.assign({ uid, at: now, by }, plan), client);
       if (!uid || !plan.giorno) continue;
+      const { rows: chk } = await client.query("SELECT data->>'esito' AS e FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [aid]);
+      if (chk[0] && chk[0].e === "chiusa") continue; // azienda chiusa: non si ripropone
       const tid = "imp_" + aid + "_" + plan.giorno.replace(/-/g, "");
       const { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       const prev = tr[0] ? tr[0].data : null;
