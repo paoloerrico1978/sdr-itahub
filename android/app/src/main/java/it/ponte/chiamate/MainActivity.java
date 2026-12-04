@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -90,14 +91,26 @@ public class MainActivity extends Activity {
             button("Apri le impostazioni dell'app", false, v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
             text("Se Android dice che l'impostazione è soggetta a restrizioni: Impostazioni › App › Ponte Chiamate › menu ⋮ in alto › Consenti impostazioni con restrizioni. Poi torna qui.", 13, false, 0xFF666677);
         } else {
-            text("✓ Accesso al registro chiamate attivo. Invia da solo dopo ogni chiamata e ogni 15 minuti.", 15, false, 0xFF1E7B3A);
+            Ponte.schedule(this);
+            text("✓ Accesso al registro chiamate attivo. Invia da solo dopo ogni chiamata e ogni ora dalle 9 alle 18 (lun-ven), anche con l'app chiusa.", 15, false, 0xFF1E7B3A);
+            long na = pr.getLong("nextAlarm", 0);
+            if (na > 0) text("Prossimo invio automatico: " + new java.text.SimpleDateFormat("EEE dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date(na)), 14, false, 0xFF444455);
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                text("Per gli invii automatici togli l'app dal risparmio batteria.", 15, false, 0xFFB3261E);
+                button("Consenti l'uso in background", true, v -> {
+                    try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+                    catch (Exception e) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
+                });
+                text("Su Samsung: Impostazioni › Batteria › Limiti utilizzo in background: Ponte Chiamate non deve essere tra le app in sospensione.", 13, false, 0xFF666677);
+            } else text("✓ Uso in background consentito", 14, false, 0xFF1E7B3A);
         }
         TextView st = text("Ultimo invio: " + pr.getString("last", "ancora nessuno"), 14, false, 0xFF444455);
         button("Invia adesso", false, v -> {
             v.setEnabled(false); st.setText("Invio in corso…");
             new Thread(() -> { Ponte.sync(this); runOnUiThread(this::draw); }).start();
         });
-        button("Esci (scollega questo telefono)", false, v -> { pr.edit().remove("token").apply(); getSystemService(android.app.job.JobScheduler.class).cancelAll(); draw(); });
+        button("Esci (scollega questo telefono)", false, v -> { pr.edit().remove("token").apply(); Ponte.cancelAll(this); draw(); });
     }
 
     void askPermission() {

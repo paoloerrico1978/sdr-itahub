@@ -1,9 +1,12 @@
 package it.ponte.chiamate;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -20,6 +23,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
@@ -64,7 +68,9 @@ final class Ponte {
     static boolean canRead(Context c) { return c.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED; }
 
     /** Manda le chiamate dall'ultimo invio (con un giorno di margine: Ponte scarta i doppioni). Ritorna un messaggio di stato. */
-    static synchronized String sync(Context c) {
+    static String sync(Context c) { return sync(c, "manuale"); }
+
+    static synchronized String sync(Context c, String how) {
         SharedPreferences p = prefs(c);
         String token = p.getString("token", null);
         if (token == null) return "Non collegato";
@@ -85,7 +91,7 @@ final class Ponte {
             JSONObject b = new JSONObject(); b.put("calls", calls);
             JSONObject r = post("/api/calllog/upload", b, token);
             p.edit().putLong("since", maxTs).apply();
-            return save(c, "Inviate a Ponte: " + r.optInt("matched") + " nuove chiamate ai contatti (" + calls.length() + " lette)");
+            return save(c, "Invio " + how + " riuscito: " + r.optInt("matched") + " nuove chiamate ai contatti (" + calls.length() + " lette)");
         } catch (PonteError e) {
             if (e.code == 401) { p.edit().remove("token").apply(); return save(c, "Collegamento scaduto: rientra con email e password"); }
             return save(c, "Errore: " + e.getMessage());
@@ -103,6 +109,34 @@ final class Ponte {
         ComponentName cn = new ComponentName(c, SyncJob.class);
         js.schedule(new JobInfo.Builder(JOB_PERIODIC, cn).setPeriodic(15 * 60 * 1000L)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
+        scheduleAlarm(c);
+    }
+
+    /** Prossima sveglia: ogni ora piena dalle 9 alle 18, lunedì-venerdì (funziona anche col telefono in standby). */
+    static long nextAlarm() {
+        Calendar k = Calendar.getInstance(); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
+        k.add(Calendar.HOUR_OF_DAY, 1);
+        for (int i = 0; i < 24 * 8; i++) {
+            int h = k.get(Calendar.HOUR_OF_DAY), d = k.get(Calendar.DAY_OF_WEEK);
+            if (h >= 9 && h <= 18 && d != Calendar.SATURDAY && d != Calendar.SUNDAY) break;
+            k.add(Calendar.HOUR_OF_DAY, 1);
+        }
+        return k.getTimeInMillis();
+    }
+
+    static void scheduleAlarm(Context c) {
+        if (prefs(c).getString("token", null) == null) return;
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 7, new Intent(c, Alarm.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        long at = nextAlarm();
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        prefs(c).edit().putLong("nextAlarm", at).apply();
+    }
+
+    static void cancelAll(Context c) {
+        c.getSystemService(JobScheduler.class).cancelAll();
+        PendingIntent pi = PendingIntent.getBroadcast(c, 7, new Intent(c, Alarm.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        c.getSystemService(AlarmManager.class).cancel(pi);
     }
 
     static void syncSoon(Context c) {
