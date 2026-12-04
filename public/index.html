@@ -167,6 +167,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .task.done .tx{text-decoration:line-through;color:var(--muted)}
 .task .meta{grid-column:2;font-size:12px;color:var(--muted)}
 .task .tinfo,.task .tnota{grid-column:2;min-width:0}
+.ricdet{position:relative;z-index:2;grid-column:1/-1;width:100%;margin-top:6px;font-size:13px}.ricdet summary{cursor:pointer;color:var(--info);font-weight:600;padding:4px 0;list-style:none}.ricdet summary::-webkit-details-marker{display:none}.ricdet summary::before{content:"▸ ";display:inline-block;transition:transform .15s}.ricdet[open] summary::before{content:"▾ "}.ricbody{background:var(--info-soft);border-radius:10px;padding:8px 12px;margin-top:4px}.ricbody .tnota{margin:2px 0 6px}
 .tnota{margin:4px 0 2px;line-height:1.45;overflow-wrap:break-word;max-width:90ch}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
@@ -548,6 +549,22 @@ function renderContatti(){
   h+='</div>'; if(res.length>F.show) h+='<div style="margin-top:12px;text-align:center"><button class="btn" id="more">Mostra altri ('+(res.length-F.show)+')</button></div>';
   box.innerHTML=h; const m=$("#more"); if(m) m.addEventListener("click",()=>{F.show+=100;renderContatti();});
 }
+// Scheda azienda: per chi è da richiamare, le note del richiamo apribili con la freccina
+function ricNote(c){
+  const s=S.stato.get(c.id)||{}; const st=(s.storico||[]);
+  const tasks=[...allTasks()].filter(([id,t])=>!t.fatto&&t.cid===c.id).sort((x,y)=>(x[1].giorno+(x[1].ora||"")).localeCompare(y[1].giorno+(y[1].ora||"")));
+  const t0=tasks[0]&&tasks[0][1];
+  const quando=t0?fmtD(t0.giorno)+(t0.ora?' alle '+t0.ora:''):(s.richiamo?fmtD(s.richiamo):'');
+  const righe=[];
+  for(const ev of st.slice().reverse()){ if(!ev.nota&&!ev.esito) continue; if(ev.tipo==="click") continue; righe.push(ev); if(righe.length>=3) break; }
+  const notaT=tasks.map(([id,t])=>t.nota).filter(Boolean);
+  if(!quando&&!righe.length&&!notaT.length) return "";
+  let h='<details class="ricdet"><summary>Note del richiamo'+(quando?' · <b>'+esc(quando)+'</b>':'')+'</summary><div class="ricbody">';
+  for(const n of notaT) h+='<p class="tnota mini">📝 '+esc(String(n).replace(/\s*\n\s*/g," "))+'</p>';
+  for(const ev of righe){ const nt=ev.nota&&!notaT.includes(ev.nota)?ev.nota:""; if(!nt&&!ev.esito) continue;
+    h+='<p class="tnota mini"><span class="muted">'+esc(fmtDT(ev.at))+(ev.imp?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+(ev.esito?' · '+esc(labC(ev.esito)):'')+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+'</span>'+(nt?'<br>'+esc(String(nt).replace(/\s*\n\s*/g," ")):'')+'</p>'; }
+  return h+'</div></details>';
+}
 function contactItem(c,inCompany){
   const s=S.stato.get(c.id); const k=stC(c.id);
   let right=pillC(k)+demoChk(c);
@@ -771,7 +788,7 @@ function renderAzienda(arg){
   h+=fissoBox(aid,s);
   h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
-  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=k==="chiusa"?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   if(S.canWrite&&!LCH[k]){
     h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2><span style="display:flex;gap:6px">'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'<button class="btn mini" id="apGo">🔎 Cerca su Apollo</button></span></div>';
     h+=apolloBox(aid);
