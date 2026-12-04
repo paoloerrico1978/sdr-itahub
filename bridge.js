@@ -211,6 +211,18 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
   }));
 
   // Per il giro dell'agente: email degli utenti del CRM (per filtrare i task di Attio) e ultimi giri
+  // Diagnostica import (solo numeri, nessun dato personale): contatti con/senza azienda, aziende per assegnatario
+  app.get("/api/bridge/diag", auth, wrap(async (req, res) => {
+    const { rows: bl } = await pool.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    const items = []; bl.forEach(b => items.push(...(b.data.items || [])));
+    const aidN = new Map(); let noAz = 0, noAid = 0; const azByAid = new Map();
+    for (const c of items) { if (!c.az) noAz++; if (!c.aid) noAid++; aidN.set(c.aid, (aidN.get(c.aid) || 0) + 1); if (c.az && !azByAid.has(c.aid)) azByAid.set(c.aid, true); }
+    const big = [...aidN].filter(([, n]) => n > 30).map(([aid, n]) => ({ aid, n, haAzienda: azByAid.has(aid) }));
+    const { rows: as } = await pool.query("SELECT data->>'uid' uid, count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted GROUP BY 1");
+    const { rows: tk } = await pool.query("SELECT data->>'by' uid, count(*)::int n FROM docs WHERE col='task' AND NOT deleted AND COALESCE(data->>'fatto','false')<>'true' GROUP BY 1");
+    const { rows: st } = await pool.query("SELECT count(*)::int n FROM docs WHERE col='stato' AND NOT deleted");
+    res.json({ blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, taskAperti: tk, stati: st[0].n });
+  }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");
     const { rows: m } = await pool.query("SELECT key,value FROM meta WHERE key LIKE 'bridge_%'");
