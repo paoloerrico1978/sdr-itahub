@@ -8,6 +8,7 @@
 
   function colMap(c) { if (!store.has(c)) store.set(c, new Map()); return store.get(c); }
   async function api(method, url, body) {
+    if (window.PONTE_SOLO_LETTURA && method !== "GET") { const e = new Error("Stai vedendo Ponte come un altro utente: sola lettura. Torna alla tua vista per modificare."); e.code = "readonly"; throw e; }
     const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
     if (r.status === 401) { location.href = "/login"; throw Object.assign(new Error("login"), { code: "unauthenticated" }); }
     let j = {}; try { j = await r.json(); } catch (e) {}

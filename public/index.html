@@ -167,6 +167,8 @@ a.phone{color:var(--fg);text-decoration:none}
 .task.done .tx{text-decoration:line-through;color:var(--muted)}
 .task .meta{grid-column:2;font-size:12px;color:var(--muted)}
 .task .tinfo,.task .tnota{grid-column:2;min-width:0}
+#vcBar{position:sticky;top:0;z-index:50;background:var(--warn-soft,#fff3cd);color:var(--fg);padding:8px 16px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:14px;border-bottom:1px solid var(--line)}
+.vcsel{width:auto;padding:5px 8px;font-size:13px;border-radius:10px;max-width:160px}
 .ricdet{position:relative;z-index:2;grid-column:1/-1;width:100%;margin-top:6px;font-size:13px}.ricdet summary{cursor:pointer;color:var(--info);font-weight:600;padding:4px 0;list-style:none}.ricdet summary::-webkit-details-marker{display:none}.ricdet summary::before{content:"▸ ";display:inline-block;transition:transform .15s}.ricdet[open] summary::before{content:"▾ "}.ricbody{background:var(--info-soft);border-radius:10px;padding:8px 12px;margin-top:4px}.ricbody .tnota{margin:2px 0 6px}
 .tnota{margin:4px 0 2px;line-height:1.45;overflow-wrap:break-word;max-width:90ch}
 .task .late{color:var(--bad);font-weight:600}
@@ -410,7 +412,7 @@ function renderDash(){
    +'<a class="kpi hi" href="#aziende" data-fa="nuovo"><span class="lbl">Aziende da lavorare</span><b>'+ca.nuovo+'</b><span class="mini">su '+totA+' aziende</span></a>'
    +'<a class="kpi" href="#contatti" data-fc="nuovo"><span class="lbl">Contatti da lavorare</span><b>'+cc.nuovo+'</b><span class="mini muted">su '+totC+' contatti</span></a>'
    +'<div class="kpi"><span class="lbl">Chiamate oggi</span><b>'+callsToday+'</b><span class="mini muted">'+callsTot+' in totale</span></div>'
-   +'<a class="kpi" href="#aziende" data-fa="demo"><span class="lbl">Demo fissate</span><b>'+ca.demo+'</b><span class="mini muted">'+ca.int+' aziende interessate</span></a>'
+   +'<a class="kpi" href="#demo"><span class="lbl">Demo fissate</span><b>'+(cc.demo||0)+'</b><span class="mini muted">'+(ca.vinta||0)+' aziende vinte</span></a>'
    +'</div>';
   h+=goalsSummary();
   if(S.isOwner) h+=demoPanel(); else h+=myDemoPanel()+myProdPanel();
@@ -1801,7 +1803,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -1903,6 +1905,7 @@ function adminExtraHTML(sub){
   if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';
   }
   if(sub==="apollo") h+=apzHTML();
+  if(sub==="squadra") h+=squadraHTML();
   if(sub==="attio"){
 
   const a=S.adm.attio;
@@ -1925,7 +1928,7 @@ function adminExtraHTML(sub){
 let xlsxLib=null;
 function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej(new Error("non riesco a caricare il lettore Excel, riprova"));}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
-  wireApz();
+  wireApz(); wireSquadra();
   app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
   const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
@@ -2290,6 +2293,37 @@ window.addEventListener("ponte-nuova-versione",()=>{
   const t=setInterval(()=>{ if(document.hidden||(Date.now()-last>20000&&!scrivendo())){ clearInterval(t); location.reload(); } },5000);
 });
 
+// ---------- Vedi come (admin) ----------
+function vediCome(uid){ try{ if(uid) sessionStorage.setItem("ponteVediCome",uid); else sessionStorage.removeItem("ponteVediCome"); }catch(e){} location.hash="#dashboard"; location.reload(); }
+function vediComeUI(){
+  if(!S.isOwner&&!S.realOwner) return;
+  const box=document.querySelector(".me"); if(!box||$("#vcSel")) return;
+  const sel=document.createElement("select"); sel.id="vcSel"; sel.className="vcsel"; sel.setAttribute("aria-label","Vedi Ponte come");
+  sel.innerHTML='<option value="">👁 Vedi come…</option>'+(S.team||[]).filter(t=>t.active&&t.id!==(S.realUid||S.uid)).map(t=>'<option value="'+esc(t.id)+'"'+(t.id===S.uid&&S.realOwner?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+(S.realOwner?'<option value="__me">↩ La mia vista</option>':'');
+  sel.addEventListener("change",()=>vediCome(sel.value==="__me"?"":sel.value));
+  box.insertBefore(sel,box.firstChild);
+  if(S.realOwner){ const b=document.createElement("div"); b.id="vcBar"; b.innerHTML='👁 Stai vedendo Ponte come <b>'+esc(teamName(S.uid))+'</b> · sola lettura <button type="button" class="btn mini">Torna alla mia vista</button>'; b.querySelector("button").addEventListener("click",()=>vediCome("")); document.body.insertBefore(b,document.body.firstChild); }
+}
+// Admin › Squadra: assegnazioni, task e attività di ogni SDR
+function squadraHTML(){
+  const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
+  const rows=new Map(); const row=u=>rows.get(u)||(rows.set(u,{az:0,nuove:0,lav:0,chiuse:0,tOpen:0,tLate:0,cOggi:0,c7:0,demo:0}),rows.get(u));
+  for(const a of S.azList){ const u=ownerOf(a.aid)||"_"; const r=row(u); r.az++; const k=stA(a.aid); if(k==="nuovo") r.nuove++; else if(LCH[k]) r.chiuse++; else r.lav++; }
+  for(const [id,tk] of allTasks()){ if(tk.fatto) continue; const r=row(tk.by||"_"); r.tOpen++; if(tk.giorno<t) r.tLate++; }
+  for(const ev of allEvents()){ if(!isCall(ev)) continue; const r=row(ev.by||"_"); const d=dayOf(ev.at); if(d===t) r.cOggi++; if(d>=wk) r.c7++; if(ev.esito==="demo"||ev.esito==="app") r.demo++; }
+  const users=[...rows.keys()].sort((a,b)=>a==="_"?1:b==="_"?-1:teamName(a).localeCompare(teamName(b)));
+  let h='<div class="panel stack"><div class="sec-t"><h2>Squadra</h2><span class="muted mini">come sono assegnate le aziende e cosa sta facendo ognuno</span></div>';
+  h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Persona</th><th class="r">Aziende</th><th class="r">Da lavorare</th><th class="r">In lavorazione</th><th class="r">Chiuse</th><th class="r">Task aperti</th><th class="r">In ritardo</th><th class="r">Chiamate oggi</th><th class="r">7 giorni</th><th class="r">Demo</th><th></th></tr></thead><tbody>';
+  for(const u of users){ const r=rows.get(u);
+    h+='<tr><td>'+(u==="_"?'<span class="muted">Non assegnate</span>':esc(teamName(u)))+'</td><td class="r">'+(u==="_"?r.az:'<a href="#aziende" data-sqaz="'+esc(u)+'">'+r.az+'</a>')+'</td><td class="r">'+r.nuove+'</td><td class="r">'+r.lav+'</td><td class="r">'+r.chiuse+'</td><td class="r">'+r.tOpen+'</td><td class="r"'+(r.tLate?' style="color:var(--bad);font-weight:600"':'')+'>'+r.tLate+'</td><td class="r">'+r.cOggi+'</td><td class="r">'+r.c7+'</td><td class="r">'+r.demo+'</td><td class="r">'+(u==="_"||u===S.uid?'':'<button class="btn mini" data-sqvc="'+esc(u)+'">👁 Vedi come</button>')+'</td></tr>'; }
+  h+='</tbody></table></div><div class="mini muted">“Vedi come” apre Ponte con la dashboard, il piano di Oggi, i task e le aziende di quella persona, in sola lettura. Per tornare: “Torna alla mia vista” in alto.</div></div>';
+  return h;
+}
+function wireSquadra(){
+  app.querySelectorAll("[data-sqvc]").forEach(b=>b.addEventListener("click",()=>vediCome(b.dataset.sqvc)));
+  app.querySelectorAll("[data-sqaz]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own=a.dataset.sqaz; S.fa.show=40; saveF(); location.hash="#aziende"; }));
+}
+
 // ---------- Apollo: nuove aziende (admin) ----------
 const APZ_EMP=[["1,10","1-10"],["11,50","11-50"],["51,200","51-200"],["201,500","201-500"],["501,1000","501-1000"],["1001,100000","oltre 1000"]];
 const APZ_LOC=[["Sicily, Italy","Sicilia"],["Sardinia, Italy","Sardegna"]];
@@ -2416,6 +2450,9 @@ async function boot(){
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
+    // admin: "Vedi come" un SDR, in sola lettura (nessun salvataggio parte con il suo nome)
+    let va=null; try{ va=sessionStorage.getItem("ponteVediCome"); }catch(e){}
+    if(S.isOwner&&va&&va!==S.uid){ S.realUid=S.uid; S.realOwner=true; S.uid=va; S.isOwner=false; S.canWrite=false; window.PONTE_SOLO_LETTURA=true; $("#t-admin").hidden=true; $("#t-report").hidden=true; }
   }
   const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
   db.collection("contatti").onSnapshot(snap=>{
@@ -2429,6 +2466,7 @@ async function boot(){
   S.demo=new Map(); sub("demo",S.demo);
   S.tel=new Map(); sub("tel",S.tel);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
+  vediComeUI();
   sub("obiettivi",S.obiettivi);
   sub("config",S.config);
   S.oggiTutti=new Map(); sub("oggi",S.oggiTutti,db.collection("oggi").where("day",">=",ymd(new Date(Date.now()-7*864e5))));
