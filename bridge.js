@@ -218,6 +218,20 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const items = []; bl.forEach(b => items.push(...(b.data.items || [])));
     const aidN = new Map(); let noAz = 0, noAid = 0; const azByAid = new Map();
     for (const c of items) { if (!c.az) noAz++; if (!c.aid) noAid++; aidN.set(c.aid, (aidN.get(c.aid) || 0) + 1); if (c.az && !azByAid.has(c.aid)) azByAid.set(c.aid, true); }
+    // ?q=cognome: stato e task di quei contatti (per verifiche sui task)
+    const q = String(req.query.q || "").trim().toLowerCase();
+    if (q.length >= 3) {
+      const hit = items.filter(c => ((c.n || "") + " " + (c.c || "")).toLowerCase().includes(q)).slice(0, 5);
+      const out = [];
+      for (const c of hit) {
+        const { rows: st } = await pool.query("SELECT data FROM docs WHERE col='stato' AND id=$1", [c.id]);
+        const { rows: tk } = await pool.query("SELECT id,deleted,data FROM docs WHERE col='task' AND (data->>'cid'=$1 OR id LIKE $2 OR (data->>'aid'=$3 AND COALESCE(data->>'cid','')=''))", [c.id, "%" + c.id + "%", c.aid]);
+        const s0 = st[0] ? st[0].data : {};
+        out.push({ cid: c.id, aid: c.aid, esito: s0.esito, richiamo: s0.richiamo, storico: (s0.storico || []).map(e => ({ at: e.at, by: e.by, tipo: e.tipo, esito: e.esito, richiamo: e.richiamo, imp: e.imp })),
+          task: tk.map(t => ({ id: t.id, del: t.deleted, giorno: t.data.giorno, ora: t.data.ora, fatto: t.data.fatto, by: t.data.by, da: t.data.assegnatoDa, tipo: t.data.tipo, creato: t.data.creato || t.data.at })) });
+      }
+      return res.json({ q, out });
+    }
     const big = [...aidN].filter(([, n]) => n > 30).map(([aid, n]) => ({ aid, n, haAzienda: azByAid.has(aid) }));
     const { rows: as } = await pool.query("SELECT data->>'uid' uid, count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted GROUP BY 1");
     const { rows: tk } = await pool.query("SELECT data->>'by' uid, count(*)::int n FROM docs WHERE col='task' AND NOT deleted AND COALESCE(data->>'fatto','false')<>'true' GROUP BY 1");
