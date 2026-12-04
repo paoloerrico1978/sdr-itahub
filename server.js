@@ -238,7 +238,12 @@ app.get("/api/team", needUser, wrap(async (req, res) => {
 async function assignMany(aids, uid, by, client, plan) {
   for (const aid of aids) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
-    if (uid) await putDoc("assegna", aid, Object.assign({ uid, at: new Date().toISOString(), by }, plan || {}), client);
+    if (uid) {
+      await putDoc("assegna", aid, Object.assign({ uid, at: new Date().toISOString(), by }, plan || {}), client);
+      // i task nati dall'import (Azione futura) aperti su questa azienda passano all'SDR assegnato
+      const { rows: it } = await client.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%')", [aid]);
+      for (const t of it) if (t.data.by !== uid) await putDoc("task", t.id, Object.assign({}, t.data, { by: uid }), client);
+    }
     else await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]);
   }
 }
@@ -738,7 +743,7 @@ app.get("/login", (req, res) => req.user ? res.redirect("/") : res.sendFile(path
 app.get("/telefono", (req, res) => req.user ? res.sendFile(path.join(pub, "telefono.html")) : res.redirect("/login?dopo=telefono"));
 app.get("/sw.js", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.setHeader("Service-Worker-Allowed", "/"); res.sendFile(path.join(pub, "sw.js")); });
 app.get("/", (req, res) => req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"));
-app.use(express.static(pub, { index: false, maxAge: "5m" }));
+app.use(express.static(pub, { index: false, maxAge: "5m", setHeaders: (res, p) => { if (p.endsWith(".apk")) res.setHeader("Content-Disposition", "attachment; filename=\"ponte-chiamate.apk\""); } }));
 app.use((err, req, res, next) => { console.error(err); res.status(err.status && err.status < 600 ? err.status : 500).json({ error: err.status ? err.message : "Errore del server" }); });
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: "Errore del server" }); });
 
