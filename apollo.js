@@ -11,7 +11,7 @@ function domainOf(v) {
 }
 const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|alice|tin|tiscali|icloud|me|msn|aol|fastwebnet|email|pec|legalmail|inwind|katamail)\./;
 
-module.exports = function apollo({ app, pool, wrap, needUser, putDoc }) {
+module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc }) {
   const key = () => process.env.APOLLO_API_KEY || "";
   async function call(path, body) {
     const r = await fetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-cache", "x-api-key": key() }, body: JSON.stringify(body) });
@@ -33,6 +33,34 @@ module.exports = function apollo({ app, pool, wrap, needUser, putDoc }) {
   }
 
   app.get("/api/apollo/status", needUser, (req, res) => res.json({ ok: !!key() }));
+
+  // 0) nuove aziende: ricerca aziende su Apollo con filtri (1 credito Apollo per pagina), segnando quelle già in Ponte
+  app.post("/api/apollo/companies", needAdmin, wrap(async (req, res) => {
+    if (!key()) return res.status(400).json({ error: "Apollo non è ancora collegato: manca la chiave API (APOLLO_API_KEY)" });
+    const b = req.body || {}; const arr = v => (Array.isArray(v) ? v : String(v || "").split(/[;\n]/)).map(x => String(x).trim()).filter(Boolean).slice(0, 10);
+    const body = { page: Math.max(1, Math.min(50, parseInt(b.page, 10) || 1)), per_page: 50 };
+    const loc = arr(b.loc); if (loc.length) body.organization_locations = loc;
+    const kw = arr(String(b.kw || "").split(",")); if (kw.length) body.q_organization_keyword_tags = kw;
+    const emp = arr(b.emp).filter(x => /^\d+,\d+$/.test(x)); if (emp.length) body.organization_num_employees_ranges = emp;
+    if (b.name) body.q_organization_name = String(b.name).slice(0, 100);
+    if (!loc.length && !kw.length && !body.q_organization_name) return res.status(400).json({ error: "Metti almeno la zona, una parola chiave o il nome" });
+    const j = await call("/mixed_companies/search", body);
+    // già in Ponte: stesso dominio del sito o stesso nome
+    const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+    const doms = new Set(), names = new Set();
+    for (const bl of rows) for (const x of (bl.data.items || [])) { const d = domainOf(x.web); if (d) doms.add(d); if (x.az) names.add(String(x.az).trim().toLowerCase()); }
+    const list = (j.organizations || []).concat(j.accounts || []);
+    const seen = new Set(); const out = [];
+    for (const o of list) {
+      const id = String(o.organization_id || o.id || ""); if (!id || seen.has(id)) continue; seen.add(id);
+      const dom = domainOf(o.primary_domain || o.website_url);
+      out.push({ id, nome: o.name || "", web: o.website_url || (dom ? "https://" + dom : ""), dom, lia: o.linkedin_url || "", tel: (o.primary_phone && o.primary_phone.number) || o.phone || o.sanitized_phone || "",
+        set: o.industry || "", dip: o.estimated_num_employees || "", cit: o.city || "", reg: o.state || "", paese: o.country || "",
+        gia: !!((dom && doms.has(dom)) || names.has(String(o.name || "").trim().toLowerCase())) });
+    }
+    const pg = j.pagination || {};
+    res.json({ ok: true, page: body.page, total: pg.total_entries || out.length, pages: pg.total_pages || 1, aziende: out });
+  }));
 
   // 1) ricerca: chi c'è su Apollo per il dominio dell'azienda (non consuma crediti)
   app.post("/api/apollo/search", needUser, wrap(async (req, res) => {

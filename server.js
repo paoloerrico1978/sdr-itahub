@@ -734,7 +734,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
-require("./apollo")({ app, pool, wrap, needUser, putDoc });
+require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 

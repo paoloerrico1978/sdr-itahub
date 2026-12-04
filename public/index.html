@@ -1784,7 +1784,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -1885,6 +1885,7 @@ function adminExtraHTML(sub){
   h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Continua</button></div><div id="impMsg" class="mini"></div></div>';
   if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';
   }
+  if(sub==="apollo") h+=apzHTML();
   if(sub==="attio"){
 
   const a=S.adm.attio;
@@ -1907,6 +1908,7 @@ function adminExtraHTML(sub){
 let xlsxLib=null;
 function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej(new Error("non riesco a caricare il lettore Excel, riprova"));}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
+  wireApz();
   app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
   const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
@@ -2260,6 +2262,59 @@ function renderImport(){
       location.hash="#aziende";
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });
+}
+
+// ---------- Apollo: nuove aziende (admin) ----------
+const APZ_EMP=[["1,10","1-10"],["11,50","11-50"],["51,200","51-200"],["201,500","201-500"],["501,1000","501-1000"],["1001,100000","oltre 1000"]];
+const APZ_LOC=[["Sicily, Italy","Sicilia"],["Sardinia, Italy","Sardegna"]];
+function apzState(){ return S.apz||(S.apz={loc:["Sicily, Italy","Sardinia, Italy"],altro:"",kw:"",name:"",emp:[],page:1,res:null,busy:false,sel:new Set(),to:"",added:{},err:""}); }
+function regOf(o){ const t=(o.reg||"")+" "+(o.cit||""); return /sicil|palermo|catania|messina|siracusa|ragusa|trapani|agrigento|caltanissetta|enna/i.test(t)?"Sicilia":/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia/i.test(t)?"Sardegna":"Altro"; }
+function apzHTML(){
+  const A=apzState();
+  let h='<div class="panel stack"><div class="sec-t"><h2>Apollo: nuove aziende</h2><span class="muted mini">ogni pagina di risultati (fino a 50 aziende) costa 1 credito Apollo</span></div>';
+  h+='<div><div class="lbl" style="margin-bottom:6px">Zona</div><div class="chips">'+APZ_LOC.map(([v,l])=>'<button type="button" class="chip" data-apzloc="'+esc(v)+'" aria-pressed="'+A.loc.includes(v)+'">'+esc(l)+'</button>').join("")+'</div></div>';
+  h+='<div class="adm-row"><input type="text" id="apzAltro" placeholder="Altre zone (es. Calabria, Italy; Napoli)" value="'+esc(A.altro)+'"><input type="text" id="apzKw" placeholder="Parole chiave settore, separate da virgola (es. software, logistica)" value="'+esc(A.kw)+'"><input type="text" id="apzName" placeholder="Nome azienda (facoltativo)" value="'+esc(A.name)+'"></div>';
+  h+='<div><div class="lbl" style="margin-bottom:6px">Dipendenti</div><div class="chips">'+APZ_EMP.map(([v,l])=>'<button type="button" class="chip" data-apzemp="'+v+'" aria-pressed="'+A.emp.includes(v)+'">'+esc(l)+'</button>').join("")+'</div></div>';
+  h+='<div><button class="btn pri" id="apzGo"'+(A.busy?' disabled':'')+'>'+(A.busy?'Cerco su Apollo…':'Cerca aziende')+'</button></div>';
+  if(A.err) h+='<div class="banner">'+esc(A.err)+'</div>';
+  const R=A.res;
+  if(R){
+    const nuove=R.aziende.filter(o=>!o.gia&&!A.added[o.id]);
+    h+='<div class="sec-t"><h3>'+R.total+' aziende trovate</h3><span class="muted mini">pagina '+R.page+' di '+R.pages+' · '+nuove.length+' non ancora in Ponte</span></div>';
+    h+='<div class="adm-row"><label class="lbl" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="apzAll"> Seleziona tutte le nuove</label><select id="apzTo" style="width:auto"><option value="">Nessuno (libera)</option>'+ownerOpts(false).replace('value="'+esc(A.to)+'"','value="'+esc(A.to)+'" selected')+'</select><button class="btn pri" id="apzAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Aggiungi a Ponte ('+A.sel.size+')</button></div>';
+    h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th></th><th>Azienda</th><th>Settore</th><th>Dipendenti</th><th>Città</th><th>Telefono</th></tr></thead><tbody>';
+    for(const o of R.aziende){
+      const ad=A.added[o.id];
+      h+='<tr'+(o.gia?' style="opacity:.55"':'')+'><td>'+(o.gia?'<span class="mini muted">già in Ponte</span>':ad?'<a class="mini" href="#a-'+esc(ad)+'">aggiunta ›</a>':'<input type="checkbox" data-apzsel="'+esc(o.id)+'"'+(A.sel.has(o.id)?' checked':'')+' aria-label="Seleziona '+esc(o.nome)+'">')+'</td>'
+        +'<td><b>'+esc(o.nome)+'</b>'+(o.dom?'<div class="mini muted">'+esc(o.dom)+'</div>':'')+'</td><td>'+esc(o.set)+'</td><td>'+esc(String(o.dip||""))+'</td><td>'+esc([o.cit,o.reg].filter(Boolean).join(", "))+'</td><td>'+esc(o.tel)+'</td></tr>';
+    }
+    h+='</tbody></table></div>';
+    h+='<div class="pager">'+(R.page>1?'<button class="btn mini" data-apzpg="'+(R.page-1)+'">← Pagina prima</button>':'')+(R.page<R.pages?'<button class="btn mini" data-apzpg="'+(R.page+1)+'">Pagina dopo → (1 credito)</button>':'')+'</div>';
+    h+='<div class="mini muted">Le aziende aggiunte compaiono in Aziende con sito, LinkedIn e centralino. Per trovare le persone apri la scheda azienda e usa “Cerca su Apollo”.</div>';
+  }
+  return h+'</div>';
+}
+function wireApz(){
+  if(!$("#apzGo")) return; const A=apzState();
+  const keep=()=>{ A.altro=$("#apzAltro").value; A.kw=$("#apzKw").value; A.name=$("#apzName").value; };
+  app.querySelectorAll("[data-apzloc]").forEach(b=>b.addEventListener("click",()=>{ keep(); const v=b.dataset.apzloc; A.loc=A.loc.includes(v)?A.loc.filter(x=>x!==v):A.loc.concat(v); render(true); }));
+  app.querySelectorAll("[data-apzemp]").forEach(b=>b.addEventListener("click",()=>{ keep(); const v=b.dataset.apzemp; A.emp=A.emp.includes(v)?A.emp.filter(x=>x!==v):A.emp.concat(v); render(true); }));
+  const go=async pg=>{ keep(); A.busy=true; A.err=""; render(true);
+    try{ A.res=await CRM.api("POST","/api/apollo/companies",{loc:A.loc.concat(A.altro.split(/[;]/)).map(x=>x.trim()).filter(Boolean),kw:A.kw,name:A.name.trim(),emp:A.emp,page:pg}); A.sel=new Set(); }
+    catch(e){ A.err=e.message; }
+    A.busy=false; render(true); };
+  $("#apzGo").addEventListener("click",()=>go(1));
+  app.querySelectorAll("[data-apzpg]").forEach(b=>b.addEventListener("click",()=>go(parseInt(b.dataset.apzpg,10))));
+  app.querySelectorAll("[data-apzsel]").forEach(c=>c.addEventListener("change",()=>{ if(c.checked) A.sel.add(c.dataset.apzsel); else A.sel.delete(c.dataset.apzsel); keep(); render(true); }));
+  const all=$("#apzAll"); if(all) all.addEventListener("change",()=>{ keep(); for(const o of A.res.aziende) if(!o.gia&&!A.added[o.id]){ if(all.checked) A.sel.add(o.id); else A.sel.delete(o.id); } render(true); });
+  const to=$("#apzTo"); if(to) to.addEventListener("change",()=>A.to=to.value);
+  const add=$("#apzAdd"); if(add) add.addEventListener("click",async()=>{
+    keep(); A.busy=true; add.disabled=true; let ok=0, gia=0, ko=0;
+    for(const o of A.res.aziende){ if(!A.sel.has(o.id)) continue; add.textContent="Aggiungo "+(ok+gia+ko+1)+" di "+A.sel.size+"…";
+      try{ const r=await CRM.api("POST","/api/aziende/new",{nome:o.nome,set:o.set,cit:o.cit,reg:regOf(o),web:o.web,lia:o.lia,dip:o.dip,fisso:o.tel,uid:A.to}); A.added[o.id]=r.aid; ok++; }
+      catch(e){ if(/esiste già/i.test(e.message)){ o.gia=true; gia++; } else ko++; } }
+    A.sel=new Set(); A.busy=false; await CRM.sync();
+    toast(ok+" aziende aggiunte"+(gia?", "+gia+" erano già in Ponte":"")+(ko?", "+ko+" non riuscite":"")); render(true); });
 }
 
 // ---------- tastierino per numeri liberi ----------
