@@ -262,7 +262,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: cd } = await pool.query("SELECT user_id, created_at, last_seen FROM calllog_devices ORDER BY id").catch(() => ({ rows: [] }));
     const { rows: cl } = await pool.query("SELECT count(*)::int n FROM calllog").catch(() => ({ rows: [{ n: null }] }));
     const { rows: ea } = await pool.query("SELECT COALESCE(data->>'esito','') e, COALESCE(data->>'chiusura','') ch, count(*)::int n FROM docs WHERE col='aziende' AND NOT deleted GROUP BY 1,2 ORDER BY 3 DESC");
-    const { rows: gen } = await pool.query("SELECT id, data->>'uid' uid, data->>'at' at, data->>'by' by_ FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@generale'");
+    const { rows: gen } = await pool.query("SELECT id, data->>'uid' uid, data->>'at' quando, data->>'by' by_ FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@generale'");
     const generale = gen.map(r => Object.assign(r, { nome: (items.find(c => c.aid === r.id.split("@")[0]) || {}).az }));
     const { rows: pc } = await pool.query("SELECT col, COALESCE(NULLIF(split_part(id,'@',2),''),'(vecchio formato)') camp, count(*)::int n FROM docs WHERE col IN ('assegna','stato','aziende') AND NOT deleted GROUP BY 1,2 ORDER BY 1,2");
     const appErrori = (await pool.query("SELECT at,user_id,tipo,ver,model,android,left(stack,1500) stack FROM calllog_crash ORDER BY id DESC LIMIT 5").catch(() => ({ rows: [] }))).rows;
