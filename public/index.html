@@ -2027,7 +2027,11 @@ function wireAdminExtra(){
     ig.disabled=true; msg.textContent="Leggo il file…";
     try{
       await loadXLSX();
-      const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}); const ws=wb.Sheets[wb.SheetNames[0]];
+      // CSV: leggo io la codifica (UTF-8, altrimenti Windows) per non rovinare gli accenti (Katanè → Katan√®)
+      const buf=await f.arrayBuffer(); let wb;
+      if(/\.(csv|txt|tsv)$/i.test(f.name)){ let txt; try{ txt=new TextDecoder("utf-8",{fatal:true}).decode(buf); }catch(e){ txt=new TextDecoder("windows-1252").decode(buf); } wb=XLSX.read(txt.replace(/^\uFEFF/,""),{type:"string"}); }
+      else wb=XLSX.read(buf,{type:"array"});
+      const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});
       if(!rows.length){ msg.textContent="Il file non contiene righe."; ig.disabled=false; return; }
       startImportMap(f.name,rows); msg.textContent=""; location.hash="#importmap";

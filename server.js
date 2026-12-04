@@ -132,6 +132,18 @@ async function getDoc(col, id) {
 // Campagne: stato/<cid>@<camp>, aziende/<aid>@<camp>, assegna/<aid>@<camp>; aziende/<aid> resta condiviso (fisso)
 const slugC = n => String(n || "Generale").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "generale";
 const baseOf = id => String(id).split("@")[0];
+// Accenti rovinati da un CSV UTF-8 letto come Mac Roman ("Katan√®" invece di "Katanè"): si ricostruiscono i byte e si rilegge in UTF-8.
+// Una stringa giusta non cambia: i suoi caratteri non formano UTF-8 valido una volta riportati a byte.
+const MACR = (() => { const d = new TextDecoder("macintosh"), m = new Map(); for (let b = 128; b < 256; b++) m.set(d.decode(Uint8Array.of(b)), b); return m; })();
+function fixMojibake(s) {
+  if (typeof s !== "string" || !/[^\x00-\x7f]/.test(s)) return s;
+  // ogni gruppo di caratteri non ASCII si prova da solo: "Richiamare · Aj√≤" → "Richiamare · Ajò"
+  return s.replace(/[^\x00-\x7f]+/g, run => {
+    const out = []; for (const ch of run) { if (!MACR.has(ch)) return run; out.push(MACR.get(ch)); }
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(out)); } catch (e) { return run; }
+  });
+}
+function fixMojibakeDeep(v) { if (typeof v === "string") return fixMojibake(v); if (Array.isArray(v)) return v.map(fixMojibakeDeep); if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixMojibakeDeep(v[k]); return o; } return v; }
 async function putDoc(col, id, data, client) {
   // le schede azienda/stato si leggono per "bucket": senza il campo non arrivano alle pagine
   if ((col === "aziende" || col === "stato") && data && data.bucket == null) data = Object.assign({}, data, { bucket: (parseInt(baseOf(id).replace(/\D/g, ""), 10) || 0) % 4 });
@@ -537,7 +549,7 @@ function parseImportDate(v) {
   return { giorno: "", ora: "" };
 }
 app.post("/api/import", needAdmin, wrap(async (req, res) => {
-  const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
+  const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows.map(fixMojibakeDeep) : null;
   if (!rows || !rows.length) return res.status(400).json({ error: "Nessuna riga da importare" });
   // pagina aperta da prima dell'aggiornamento: raggrupperebbe le aziende in modo diverso dal server
   if (req.body.v !== 2) return res.status(409).json({ error: "Ponte è stato aggiornato: ricarica la pagina (Cmd+Maiusc+R) e rifai l'import" });
@@ -1008,6 +1020,21 @@ async function fixMultiCampagna(key = "fix_multi_campagna_20261204") {
   console.log("multi-campagna: " + JSON.stringify(n));
 }
 
+// una tantum: ripara gli accenti rovinati già salvati (contatti, aziende, task, demo, assegnazioni, stato)
+async function fixAccenti(key = "fix_accenti_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows } = await pool.query("SELECT col,id,data FROM docs WHERE NOT deleted AND col IN ('contatti','aziende','task','demo','assegna','stato','oggi') AND data::text ~ '[√¬ƒ≈‚]'");
+  const esempi = []; let n = 0;
+  for (const r of rows) {
+    const next = fixMojibakeDeep(r.data);
+    if (JSON.stringify(next) === JSON.stringify(r.data)) continue;
+    if (r.col === "contatti") (r.data.items || []).forEach((c, i) => { if (c.az !== next.items[i].az && esempi.length < 20) esempi.push(c.az + " → " + next.items[i].az); });
+    await putDoc(r.col, r.id, next, null); n++;
+  }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), docs: n, esempi: [...new Set(esempi)] })]);
+  console.log("accenti riparati in " + n + " documenti");
+}
+
 // Schede azienda salvate senza bucket (fisso dall'import, "No target" dal file): invisibili nelle pagine
 async function fixBucket(key = "fix_bucket_aziende_20261204") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
@@ -1017,7 +1044,7 @@ async function fixBucket(key = "fix_bucket_aziende_20261204") {
   console.log("fix bucket: " + rows.length + " schede");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMultiCampagna()).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMultiCampagna()).then(() => fixAccenti()).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
