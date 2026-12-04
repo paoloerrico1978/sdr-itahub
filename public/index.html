@@ -206,7 +206,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .item .qk{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;margin-top:4px}
 .qb{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--fg)}
 .qb:hover{border-color:var(--accent)}.qb.on{background:var(--accent);color:#fff;border-color:var(--accent)}
-.qform input[type=text]{flex:1;min-width:180px}
+.qform input[type=text]{flex:1;min-width:180px}.qform input[type=date],.qform input[type=time]{width:auto;flex:0 0 auto}
 .admnav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
 .admnav a{padding:6px 12px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
 .admnav a.on{background:var(--accent);color:#fff}
@@ -317,7 +317,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ","deNota"].includes(ae.id); }
+function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","ricTime","qRic","qRicT","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ","deNota"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -591,7 +591,7 @@ function timeline(list,labFn){
     const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
     if(ev.esito) title+=": "+labFn(ev.esito==="app"?"demo":ev.esito);
-    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+esc(who(ev.by))+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
+    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' alle '+esc(ev.richiamoOra):'')+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+esc(who(ev.by))+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
   }
   return h+'</div>';
 }
@@ -703,7 +703,7 @@ function renderContatto(id){
   h+='<div class="mini muted">'+(s.tentativi||0)+' chiamate fatte'+(s.ultimo?' · ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')':'')+(k==="ric"&&s.richiamo?' · richiamo '+esc(fmtD(s.richiamo)):'')+'</div></div>';
   h+='<div class="grid2"><div class="panel stack"><h2>Esito della chiamata</h2><div class="mini muted">Il clic sul numero registra solo l\'attività. La chiamata conta quando salvi l\'esito, con la nota.</div>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito</div><div class="chips" id="chips">'+ESITI_C.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fc.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
-  h+='<div id="ricBox"'+(fc.esito==="ric"?"":" hidden")+'><label class="lbl" for="ricDate">Richiamare il</label><input type="date" id="ricDate" min="'+today()+'"></div>';
+  h+='<div id="ricBox"'+(fc.esito==="ric"?"":" hidden")+'><div class="adm-row"><label class="lbl">Richiamare il <input type="date" id="ricDate" min="'+today()+'"></label><label class="lbl">alle (facoltativo) <input type="time" id="ricTime"></label></div></div>';
   h+='<div><label class="lbl" for="nota">Nota (obbligatoria)</label><textarea id="nota" rows="2" placeholder="Com\'è andata, obiezioni, prossimi passi…"></textarea></div>';
   h+='<div class="pager"><button class="btn pri" id="saveCall">Salva esito</button></div></div>';
   h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
@@ -716,15 +716,16 @@ function renderContatto(id){
     +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web))+'</dl></div>';
   h+='</div>';
   app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id}); wireNotes("c-"+c.id,v=>addNoteC(c,v));
-  $("#nota").value=fc.nota; $("#ricDate").value=fc.richiamo;
+  $("#nota").value=fc.nota; $("#ricDate").value=fc.richiamo; $("#ricTime").value=fc.ora||"";
   $("#nota").addEventListener("input",e=>fc.nota=e.target.value);
   $("#ricDate").addEventListener("change",e=>fc.richiamo=e.target.value);
+  $("#ricTime").addEventListener("change",e=>fc.ora=e.target.value); $("#ricTime").addEventListener("input",e=>fc.ora=e.target.value);
   const qb=$("#qrBtn"); if(qb) qb.addEventListener("click",()=>showQR(c));
   const rc=$("#restoreC"); if(rc) rc.addEventListener("click",()=>restoreContact(c));
   const cp=$("#copy"); if(cp) cp.addEventListener("click",()=>{ navigator.clipboard.writeText(c.tel).then(()=>toast("Numero copiato"),()=>{ const r=document.createRange(); r.selectNodeContents($(".phone")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Numero selezionato: copialo"); }); });
-  $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fc.esito=fc.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fc.esito))); $("#ricBox").hidden=fc.esito!=="ric"; if(fc.esito==="ric"&&!fc.richiamo){ const d=new Date(); d.setDate(d.getDate()+1); fc.richiamo=ymd(d); $("#ricDate").value=fc.richiamo; } });
+  $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fc.esito=fc.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fc.esito))); $("#ricBox").hidden=fc.esito!=="ric"; if(fc.esito==="ric"&&!fc.richiamo){ const d=new Date(); d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); fc.richiamo=ymd(d); $("#ricDate").value=fc.richiamo; } });
   $("#saveCall").addEventListener("click",()=>saveContatto(c,"chiamata"));
-  if(!S.canWrite) app.querySelectorAll("#saveCall,#saveNote,.chip,#nota,#ricDate").forEach(x=>x.disabled=true);
+  if(!S.canWrite) app.querySelectorAll("#saveCall,#saveNote,.chip,#nota,#ricDate,#ricTime").forEach(x=>x.disabled=true);
 }
 
 // ---------- QR per chiamare dal telefono ----------
@@ -759,7 +760,7 @@ async function saveContatto(c,tipo){
   try{
     const snap=await ref.get(); const prev=snap.exists?snap.data():{};
     const storico=(prev.storico||[]).slice(); const ev={at:now,by:S.uid||null,tipo};
-    if(tipo==="chiamata"){ ev.esito=fc.esito; if(fc.esito==="ric") ev.richiamo=fc.richiamo; }
+    if(tipo==="chiamata"){ ev.esito=fc.esito; if(fc.esito==="ric"){ ev.richiamo=fc.richiamo; if(fc.ora) ev.richiamoOra=fc.ora; } }
     if(nota) ev.nota=nota.slice(0,4000);
     storico.push(ev);
     const doc={cid:c.id,aid:c.aid,bucket:bucketOf(c.id),storico,esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso};
@@ -767,7 +768,7 @@ async function saveContatto(c,tipo){
     if(tipo==="chiamata"){ doc.esito=fc.esito; doc.tentativi++; doc.ultimo=now; doc.by=S.uid||null; doc.richiamo=fc.esito==="ric"?fc.richiamo:""; }
     else if(!doc.ultimo){ doc.ultimo=now; doc.by=S.uid||null; }
     await ref.set(doc); S.stato.set(c.id,doc);
-    if(tipo==="chiamata"&&fc.esito==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:fc.richiamo,aid:c.aid,cid:c.id,noAttio:true});
+    if(tipo==="chiamata"&&fc.esito==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:fc.richiamo,ora:fc.ora||"",momento:fc.ora&&fc.ora>="13:00"?"pomeriggio":"mattina",aid:c.aid,cid:c.id,noAttio:true});
     fc={id:c.id,esito:"",richiamo:"",nota:""};
     toast(tipo==="chiamata"?"Esito salvato":"Nota salvata"); lock(false); render(true);
   }catch(e){ lock(false); failSave(e); }
@@ -1244,7 +1245,7 @@ function quickBar(c,a){
   const Q=S.qk; const open=Q.cid===c.id;
   let h='<span class="sub qk">'+QK.map(([k,l])=>'<button type="button" class="qb'+(open&&Q.mode===k?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="'+k+'">'+esc(l)+'</button>').join("")+'<button type="button" class="qb'+(open&&Q.mode==="nota"?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="nota">📝 Nota</button></span>';
   if(open&&Q.mode){
-    h+='<span class="sub qk qform">'+(Q.mode==="ric"?'<input type="date" id="qRic" min="'+today()+'">':'')+'<input type="text" id="qNota" maxlength="2000" placeholder="'+(Q.mode==="nota"?'Scrivi la nota':'Nota obbligatoria: com\'è andata?')+'"><button type="button" class="btn pri mini" id="qSave">Salva</button></span>';
+    h+='<span class="sub qk qform">'+(Q.mode==="ric"?'<input type="date" id="qRic" min="'+today()+'" aria-label="Giorno del richiamo"><input type="time" id="qRicT" aria-label="Ora del richiamo" title="Ora (facoltativa)">':'')+'<input type="text" id="qNota" maxlength="2000" placeholder="'+(Q.mode==="nota"?'Scrivi la nota':'Nota obbligatoria: com\'è andata?')+'"><button type="button" class="btn pri mini" id="qSave">Salva</button></span>';
   }
   return h;
 }
@@ -1256,6 +1257,7 @@ function wireQuick(a){
     if(Q.cid===cid&&Q.mode===k){ S.qk={cid:"",mode:"",ric:"",nota:""}; } else { S.qk={cid,mode:k,ric:"",nota:Q.cid===cid?Q.nota:""}; } render(true);
   }));
   const r=$("#qRic"); if(r){ if(!Q.ric){ const d=new Date(); d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); Q.ric=ymd(d); } r.value=Q.ric; r.addEventListener("change",e=>Q.ric=e.target.value); }
+  const rt=$("#qRicT"); if(rt){ rt.value=Q.ricOra||""; rt.addEventListener("change",e=>Q.ricOra=e.target.value); rt.addEventListener("input",e=>Q.ricOra=e.target.value); }
   const n=$("#qNota"); if(n){ n.value=Q.nota; n.addEventListener("input",e=>Q.nota=e.target.value); n.addEventListener("keydown",e=>{ if(e.key==="Enter") $("#qSave").click(); }); n.focus(); }
   const sv=$("#qSave"); if(sv) sv.addEventListener("click",()=>{ const c=S.byId.get(Q.cid); if(c) quickSave(c,a,Q.mode,Q.nota.trim()); });
   const x=$("#qX"); if(x) x.addEventListener("click",()=>{ S.qk={cid:"",mode:"",ric:"",nota:""}; render(true); });
@@ -1268,10 +1270,10 @@ async function quickSave(c,a,k,nota){
   saving=true; const now=new Date().toISOString();
   try{
     const ev={at:now,by:S.uid||null,tipo:k==="nota"?"nota":"chiamata"}; if(camp) ev.campagna=camp;
-    if(k!=="nota"){ ev.esito=k; if(k==="ric") ev.richiamo=Q.ric; }
+    if(k!=="nota"){ ev.esito=k; if(k==="ric"){ ev.richiamo=Q.ric; if(Q.ricOra) ev.richiamoOra=Q.ricOra; } }
     if(nota) ev.nota=nota.slice(0,4000);
     await writeStato(c,ev,prev=>{ if(k==="nota") return prev.ultimo?{}:{ultimo:now,by:S.uid||null}; const x={esito:k,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:k==="ric"?Q.ric:""}; if(k==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
-    if(k==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
+    if(k==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,ora:Q.ricOra||"",momento:Q.ricOra&&Q.ricOra>="13:00"?"pomeriggio":"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
     S.qk={cid:"",mode:"",ric:"",nota:""}; saving=false;
     toast(nome(c)+": "+(k==="nota"?"nota salvata":labC(k)));
     render(true);
