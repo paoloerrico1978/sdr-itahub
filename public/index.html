@@ -1150,11 +1150,11 @@ function taskLink(t){
   if(t.aid){ const a=S.az.get(t.aid); if(a) return '<a href="#a-'+esc(t.aid)+'">'+esc(a.nome)+'</a>'; }
   return "";
 }
-function taskRow(id,t){
+function taskRow(id,t,showC){
   const day=today(); const late=!t.fatto&&t.giorno<day;
   const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+({mattina:"in mattinata",pomeriggio:"nel pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.daIeri&&t.giornoOrig&&!t.fatto?" · rimesso in gioco (era del "+fmtD(t.giornoOrig)+")":"");
   const link=taskLink(t);
-  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
+  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
     +taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
     +'<div class="meta">'+(t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
@@ -1226,13 +1226,18 @@ function taskInfo(t){
   if(t.chi) bits.push('👤 '+esc(t.chi));
   if(t.tel) bits.push('<a href="'+esc(telHref(t.tel))+'">📞 '+esc(t.tel)+'</a>');
   if(t.em) bits.push('<a href="mailto:'+esc(t.em)+'">✉ '+esc(t.em)+'</a>');
-  return bits.length?'<div class="tinfo">'+bits.join("")+'</div>':"";
+  let h=bits.length?'<div class="tinfo">'+bits.join("")+'</div>':"";
+  if(t.nota) h+='<div class="mini muted" style="white-space:pre-wrap">📝 '+esc(t.nota)+'</div>';
+  return h;
 }
+// Scheda contatto: i task del contatto. Scheda azienda: i task dell'azienda e di tutti i suoi contatti.
 function taskPanel(ref){
-  const list=sortTasks([...allTasks()].filter(([id,t])=>(ref.cid?t.cid===ref.cid:t.aid===ref.aid)));
+  const inAz=t=>t.aid===ref.aid||(t.cid&&(S.byId.get(t.cid)||{}).aid===ref.aid);
+  const list=sortTasks([...allTasks()].filter(([id,t])=>(ref.cid?t.cid===ref.cid:inAz(t))));
+  const nOpen=list.filter(x=>!x[1].fatto).length;
   resolveNames(list.flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
-  let h='<div class="panel stack"><div class="sec-t"><h2>Task</h2><span class="muted mini">promemoria con giorno e ora, compaiono in Oggi</span></div>';
-  h+= list.length?'<div class="list">'+list.map(([id,t])=>taskRow(id,t)).join("")+'</div>':'<div class="muted">Nessun task aperto qui.</div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>'+(ref.cid?'Task del contatto':'Task dell\'azienda e dei contatti')+(nOpen?' ('+nOpen+' aperti)':'')+'</h2><span class="muted mini">'+(ref.cid?'promemoria con giorno e ora, compaiono in Oggi':'tutti i task dei contatti di questa azienda, con il nome del contatto')+'</span></div>';
+  h+= list.length?'<div class="list">'+list.map(([id,t])=>taskRow(id,t,!ref.cid)).join("")+'</div>':'<div class="muted">Nessun task qui.</div>';
   if(S.canWrite) h+='<div><button class="btn" data-newtask>+ Nuovo task</button></div>';
   return h+'</div>';
 }

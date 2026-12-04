@@ -648,7 +648,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const { rows: sr } = await client.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [c.id]);
       const prevS = sr[0] ? sr[0].data : {};
       const storico = (prevS.storico || []).slice();
-      if (storico.some(e => e.imp && e.nota === (h.nota || undefined) && (e.azione || "") === h.azione)) continue; // già importato
+      const gia = storico.some(e => e.imp && e.nota === (h.nota || undefined) && (e.azione || "") === h.azione); // già importato: solo il task, se manca
+      if (!gia) {
       const ev = { at: now, by, tipo: esito ? "feedback" : "nota", imp: true };
       if (h.nota) ev.nota = h.nota; if (h.azione) ev.azione = h.azione; if (esito) ev.esito = esito;
       if (esito === "ric" && when.giorno) ev.richiamo = when.giorno;
@@ -663,12 +664,15 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
         const pa = ar[0] ? ar[0].data : { aid: c.aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null };
         if (pa.esito !== "nt") await putDoc("aziende", c.aid, Object.assign({}, pa, { esito: "nt", storico: (pa.storico || []).concat([{ at: now, by, tipo: "feedback", esito: "nt", imp: true, nota: "Dal file: " + h.azione + (h.nota ? " · " + h.nota.slice(0, 300) : "") }]), ultimo: pa.ultimo || now }), client);
       }
-      if (esito === "ric" && when.giorno) {
-        const uid = await uidOfAid(c.aid); if (!uid) continue;
-        const tid = "impric_" + c.id + "_" + when.giorno.replace(/-/g, "");
+      }
+      // Azione futura con una data: task sul contatto (all'SDR dell'azienda, o a chi importa se è libera); non per gli esiti chiusi
+      if (when.giorno && (h.azione || h.nota) && !["no", "nt", "nref", "err", "priv"].includes(esito)) {
+        const uid = (await uidOfAid(c.aid)) || by;
+        const tid = (esito === "ric" ? "impric_" : "impaz_") + c.id + "_" + when.giorno.replace(/-/g, "");
         const { rows: tr } = await client.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]); if (tr[0]) continue;
         const nomeC = [c.n, c.c].filter(Boolean).join(" ") || c.em || "contatto";
-        await putDoc("task", tid, { tipo: "richiama", testo: "Richiamare " + nomeC + (c.az ? " · " + c.az : ""), giorno: when.giorno, ora: when.ora, momento: when.ora && when.ora >= "13:00" ? "pomeriggio" : "mattina", campagna: "", fatto: false, by: uid, assegnatoDa: by, creato: now, aid: c.aid, cid: c.id, noAttio: true, import: true }, client);
+        const testo = esito === "ric" || !h.azione ? "Richiamare " + nomeC : h.azione.slice(0, 120) + " · " + nomeC;
+        await putDoc("task", tid, { tipo: esito === "ric" || !h.azione ? "richiama" : "", testo: (testo + (c.az ? " · " + c.az : "")).slice(0, 300), nota: h.nota ? h.nota.slice(0, 1000) : "", giorno: when.giorno, ora: when.ora, momento: when.ora && when.ora >= "13:00" ? "pomeriggio" : "mattina", campagna: "", fatto: false, by: uid, assegnatoDa: by, creato: now, aid: c.aid, cid: c.id, noAttio: true, import: true }, client);
         ricN++;
       }
     }
@@ -838,7 +842,7 @@ async function resetImportati(key = "fix_reset_importati_20261204", bk = "202612
   console.log("reset importati fatto: " + JSON.stringify(n));
 }
 
-migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => phoneApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
