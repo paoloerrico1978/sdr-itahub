@@ -201,6 +201,8 @@ a.phone{color:var(--fg);text-decoration:none}
 .plan-h{display:flex;align-items:baseline;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .plan-h b{font-size:15px}.plan-h .bar{flex:1;max-width:160px}
 .plan-i{display:grid;grid-template-columns:52px 1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:10px;text-decoration:none;color:inherit}
+.oggiq{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.oggiq input{flex:1;min-width:220px}
+.plan-i[hidden],.plan-h[hidden]{display:none}
 .plan-i:hover{background:var(--line-soft)}.plan-i .tm{font-variant-numeric:tabular-nums;font-weight:700;color:var(--muted)}
 .plan-i .tm.fix{color:var(--accent)}.plan-i.done{opacity:.55}.plan-i.done .tx{text-decoration:line-through}
 .plan-i.now{background:var(--accent-soft)}.plan-i .tx{min-width:0;overflow-wrap:anywhere}
@@ -1224,11 +1226,25 @@ function planPanel(){
     const lab=k==="oltre"?"Oltre l'orario":k+"–"+m2hm(hm2m(k)+60);
     h+='<div class="plan-h"><b>'+lab+'</b><span class="muted mini">'+arr.length+' chiamate</span><div class="bar"><i class="c-int" style="width:'+Math.min(100,arr.length/PLAN.per*100)+'%"></i></div></div><div>';
     for(const x of arr){ const t=x.t; const isNow=k!=="oltre"&&hm2m(k)===curH;
-      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
+      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" data-s="'+esc(planSearch(t))+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
     h+='</div>';
   }
-  if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
+  if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" data-s="'+esc(planSearch(x.t))+'" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
   return h+'</div>';
+}
+// testo cercabile di una riga del piano: task, campagna, nota, azienda, contatto, persone dell'azienda
+function planSearch(t){
+  const bits=[t.testo,t.campagna,t.nota,t.chi,t.tel,t.em,tipoOf(t)];
+  const a=t.aid&&S.az.get(t.aid); if(a){ bits.push(a.nome,a.set,a.cit); for(const c of a.contacts) bits.push(nome(c),c.t); }
+  const c=t.cid&&S.byId.get(t.cid); if(c) bits.push(nome(c),c.t,c.az,c.tel);
+  return bits.filter(Boolean).join(" ").toLowerCase().slice(0,2000);
+}
+function oggiFilter(){
+  const inp=$("#oggiQ"); if(!inp) return; const q=(S.oggiQ||"").trim().toLowerCase(); const words=q.split(/\s+/).filter(Boolean); let n=0;
+  app.querySelectorAll(".plan-i").forEach(el=>{ const ok=!words.length||words.every(w=>(el.dataset.s||"").includes(w)); el.hidden=!ok; if(ok) n++; });
+  app.querySelectorAll(".plan-h").forEach(h=>{ const box=h.nextElementSibling; const any=box&&[...box.querySelectorAll(".plan-i")].some(x=>!x.hidden); h.hidden=!!words.length&&!any; if(box) box.hidden=!!words.length&&!any; });
+  const d=app.querySelector(".panel details"); if(d&&words.length) d.open=true;
+  const r=$("#oggiQn"); if(r) r.textContent=words.length?(n?n+(n===1?" risultato":" risultati"):"nessun risultato nel piano di oggi"):"";
 }
 function planWho(t){
   if(tipoOf(t)==="azienda"&&t.aid){ const a=S.az.get(t.aid); if(!a) return ""; const p=a.contacts.filter(c=>isPrio(c)&&!isSopp(c.id)); const ks=[...new Set(p.flatMap(c=>ruoli(c)))]; return p.length?' <span class="mini muted">· '+p.length+(p.length===1?' contatto prioritario':' contatti prioritari')+'</span> '+ks.map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""):' <span class="mini muted">· '+a.contacts.length+' contatti</span>'; }
@@ -1668,7 +1684,7 @@ function renderOggi(){
     else if(S.canWrite && mine.aziende.length<n) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna il piano</button></div>';
   }
   h+='</div>';
-  if(S.uid) h+=planPanel();
+  if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+planPanel();
   h+='<div class="pager">'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+'<a class="btn" href="#task">Tutti i task</a></div>';
   h+='</div>';
   app.innerHTML=h;
@@ -1676,6 +1692,7 @@ function renderOggi(){
   const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
   const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
   const fp=$("#fillPlan"); if(fp) fp.addEventListener("click",()=>{ fp.disabled=true; const P=dayPlan(); buildList(true,Math.max(0,P.cap-P.items.length)); });
+  const oq=$("#oggiQ"); if(oq){ oq.addEventListener("input",()=>{ S.oggiQ=oq.value; oggiFilter(); }); oggiFilter(); }
   wireTasks(null);
 }
 
