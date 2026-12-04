@@ -165,7 +165,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
 .tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.nadd{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.nadd textarea{min-height:64px}.notes{display:flex;flex-direction:column;gap:8px}.note-r{border:1px solid var(--line);border-left:3px solid var(--accent,#783afb);border-radius:10px;padding:9px 12px;background:var(--surface)}.note-r .nh{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}.note-r .nh b{color:var(--text,inherit)}.note-r .nt{white-space:pre-wrap;margin-top:4px}@media (max-width:640px){.nadd{grid-template-columns:1fr}}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
-.tedit{display:grid;grid-template-columns:2fr 1.3fr 1fr 1.3fr auto auto;gap:6px;margin-top:6px}
+.tedit{grid-column:1/-1;display:grid;grid-template-columns:2fr 1.4fr 1fr 1.3fr;gap:8px 10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg,transparent)}.tedit .lbl{display:flex;flex-direction:column;gap:4px;font-size:12px}.tedit-h{grid-column:1/-1;font-weight:600}.tedit-b{grid-column:1/-1;display:flex;gap:8px}.task .tprev{grid-column:1/-1}
 @media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
 @media (max-width:640px){.tform{grid-template-columns:1fr 1fr}.tform #tTxt{grid-column:1/-1}.tform button{grid-column:1/-1}}
@@ -1092,7 +1092,12 @@ function taskRow(id,t){
 }
 function taskEditForm(id,t){
   const fc=t.cid?S.byId.get(t.cid):null;
-  return '<div class="tedit" data-tef="'+esc(id)+'"><input type="text" id="teTxt" maxlength="300" value="'+esc(t.testo||"")+'" aria-label="Motivazione"><input type="text" id="teChi" list="tCList2" maxlength="160" value="'+esc(t.chi||(fc?cLabel(fc):""))+'" placeholder="Contatto" aria-label="Contatto"><datalist id="tCList2"></datalist><input type="text" id="teTel" maxlength="40" inputmode="tel" value="'+esc(t.tel||"")+'" placeholder="Numero" aria-label="Numero"><input type="text" id="teEm" maxlength="120" inputmode="email" value="'+esc(t.em||"")+'" placeholder="Email" aria-label="Email"><button type="button" class="btn pri mini" id="teSave">Salva</button><button type="button" class="btn mini" id="teX">Annulla</button></div><div class="tprev" id="tePrev"></div>';
+  return '<div class="tedit" data-tef="'+esc(id)+'"><div class="tedit-h">Modifica task</div>'
+    +'<label class="lbl">Motivazione<input type="text" id="teTxt" maxlength="300" value="'+esc(t.testo||"")+'" placeholder="Es. richiamare il responsabile IT"></label>'
+    +'<label class="lbl">Contatto<input type="text" id="teChi" list="tCList2" maxlength="160" value="'+esc(t.chi||(fc?cLabel(fc):""))+'" placeholder="Scrivi o scegli dalla lista"></label><datalist id="tCList2"></datalist>'
+    +'<label class="lbl">Numero<input type="text" id="teTel" maxlength="40" inputmode="tel" value="'+esc(t.tel||"")+'" placeholder="+39 …"></label>'
+    +'<label class="lbl">Email<input type="text" id="teEm" maxlength="120" inputmode="email" value="'+esc(t.em||"")+'" placeholder="nome@azienda.it"></label>'
+    +'<div class="tedit-b"><button type="button" class="btn pri mini" id="teSave">Salva</button><button type="button" class="btn mini" id="teX">Annulla</button></div></div><div class="tprev" id="tePrev"></div>';
 }
 function wireTaskEdit(){
   app.querySelectorAll("[data-tedit]").forEach(b=>b.addEventListener("click",()=>{ S.tEdit=b.dataset.tedit; S.teDraft=null; render(true); }));
