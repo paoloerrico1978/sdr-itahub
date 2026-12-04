@@ -330,7 +330,7 @@ function render(force){
   if(r==="installa") return renderInstalla();
   if(r==="admin"||r.startsWith("admin/")) return renderAdmin(r.slice(6));
   if(r==="import") return renderImport();
-  if(!S.contacts.length){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
+  if(!S.contacts.length&&(r==='aziende'||r==='contatti'||r==='lista'||r.startsWith('a-')||r.startsWith('c-'))){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
   if(S.uid&&S.canWrite&&S.taskReady&&S.rollDay!==today()){ S.rollDay=today(); rolloverTasks(); }
   if(!force && typing()){ setTimeout(schedule,4000); return; }
   if(r.startsWith("a-")) return renderAzienda(r.slice(2));
@@ -382,7 +382,7 @@ function renderDash(){
   const richiami=[]; for(const [id,s] of S.stato){ if(s.esito==="ric"&&s.richiamo&&s.richiamo<=t){ const c=S.byId.get(id); if(c) richiami.push({c,s}); } }
   richiami.sort((a,b)=>a.s.richiamo.localeCompare(b.s.richiamo));
   const lavA=totA-ca.nuovo, lavC=totC-cc.nuovo;
-  let h='<div class="stack"><div><h1>Dashboard</h1><div class="muted">Aggiornata in tempo reale. Aziende lavorate '+Math.round(lavA/totA*100)+'%, contatti lavorati '+Math.round(lavC/totC*100)+'%.</div></div>';
+  let h='<div class="stack"><div><h1>Dashboard</h1><div class="muted">Aggiornata in tempo reale. Aziende lavorate '+(totA?Math.round(lavA/totA*100):0)+'%, contatti lavorati '+(totC?Math.round(lavC/totC*100):0)+'%.</div></div>';
   h+='<div class="kpis">'
    +'<a class="kpi hi" href="#aziende" data-fa="nuovo"><span class="lbl">Aziende da lavorare</span><b>'+ca.nuovo+'</b><span class="mini">su '+totA+' aziende</span></a>'
    +'<a class="kpi" href="#contatti" data-fc="nuovo"><span class="lbl">Contatti da lavorare</span><b>'+cc.nuovo+'</b><span class="mini muted">su '+totC+' contatti</span></a>'
