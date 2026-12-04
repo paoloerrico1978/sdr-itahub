@@ -1,0 +1,22 @@
+plugins { id "com.android.application" }
+android {
+  namespace "it.ponte.chiamate"
+  compileSdk 34
+  defaultConfig {
+    applicationId "it.ponte.chiamate"
+    minSdk 26
+    targetSdk 34
+    versionCode 1
+    versionName "1.0"
+  }
+  signingConfigs {
+    release {
+      storeFile file(System.getenv("KS_PATH") ?: "debug.keystore")
+      storePassword System.getenv("KS_PASS") ?: "android"
+      keyAlias System.getenv("KS_ALIAS") ?: "androiddebugkey"
+      keyPassword System.getenv("KS_PASS") ?: "android"
+    }
+  }
+  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

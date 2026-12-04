@@ -37,7 +37,7 @@ const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
-  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin",
+  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin", tel: "admin",
 };
 
 async function migrate() {
@@ -689,6 +689,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
+const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 
 // Esito della demo dato dall'SDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
@@ -826,7 +827,7 @@ async function resetImportati(key = "fix_reset_importati_20261204", bk = "202612
     n.backup = (await client.query("INSERT INTO docs_backup_" + bk + " SELECT * FROM docs WHERE NOT deleted")).rowCount;
     await client.query("INSERT INTO attio_links_backup_" + bk + " SELECT * FROM attio_links");
     const del = async (where) => (await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE NOT deleted AND " + where)).rowCount;
-    for (const col of ["contatti", "aziende", "assegna", "stato", "oggi"]) n[col] = await del("col='" + col + "'");
+    for (const col of ["contatti", "aziende", "assegna", "stato", "oggi", "tel"]) n[col] = await del("col='" + col + "'");
     n.task = await del("col='task' AND NOT " + keepTask);
     // demo e task rimasti non puntano più ad aziende/contatti locali
     for (const col of ["demo", "task"]) {
@@ -842,7 +843,7 @@ async function resetImportati(key = "fix_reset_importati_20261204", bk = "202612
   console.log("reset importati fatto: " + JSON.stringify(n));
 }
 
-migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

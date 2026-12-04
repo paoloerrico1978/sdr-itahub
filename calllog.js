@@ -1,0 +1,112 @@
+// App Android "Ponte Chiamate": legge il registro chiamate del telefono dell'SDR e manda a Ponte
+// durata e risposta delle chiamate fatte ai numeri dei contatti (o al fisso delle aziende).
+// Le chiamate a numeri che non sono in Ponte vengono scartate subito: non si salvano.
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+
+const sha = t => crypto.createHash("sha256").update(String(t)).digest("hex");
+// chiave del numero: solo cifre, senza prefisso internazionale, ultime 9 cifre
+function numKey(v) {
+  let d = String(v || "").replace(/\D/g, "");
+  if (d.startsWith("0039")) d = d.slice(4); else if (d.startsWith("39") && d.length > 10) d = d.slice(2);
+  return d.length >= 6 ? d.slice(-9) : "";
+}
+
+module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
+  async function init() {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS calllog_devices (
+        id SERIAL PRIMARY KEY,
+        user_id INT NOT NULL,
+        token_hash TEXT UNIQUE NOT NULL,
+        label TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        last_seen TIMESTAMPTZ
+      );
+      CREATE TABLE IF NOT EXISTS calllog (
+        user_id INT NOT NULL,
+        ts BIGINT NOT NULL,
+        num TEXT NOT NULL,
+        dur INT NOT NULL,
+        tipo INT NOT NULL,
+        cid TEXT,
+        aid TEXT,
+        at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, ts, num)
+      );
+    `);
+  }
+
+  // abbinamento dall'app: email e password di Ponte -> token del telefono
+  app.post("/api/calllog/pair", wrap(async (req, res) => {
+    const ip = req.ip;
+    if (tooMany(ip)) return res.status(429).json({ error: "Troppi tentativi. Riprova tra 15 minuti." });
+    const username = String((req.body || {}).username || "").trim().toLowerCase();
+    const password = String((req.body || {}).password || "");
+    const { rows } = await pool.query("SELECT id,name,password_hash FROM users WHERE username=$1 AND active", [username]);
+    const u = rows[0];
+    if (!u || !u.password_hash || !(await bcrypt.compare(password, u.password_hash))) { fail(ip); return res.status(401).json({ error: "Email o password errate" }); }
+    const token = crypto.randomBytes(32).toString("hex");
+    await pool.query("INSERT INTO calllog_devices(user_id,token_hash,label) VALUES($1,$2,$3)", [u.id, sha(token), String((req.body || {}).label || "Telefono").slice(0, 80)]);
+    res.json({ ok: true, token, name: u.name });
+  }));
+
+  async function deviceUser(req) {
+    const m = String(req.headers.authorization || "").match(/^Bearer ([a-f0-9]{64})$/);
+    if (!m) return null;
+    const { rows } = await pool.query("SELECT d.id,d.user_id FROM calllog_devices d JOIN users u ON u.id=d.user_id AND u.active WHERE d.token_hash=$1", [sha(m[1])]);
+    return rows[0] || null;
+  }
+
+  // indice numero -> contatto / azienda (fisso)
+  async function numberIndex() {
+    const idx = new Map();
+    const { rows: bl } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+    for (const b of bl) for (const c of (b.data.items || [])) { const k = numKey(c.tel); if (k && !idx.has(k)) idx.set(k, { cid: c.id, aid: c.aid }); }
+    const { rows: az } = await pool.query("SELECT id,data->>'fisso' AS f FROM docs WHERE col='aziende' AND NOT deleted AND COALESCE(data->>'fisso','')<>''");
+    for (const a of az) { const k = numKey(a.f); if (k && !idx.has(k)) idx.set(k, { cid: null, aid: a.id }); }
+    return idx;
+  }
+
+  // l'app manda le ultime chiamate: [{n:numero, t:ms, d:secondi, ty:tipo CallLog}]
+  app.post("/api/calllog/upload", wrap(async (req, res) => {
+    const dev = await deviceUser(req);
+    if (!dev) return res.status(401).json({ error: "Telefono non abbinato: rifai l'accesso nell'app" });
+    const calls = Array.isArray((req.body || {}).calls) ? req.body.calls.slice(0, 500) : [];
+    await pool.query("UPDATE calllog_devices SET last_seen=now() WHERE id=$1", [dev.id]);
+    const idx = await numberIndex(); const uid = "u" + dev.user_id;
+    const touched = new Map(); let matched = 0;
+    for (const x of calls) {
+      const ts = Number(x.t), dur = Math.max(0, Math.min(36000, parseInt(x.d, 10) || 0)), ty = parseInt(x.ty, 10) || 0;
+      if (!Number.isFinite(ts) || ts < 1.6e12 || ts > Date.now() + 864e5 || ![1, 2, 3, 5].includes(ty)) continue;
+      const k = numKey(x.n); const hit = k && idx.get(k); if (!hit) continue; // numero non in Ponte: scartato
+      const r = await pool.query("INSERT INTO calllog(user_id,ts,num,dur,tipo,cid,aid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [dev.user_id, ts, k, dur, ty, hit.cid, hit.aid]);
+      if (!r.rowCount) continue;
+      matched++;
+      const docId = hit.cid || ("az_" + hit.aid);
+      if (!touched.has(docId)) touched.set(docId, { cid: hit.cid, aid: hit.aid, add: [] });
+      touched.get(docId).add.push({ at: new Date(ts).toISOString(), d: dur, ty, by: uid });
+    }
+    for (const [id, t] of touched) {
+      const { rows } = await pool.query("SELECT data FROM docs WHERE col='tel' AND id=$1 AND NOT deleted", [id]);
+      const prev = rows[0] ? rows[0].data : {};
+      const list = (prev.calls || []).concat(t.add).sort((a, b) => a.at.localeCompare(b.at)).slice(-100);
+      await putDoc("tel", id, { cid: t.cid, aid: t.aid, calls: list }, null);
+    }
+    res.json({ ok: true, received: calls.length, matched });
+  }));
+
+  // stato dell'app per la pagina Telefono di Ponte
+  app.get("/api/calllog/devices", wrap(async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
+    const { rows } = await pool.query("SELECT id,label,created_at,last_seen FROM calllog_devices WHERE user_id=$1 ORDER BY id DESC", [req.user.id]);
+    res.json(rows);
+  }));
+  app.post("/api/calllog/devices/remove", wrap(async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
+    await pool.query("DELETE FROM calllog_devices WHERE id=$1 AND user_id=$2", [parseInt((req.body || {}).id, 10) || 0, req.user.id]);
+    res.json({ ok: true });
+  }));
+
+  return { init, numKey };
+};

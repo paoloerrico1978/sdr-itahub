@@ -1,0 +1,111 @@
+package it.ponte.chiamate;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Schermata unica: accesso con email e password di Ponte, permesso al registro, stato degli invii. */
+public class MainActivity extends Activity {
+    static final int VIOLA = 0xFF783AFB;
+    LinearLayout box;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ScrollView sv = new ScrollView(this);
+        box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(22); box.setPadding(p, dp(40), p, p);
+        sv.addView(box); sv.setBackgroundColor(0xFFF6F7FB);
+        setContentView(sv);
+    }
+
+    @Override protected void onResume() { super.onResume(); draw(); }
+
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    TextView text(String s, int size, boolean bold, int color) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(6), 0, dp(6)); box.addView(t); return t;
+    }
+
+    Button button(String s, boolean primary, View.OnClickListener l) {
+        Button bt = new Button(this); bt.setText(s); bt.setAllCaps(false); bt.setTextSize(16);
+        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(12));
+        if (primary) { g.setColor(VIOLA); bt.setTextColor(Color.WHITE); } else { g.setColor(Color.WHITE); g.setStroke(dp(1), 0xFFDDDDE5); bt.setTextColor(0xFF222222); }
+        bt.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)); lp.topMargin = dp(10);
+        bt.setLayoutParams(lp); bt.setOnClickListener(l); box.addView(bt); return bt;
+    }
+
+    EditText field(String hint, int type) {
+        EditText e = new EditText(this); e.setHint(hint); e.setInputType(type); e.setSingleLine(true);
+        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(10)); g.setColor(Color.WHITE); g.setStroke(dp(1), 0xFFDDDDE5);
+        e.setBackground(g); e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.topMargin = dp(10);
+        e.setLayoutParams(lp); box.addView(e); return e;
+    }
+
+    void draw() {
+        box.removeAllViews();
+        SharedPreferences pr = Ponte.prefs(this);
+        text("Ponte Chiamate", 26, true, 0xFF15151F).setGravity(Gravity.START);
+        text("Manda a Ponte durata e risposta delle chiamate che fai ai contatti. Le chiamate ad altri numeri non vengono salvate.", 15, false, 0xFF666677);
+        String token = pr.getString("token", null);
+        if (token == null) {
+            text("Accedi con il tuo account Ponte", 17, true, 0xFF15151F);
+            EditText u = field("Email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            EditText pw = field("Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            TextView msg = text("", 14, false, 0xFFB3261E);
+            button("Accedi", true, v -> {
+                String user = u.getText().toString().trim(), pass = pw.getText().toString();
+                if (user.isEmpty() || pass.isEmpty()) { msg.setText("Scrivi email e password"); return; }
+                v.setEnabled(false); msg.setText("Accesso in corso…");
+                new Thread(() -> {
+                    String err = null;
+                    try { Ponte.pair(this, user, pass); } catch (Ponte.PonteError e) { err = e.getMessage(); } catch (Exception e) { err = "Nessuna connessione a Ponte"; }
+                    final String fe = err;
+                    runOnUiThread(() -> { if (fe != null) { msg.setText(fe); v.setEnabled(true); } else { draw(); askPermission(); } });
+                }).start();
+            });
+            return;
+        }
+        text("Collegato come " + pr.getString("name", ""), 17, true, 0xFF15151F);
+        if (!Ponte.canRead(this)) {
+            text("Serve il permesso al registro chiamate per leggere durata e risposta.", 15, false, 0xFFB3261E);
+            button("Consenti accesso al registro chiamate", true, v -> askPermission());
+            button("Apri le impostazioni dell'app", false, v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+            text("Se Android dice che l'impostazione è soggetta a restrizioni: Impostazioni › App › Ponte Chiamate › menu ⋮ in alto › Consenti impostazioni con restrizioni. Poi torna qui.", 13, false, 0xFF666677);
+        } else {
+            text("✓ Accesso al registro chiamate attivo. Invia da solo dopo ogni chiamata e ogni 15 minuti.", 15, false, 0xFF1E7B3A);
+        }
+        TextView st = text("Ultimo invio: " + pr.getString("last", "ancora nessuno"), 14, false, 0xFF444455);
+        button("Invia adesso", false, v -> {
+            v.setEnabled(false); st.setText("Invio in corso…");
+            new Thread(() -> { Ponte.sync(this); runOnUiThread(this::draw); }).start();
+        });
+        button("Esci (scollega questo telefono)", false, v -> { pr.edit().remove("token").apply(); getSystemService(android.app.job.JobScheduler.class).cancelAll(); draw(); });
+    }
+
+    void askPermission() {
+        if (!Ponte.canRead(this)) requestPermissions(new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (Ponte.canRead(this)) { Ponte.schedule(this); new Thread(() -> { Ponte.sync(this); runOnUiThread(this::draw); }).start(); }
+        draw();
+    }
+}

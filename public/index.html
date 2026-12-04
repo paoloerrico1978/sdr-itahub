@@ -652,6 +652,17 @@ function wireAnag(kind,o,key){
     catch(e){ toast(e.message); ev.target.disabled=false; }
   });
 }
+// Chiamate registrate dall'app Android "Ponte Chiamate" (durata e risposta lette dal telefono)
+function telAll(){ const out=[]; for(const [id,d] of (S.tel||new Map())) for(const x of (d.calls||[])) out.push(Object.assign({cid:d.cid,aid:d.aid},x)); return out; }
+function telOf(cid){ return ((S.tel&&S.tel.get(cid))||{}).calls||[]; }
+function fmtDur(sec){ sec=sec||0; const m=Math.floor(sec/60), x=sec%60; return m+":"+String(x).padStart(2,"0"); }
+function telLab(x){ return x.ty===2?(x.d>0?"Risposta":"Non risposta"):x.ty===1?"In arrivo":x.ty===3?"Persa (in arrivo)":"Rifiutata"; }
+function telPanel(list,title){
+  if(!list.length) return "";
+  const L=list.slice().sort((a,b)=>b.at.localeCompare(a.at)); const out=L.filter(x=>x.ty===2), risp=out.filter(x=>x.d>0).length, tot=L.reduce((s,x)=>s+(x.d||0),0);
+  return '<div class="panel stack"><div class="sec-t"><h2>'+esc(title)+'</h2><span class="muted mini">dal registro del telefono (app Ponte Chiamate) · '+out.length+' fatte, '+risp+' con risposta · '+fmtDur(tot)+' in totale</span></div><div class="list">'
+    +L.slice(0,20).map(x=>'<div class="item"><span class="nm">'+esc(fmtDT(x.at))+(x.lab?' · '+x.lab:'')+'</span><span class="rt"><span class="pill '+(x.ty===2&&x.d>0?'s-demo':x.ty===2?'s-nr':'s-ric')+'">'+esc(telLab(x))+'</span><span>'+fmtDur(x.d)+'</span></span><span class="sub">'+esc(whoFull(x.by))+'</span></div>').join("")+'</div></div>';
+}
 // Demo fissata: controllo con le demo arrivate da Attio (sync)
 function demoCheck(c){ const s=S.stato.get(c.id)||{}; const dm=[...(S.demo||new Map()).values()]; const d=dm.find(d=>d.cid===c.id)||dm.find(d=>d.aid&&d.aid===c.aid); if(d) return {ok:true,d}; return {ok:false,since:s.ultimo||""}; }
 function demoChk(c){ if(stC(c.id)!=="demo") return ""; const r=demoCheck(c); return r.ok?'<span class="dchk ok" title="Demo trovata in Attio">✓ in Attio</span>':'<span class="dchk wait" title="Nessuna demo in Attio per questo contatto o azienda: si controlla a ogni sync">da verificare su Attio</span>'; }
@@ -727,6 +738,7 @@ function renderAzienda(arg){
   h+='<div><label class="lbl" for="aNota">Nota (obbligatoria)</label><textarea id="aNota" rows="2" placeholder="Com\'è andata: chi hai sentito, cosa ti hanno detto…"></textarea></div>';
   h+='<div><button class="btn pri" id="aSave">Salva</button></div></div>';
   h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
+  h+=telPanel(a.contacts.flatMap(c=>telOf(c.id).map(x=>Object.assign({lab:esc(nome(c))},x))).concat(telOf("az_"+aid).map(x=>Object.assign({lab:"centralino"},x))),"Chiamate dal telefono");
   h+=taskPanel({aid});
   h+=anagPanel("a",a,"a-"+aid,"Dati azienda",field("Nome",a.nome)+field("Settore",a.set)+field("Dipendenti",a.dip!=null?String(a.dip):"")+field("Sito web",a.web?a.web.replace(/^https?:\/\//,""):"",safeUrl(a.web))+field("LinkedIn",a.lia?a.lia.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(a.lia))+field("Città",a.cit)+field("Zona",a.ind)+field("Regione",a.reg));
   h+='</div>';
@@ -770,6 +782,7 @@ function renderContatto(id){
   h+='<div><label class="lbl" for="nota">Nota (obbligatoria)</label><textarea id="nota" rows="2" placeholder="Com\'è andata, obiezioni, prossimi passi…"></textarea></div>';
   h+='<div class="pager"><button class="btn pri" id="saveCall">Salva esito</button></div></div>';
   h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
+  h+=telPanel(telOf(c.id),"Chiamate dal telefono");
   h+=notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…");
   h+=taskPanel({aid:c.aid,cid:c.id});
   h+=anagPanel("c",c,"c-"+c.id,"Anagrafica",""
@@ -957,10 +970,10 @@ function adminReport(){
     const inter=cc.filter(e=>e.esito==="li").length, dem=cc.filter(e=>e.esito==="demo"||e.esito==="app").length;
     const demA=demos.filter(([,d])=>d.sdr===u&&d.creata&&inP(dayOf(d.creata))).length;
     const tk=tasks.filter(t=>t.by===u&&t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))).length;
-    const gg=dset.size;
-    return [nm(u),gg,mine.length,gg?Math.round(mine.length/gg):0,ore.toFixed(1),contatti,cc.length?Math.round(risp/cc.length*100)+"%":"—",az,inter,dem,demA,tk];
+    const gg=dset.size; const tl=telAll().filter(x=>x.by===u&&x.ty===2&&inP(dayOf(x.at)));
+    return [nm(u),gg,mine.length,gg?Math.round(mine.length/gg):0,ore.toFixed(1),contatti,cc.length?Math.round(risp/cc.length*100)+"%":"—",az,inter,dem,demA,tk,tl.length,tl.filter(x=>x.d>0).length,fmtDur(tl.reduce((s,x)=>s+x.d,0))];
   });
-  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da numero errato, numero privato o msg LinkedIn",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Msg LinkedIn","Demo segnate","Demo in Attio","Task chiusi"],rows4);
+  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da numero errato, numero privato o msg LinkedIn",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Msg LinkedIn","Demo segnate","Demo in Attio","Task chiusi","Chiamate dal telefono (app)","Con risposta (app)","Tempo al telefono (app)"],rows4);
   // 5) AE
   const aeM=new Map();
   for(const [,d] of demos){ if(!(d.creata&&inP(dayOf(d.creata)))) continue; const k=d.ae||("n:"+(d.ae_nome||"—")); const m=aeM.get(k)||{nome:d.ae?teamName(d.ae):(d.ae_nome||"—"),tot:0,attiva:0,fatta:0,saltata:0,riprogrammare:0,verificare:0,persa:0}; m.tot++; m[d.stato]=(m[d.stato]||0)+1; aeM.set(k,m); }
@@ -1312,9 +1325,10 @@ function myProdPanel(){
   const col=from=>{ const E=evs.filter(e=>dayOf(e.at)>=from); const calls=E.filter(isCall), cc=calls.filter(e=>e.kind==="c");
     const risp=cc.filter(e=>e.esito&&!NO_RISP.includes(e.esito)).length;
     const az=new Set(E.map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
-    return {calls:calls.length,contatti:new Set(cc.map(e=>e.id)).size,risp:cc.length?Math.round(risp/cc.length*100)+"%":"—",az,demo:cc.filter(e=>e.esito==="demo"||e.esito==="app").length,ric:cc.filter(e=>e.esito==="ric").length,li:cc.filter(e=>e.esito==="li").length,task:tasks.filter(x=>x.fatto&&x.fattoAt&&dayOf(x.fattoAt)>=from).length,es:cc}; };
+    const tl=telAll().filter(x=>x.by===S.uid&&x.ty===2&&dayOf(x.at)>=from);
+    return {tcalls:tl.length,trisp:tl.filter(x=>x.d>0).length,tmin:fmtDur(tl.reduce((s,x)=>s+x.d,0)),calls:calls.length,contatti:new Set(cc.map(e=>e.id)).size,risp:cc.length?Math.round(risp/cc.length*100)+"%":"—",az,demo:cc.filter(e=>e.esito==="demo"||e.esito==="app").length,ric:cc.filter(e=>e.esito==="ric").length,li:cc.filter(e=>e.esito==="li").length,task:tasks.filter(x=>x.fatto&&x.fattoAt&&dayOf(x.fattoAt)>=from).length,es:cc}; };
   const P=[["Oggi",col(t)],["7 giorni",col(wk)],["Mese",col(mese)]];
-  const rows=[["Chiamate","calls"],["Contatti chiamati","contatti"],["Risposta","risp"],["Aziende lavorate","az"],["Demo fissate","demo"],["Richiamare","ric"],["Msg LinkedIn","li"],["Task chiusi","task"]];
+  const rows=[["Chiamate","calls"],["Contatti chiamati","contatti"],["Risposta","risp"],["Aziende lavorate","az"],["Demo fissate","demo"],["Richiamare","ric"],["Msg LinkedIn","li"],["Task chiusi","task"],["📱 Chiamate dal telefono","tcalls"],["📱 Con risposta","trisp"],["📱 Tempo al telefono","tmin"]];
   let h='<div class="panel stack"><div class="sec-t"><h2>La mia produttività</h2><span class="muted mini">solo il tuo lavoro · risposta = esiti diversi da numero errato, numero privato, msg LinkedIn</span></div>';
   h+='<table class="tbl"><thead><tr><th></th>'+P.map(p=>'<th class="r">'+p[0]+'</th>').join("")+'</tr></thead><tbody>'+rows.map(([l,k])=>'<tr><td>'+l+'</td>'+P.map(p=>'<td class="r">'+p[1][k]+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
   const oggi=P[0][1].es; const cnt={}; oggi.forEach(e=>{ const k=e.esito==="app"?"demo":e.esito; if(k) cnt[k]=(cnt[k]||0)+1; });
@@ -1950,6 +1964,18 @@ function noPhoneModal(tel,c){
   document.addEventListener("keydown",esck); document.body.appendChild(m); m.querySelector("#qrClose").focus();
   loadQR().then(()=>{ const box=m.querySelector("#qrBox"); box.textContent=""; new window.QRCode(box,{text:telHref(tel),width:220,height:220,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); }).catch(()=>{ m.querySelector("#qrBox").textContent=""; });
 }
+// App Android che manda a Ponte durata e risposta delle chiamate
+function appPanel(){
+  return '<div class="panel stack"><h2>📲 App Ponte Chiamate (Android)</h2><div class="muted">Registra in automatico <b>durata</b> e <b>risposta</b> delle chiamate che fai col cellulare ai contatti di Ponte. Le chiamate a numeri che non sono in Ponte vengono scartate subito e non si salvano.</div>'
+    +'<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Dal telefono Android scarica l\'app: <a href="/app/ponte-chiamate.apk" download><b>ponte-chiamate.apk</b></a>.</li><li>Aprila dalle notifiche o da File › Download. Android chiede di consentire l\'installazione da Chrome: tocca <b>Impostazioni › Consenti da questa fonte</b>, poi <b>Installa</b>.</li><li>Se compare Play Protect (“app non verificata”) tocca <b>Dettagli › Installa comunque</b>.</li><li>Apri l\'app, entra con email e password di Ponte e consenti l\'accesso al <b>Registro chiamate</b>.</li></ol>'
+    +'<div id="clDevs" class="mini muted">Controllo i telefoni collegati…</div></div>';
+}
+function wireAppPanel(){
+  CRM.api("GET","/api/calllog/devices").then(list=>{ const el=$("#clDevs"); if(!el) return;
+    el.innerHTML=list.length?'<div class="list">'+list.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="rt"><button class="btn mini" data-clrm="'+d.id+'">Scollega</button></span><span class="sub">collegata il '+esc(fmtDT(d.created_at))+(d.last_seen?' · ultimo invio '+esc(fmtDT(d.last_seen)):' · nessun invio ancora')+'</span></div>').join("")+'</div>':'Nessun telefono con l\'app collegata.';
+    el.querySelectorAll("[data-clrm]").forEach(b=>b.addEventListener("click",async()=>{ try{ await CRM.api("POST","/api/calllog/devices/remove",{id:b.dataset.clrm}); toast("App scollegata"); wireAppPanel(); }catch(e){ toast(e.message); } }));
+  }).catch(()=>{ const el=$("#clDevs"); if(el) el.textContent=""; });
+}
 function renderTelefono(){
   const url=location.origin+"/telefono"; const devs=S.phone.devices;
   let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama col cellulare</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
@@ -1959,8 +1985,8 @@ function renderTelefono(){
     h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Attiva questo telefono')+'</h2><div class="muted">Apri la pagina Telefono e tocca <b>Attiva le chiamate dal computer</b>, poi consenti le notifiche. Va fatto una volta sola, da Chrome su Android.</div>'
       +'<a class="btn pri callbtn" href="/telefono" style="text-align:center">📲 Attiva le chiamate dal computer</a>'
       +(devs.length?'<div class="list">'+devs.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="sub">abbinato il '+esc(fmtDT(d.created_at))+'</span></div>').join("")+'</div>':'')+'</div>';
-    h+='<div class="panel stack"><h2>Come si usa</h2><div class="muted">Sul computer premi 📞 accanto a un contatto: su questo telefono arriva la notifica “📞 Chiama Nome”, la tocchi e parte la chiamata. L\'esito lo segni sul computer, come sempre.</div></div></div>';
-    app.innerHTML=h; return;
+    h+='<div class="panel stack"><h2>Come si usa</h2><div class="muted">Sul computer premi 📞 accanto a un contatto: su questo telefono arriva la notifica “📞 Chiama Nome”, la tocchi e parte la chiamata. L\'esito lo segni sul computer, come sempre.</div></div>'+appPanel()+'</div>';
+    app.innerHTML=h; wireAppPanel(); return;
   }
   if(!IS_MOBILE) h+='<div class="panel stack"><h2>Quando clicchi un numero, chiama con</h2><div class="chips" id="cmode"><button type="button" class="chip" data-m="phone" aria-pressed="'+(mode==="phone")+'">📱 Il mio cellulare</button><button type="button" class="chip" data-m="computer" aria-pressed="'+(mode==="computer")+'">💻 Questo computer (FaceTime)</button></div><div class="mini muted">'+(mode==="phone"?(devs.length?'Il numero arriva come notifica sul cellulare abbinato.':'Nessun cellulare abbinato ancora: finché non lo abbini, cliccando un numero vedi un QR da inquadrare col telefono.'):'Il numero si apre con l\'app del Mac (FaceTime o Telefono via iPhone).')+' La scelta vale per questo computer.</div></div>';
   h+='<div class="panel stack"><h2>'+(devs.length?'Telefono abbinato ✓':'Abbina il tuo telefono (una volta sola)')+'</h2>';
@@ -1969,8 +1995,8 @@ function renderTelefono(){
   if(devs.length){ h+='<div class="list">'+devs.map(d=>'<div class="item"><span class="nm">'+esc(d.label||"Telefono")+'</span><span class="rt"><button class="btn mini" data-rmdev="'+d.id+'">Rimuovi</button></span><span class="sub">abbinato il '+esc(fmtDT(d.created_at))+(d.last_ok?' · ultima notifica '+esc(fmtDT(d.last_ok)):'')+'</span></div>').join("")+'</div>';
     h+='<div class="pager"><button class="btn pri" id="phTest">Manda una prova al telefono</button></div>'; }
   else h+='<div class="mini muted">Finché non lo abbini, cliccando un numero vedi un QR da inquadrare col cellulare (niente FaceTime).</div>';
-  h+='</div><div class="panel stack"><h2>Come si usa</h2><div class="muted">Premi 📞 accanto a un contatto (scheda task, scheda azienda, contatti). Sul telefono compare “📞 Chiama Nome”: toccala e si apre il compositore col numero. Se tieni aperta la pagina Telefono di Ponte, il numero compare anche lì con un tasto verde grande. L\'esito lo segni sul computer, come sempre.</div></div></div>';
-  app.innerHTML=h;
+  h+='</div><div class="panel stack"><h2>Come si usa</h2><div class="muted">Premi 📞 accanto a un contatto (scheda task, scheda azienda, contatti). Sul telefono compare “📞 Chiama Nome”: toccala e si apre il compositore col numero. Se tieni aperta la pagina Telefono di Ponte, il numero compare anche lì con un tasto verde grande. L\'esito lo segni sul computer, come sempre.</div></div>'+appPanel()+'</div>';
+  app.innerHTML=h; wireAppPanel();
   loadQR().then(()=>{ const b=$("#phQr"); if(!b) return; b.textContent=""; new window.QRCode(b,{text:url,width:180,height:180,colorDark:"#000000",colorLight:"#ffffff",correctLevel:window.QRCode.CorrectLevel.M}); }).catch(()=>{ const b=$("#phQr"); if(b) b.textContent=url; });
   const cm=$("#cmode"); if(cm) cm.addEventListener("click",e=>{ const b=e.target.closest("[data-m]"); if(!b) return; setCallMode(b.dataset.m); toast(b.dataset.m==="phone"?"Le chiamate partono dal cellulare":"Le chiamate partono da questo computer"); renderTelefono(); });
   const t=$("#phTest"); if(t) t.addEventListener("click",async()=>{ t.disabled=true; try{ const r=await CRM.api("POST","/api/phone/call",{tel:"+39 000 000 0000",test:true}); toast(r.sent?"Prova inviata: guarda il telefono":"Il telefono non ha ricevuto la prova"); }catch(e){ toast(e.message); } t.disabled=false; });
@@ -2202,6 +2228,7 @@ async function boot(){
   const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
   S.assign=new Map(); sub("assegna",S.assign);
   S.demo=new Map(); sub("demo",S.demo);
+  S.tel=new Map(); sub("tel",S.tel);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
   sub("obiettivi",S.obiettivi);
   sub("config",S.config);
