@@ -413,6 +413,9 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     if (c.az) aidByName.set(c.az.trim().toLowerCase(), c.aid);
     seen.add(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase());
   }
+  const blockOf = new Map(); blocks.forEach(b => (b.data.items || []).forEach(c => blockOf.set(c, b)));
+  const noAz = new Map(); for (const c of existing) if (!c.az) noAz.set(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "")).toLowerCase(), c);
+  const oldAids = new Set(); const changedBlocks = new Set(); const fissoByAid = new Map(); let repaired = 0;
   const fresh = []; let skipped = 0;
   const { rows: urows } = await pool.query("SELECT id,username,attio_email FROM users WHERE active");
   const uidByEmail = new Map(); urows.forEach(u => { uidByEmail.set(u.username.toLowerCase(), "u" + u.id); if (u.attio_email) uidByEmail.set(u.attio_email.toLowerCase(), "u" + u.id); });
@@ -447,15 +450,40 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   for (const r of rows) {
     const c = {
       n: pick(r, ["first name", "nome"]), c: pick(r, ["last name", "cognome"]), t: pick(r, ["title", "ruolo"]),
-      az: pick(r, ["company name for emails", "company name", "company", "azienda"]), em: pick(r, ["email"]),
-      sen: pick(r, ["seniority"]), dep: pick(r, ["departments"]), sub: pick(r, ["sub departments"]),
-      tel: pick(r, ["mobile phone", "cellulare", "phone", "telefono"]), set: pick(r, ["industry", "settore"]),
-      li: pick(r, ["person linkedin url"]), web: pick(r, ["website", "sito"]), lia: pick(r, ["company linkedin url"]),
+      az: pick(r, ["company name for emails", "company name", "company", "azienda", "nome azienda", "ragione sociale", "società", "societa", "organization", "organization name", "organisation", "account", "account name", "impresa", "ditta"]), em: pick(r, ["email", "e-mail", "mail"]),
+      sen: pick(r, ["seniority"]), dep: pick(r, ["departments", "dipartimento", "reparto"]), sub: pick(r, ["sub departments"]),
+      tel: pick(r, ["mobile phone", "cellulare", "phone", "telefono"]), set: pick(r, ["industry", "settore", "categoria merceologica"]),
+      li: pick(r, ["person linkedin url", "linkedin referente", "linkedin"]), web: pick(r, ["website", "sito", "sito web"]), lia: pick(r, ["company linkedin url", "linkedin azienda"]),
       ind: pick(r, ["address", "indirizzo"]), cit: pick(r, ["city", "città", "citta"]),
     };
+    // Excel: via l'apostrofo iniziale che forza il testo ('+39…, '+ ADD DESIGN)
+    for (const k of Object.keys(c)) if (typeof c[k] === "string") c[k] = c[k].replace(/^'+/, "").trim();
+    const regione = pick(r, ["regione", "region", "state"]);
+    const fissoAz = pick(r, ["recapito telefonico", "telefono azienda", "company phone", "corporate phone"]).replace(/^'+/, "").trim();
+    const realAz = !!c.az;
     const az2 = pick(r, ["company name"]); if (az2) c.az = az2;
+    // Senza azienda: dominio dell'email aziendale, altrimenti il contatto fa azienda a sé (niente mucchio unico "Senza azienda")
+    if (!c.az && (c.n || c.c || c.em)) { const dom = (c.em || "").toLowerCase().split("@")[1] || ""; c.az = dom && !/^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|libero|virgilio|alice|tin|tiscali|fastwebnet|email|inwind|aruba|pec|legalmail|tim)\./i.test(dom) ? dom : ([c.n, c.c].filter(Boolean).join(" ") || c.em || "Contatto") + " (senza azienda)"; }
     const dip = parseInt(pick(r, ["# employees", "employees", "dipendenti"]), 10); if (Number.isFinite(dip)) c.dip = dip;
     if (!c.n && !c.c && !c.az) { skipped++; continue; }
+    // Contatto già importato senza azienda (colonna non riconosciuta): lo sistemo sul posto, tenendo id e attività
+    const k2 = ((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "")).toLowerCase();
+    const fix = realAz && noAz.get(k2);
+    if (fix) {
+      noAz.delete(k2); oldAids.add(fix.aid);
+      const nk0 = c.az.trim().toLowerCase();
+      if (!aidByName.has(nk0)) { maxA++; aidByName.set(nk0, "a" + String(maxA).padStart(4, "0")); }
+      for (const k of Object.keys(c)) if (c[k] !== "" && c[k] != null) fix[k] = c[k];
+      fix.aid = aidByName.get(nk0);
+      const loc0 = (fix.ind || "") + " " + (fix.cit || "") + " " + regione; fix.reg = SICILIA.test(loc0) ? "Sicilia" : SARDEGNA.test(loc0) ? "Sardegna" : "Altro";
+      if (fissoAz && !fissoByAid.has(fix.aid)) fissoByAid.set(fix.aid, fissoAz);
+      changedBlocks.add(blockOf.get(fix)); repaired++;
+      if (planByKey.has(nk0)) { planByAid.set(fix.aid, planByKey.get(nk0)); nameByAid.set(fix.aid, c.az); }
+      if (chosen.has(nk0)) assignByAid.set(fix.aid, chosen.get(nk0));
+      else if (assignAll && !assignByAid.has(fix.aid)) assignByAid.set(fix.aid, assignAll);
+      seen.add((k2 + "|" + nk0));
+      continue;
+    }
     const key = ((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase();
     if (seen.has(key)) {
       // Contatto già presente: se il file indica a chi assegnare l'azienda, aggiorna solo l'assegnazione
@@ -470,13 +498,14 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       else if (ex && assignAll && !assignByAid.has(ex)) assignByAid.set(ex, assignAll);
       continue;
     } seen.add(key);
-    const loc = (c.ind || "") + " " + (c.cit || "");
+    const loc = (c.ind || "") + " " + (c.cit || "") + " " + regione;
     c.reg = SICILIA.test(loc) ? "Sicilia" : SARDEGNA.test(loc) ? "Sardegna" : "Altro";
     if (c.tel) c.tel = c.tel.replace(/^'/, "");
     if (c.web && !/^https?:\/\//i.test(c.web)) c.web = "https://" + c.web;
     const nk = (c.az || "Senza azienda").trim().toLowerCase();
     if (!aidByName.has(nk)) { maxA++; aidByName.set(nk, "a" + String(maxA).padStart(4, "0")); }
     c.aid = aidByName.get(nk);
+    if (fissoAz && !fissoByAid.has(c.aid)) fissoByAid.set(c.aid, fissoAz);
     if (planByKey.has(nk)) { planByAid.set(c.aid, planByKey.get(nk)); nameByAid.set(c.aid, c.az || "Senza azienda"); }
     if (chosen.has(nk)) { assignByAid.set(c.aid, chosen.get(nk)); }
     else {
@@ -493,6 +522,22 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    for (const b of changedBlocks) await putDoc("contatti", b.id, { items: b.data.items, n: b.data.items.length }, client);
+    // Le vecchie aziende finte "Senza azienda" rimaste vuote: via assegnazione, scheda e task "Chiamare…" ancora aperti
+    const stillUsed = new Set(existing.map(c => c.aid));
+    let cleaned = 0;
+    for (const aid of oldAids) {
+      if (stillUsed.has(aid)) continue;
+      for (const col of ["assegna", "aziende"]) await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND id=$2 AND NOT deleted", [col, aid]);
+      cleaned += (await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true'", [aid])).rowCount;
+    }
+    // Fisso aziendale dal file (solo se l'azienda non ne ha già uno)
+    for (const [aid, f] of fissoByAid) {
+      const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [aid]);
+      const prevA = ar[0] ? ar[0].data : null;
+      if (prevA && prevA.fisso) continue;
+      await putDoc("aziende", aid, Object.assign({ aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, prevA || {}, { fisso: f.slice(0, 40) }), client);
+    }
     let queue = fresh.slice();
     let last = blocks[blocks.length - 1];
     let nextBlock = blocks.length;
@@ -530,7 +575,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const byId = new Map(us.map(u => ["u" + u.id, { name: u.name, attio_email: u.attio_email || (u.username.includes("@") ? u.username : null) }]));
     for (const t of newTasks) attio.onWrite({ col: "task", id: t.tid, prev: null, next: t.task, user: byId.get(t.uid) || null }).catch(e => console.error("attio enqueue", e.message));
   }
-  res.json({ ok: true, imported: fresh.length, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
+  res.json({ ok: true, imported: fresh.length, repaired, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------

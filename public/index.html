@@ -1686,7 +1686,7 @@ function adminExtraHTML(sub){
   return h;
 }
 let xlsxLib=null;
-function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej();}; document.head.appendChild(s); }); return xlsxLib; }
+function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej(new Error("non riesco a caricare il lettore Excel, riprova"));}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
   app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
@@ -1851,17 +1851,22 @@ const RX_SIC=/sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agr
 const RX_SAR=/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function rget(r,names){ for(const n of names){ const k=Object.keys(r).find(k=>k.trim().toLowerCase()===n); if(k&&String(r[k]).trim()!=="") return String(r[k]).trim(); } return ""; }
 function nextWorkday(){ const d=new Date(); if(d.getHours()>=17) d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); return ymd(d); }
+const AZ_COLS=["company name","company name for emails","company","azienda","nome azienda","ragione sociale","società","societa","organization","organization name","organisation","account","account name","impresa","ditta"];
+const WEBMAIL=/^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|libero|virgilio|alice|tin|tiscali|fastwebnet|email|inwind|aruba|pec|legalmail|tim)\./i;
+// Azienda del contatto: colonna azienda; se manca, dominio dell'email aziendale; altrimenti il contatto fa azienda a sé (mai un mucchio unico "Senza azienda")
+function impCompany(r){ const az=rget(r,AZ_COLS).replace(/^'+/,"").trim(); if(az) return az; const em=rget(r,["email","e-mail","mail"]).toLowerCase(); const dom=em.includes("@")?em.split("@")[1]:""; if(dom&&!WEBMAIL.test(dom)) return dom; const who=[rget(r,["first name","nome"]),rget(r,["last name","cognome"])].filter(Boolean).join(" "); return (who||em||"Contatto")+" (senza azienda)"; }
+function impHasCompanyCol(rows){ const ks=new Set(); rows.slice(0,50).forEach(r=>Object.keys(r).forEach(k=>ks.add(k.trim().toLowerCase()))); return AZ_COLS.some(c=>ks.has(c)); }
 function hasPlan(g){ return !!(g.camp||g.day||g.mom); }
 function planTxt(g){ if(!hasPlan(g)) return ""; return (g.camp?'<span class="camp">'+esc(g.camp)+'</span>':'')+[g.day?esc(fmtD(g.day)):"",g.mom||""].filter(Boolean).join(" · ")+(g.day&&!g.owner?' <span class="muted">(senza SDR: nessun task)</span>':''); }
 function setPlan(g,to,P){ g.owner=to; g.camp=P.camp; g.day=P.day; g.mom=P.mom; }
 function prepImport(fname,rows){
   const groups=new Map(); const emailUid=new Map(); (S.team||[]).forEach(t=>{});
   for(const r of rows){
-    const name=rget(r,["company name","company name for emails","company","azienda"])||"Senza azienda";
+    const name=impCompany(r);
     const key=name.trim().toLowerCase();
-    if(!groups.has(key)) groups.set(key,{key,name,n:0,tel:0,reg:"Altro",set:rget(r,["industry","settore"]),cit:rget(r,["city","città","citta"]),owner:"",hint:""});
+    if(!groups.has(key)) groups.set(key,{key,name,n:0,tel:0,reg:"Altro",set:rget(r,["industry","settore","categoria merceologica"]),cit:rget(r,["city","città","citta"]),owner:"",hint:""});
     const g=groups.get(key); g.n++; if(rget(r,["mobile phone","cellulare","phone","telefono"])) g.tel++;
-    const loc=rget(r,["address","indirizzo"])+" "+rget(r,["city","città","citta"]); if(g.reg==="Altro") g.reg=RX_SIC.test(loc)?"Sicilia":RX_SAR.test(loc)?"Sardegna":"Altro";
+    const loc=rget(r,["address","indirizzo"])+" "+rget(r,["city","città","citta"])+" "+rget(r,["regione","region","state"]); if(g.reg==="Altro") g.reg=RX_SIC.test(loc)?"Sicilia":RX_SAR.test(loc)?"Sardegna":"Altro";
     const oe=rget(r,["assegnato a","assegnata a","assigned to","owner","sdr"]).toLowerCase(); if(oe) g.hint=oe;
   }
   const existing=new Map(S.azList.map(a=>[a.nome.trim().toLowerCase(),a.aid]));
@@ -1891,6 +1896,7 @@ function renderImport(){
   const sdrs=(S.team||[]).filter(t=>t.active);
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
   h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
+  if(!impHasCompanyCol(I.rows)) h+='<div class="panel" style="border-left:4px solid #d97706"><b>Attenzione: nel file non trovo la colonna dell\'azienda.</b><div class="mini">Colonne lette: '+esc(Object.keys(I.rows[0]||{}).slice(0,25).join(", "))+'. Uso il dominio dell\'email come azienda; se il file ha la colonna con un altro nome, rinominala in «Company Name» e ricaricalo.</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
   for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(teamName(t.id))+': '+counts.get(t.id)+'</span>';
   h+='<span class="own free">Libere: '+free+'</span></div>';
@@ -1947,7 +1953,7 @@ function renderImport(){
     try{
       const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany});
       await CRM.sync(); S.imp=null;
-      toast("Import fatto: "+r.imported+" contatti nuovi, "+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
+      toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
       location.hash="#aziende";
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });
