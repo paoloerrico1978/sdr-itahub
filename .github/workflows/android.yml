@@ -25,6 +25,12 @@ jobs:
           KS_PATH: ${{ runner.temp }}/ponte.jks
           KS_ALIAS: ponte
         run: gradle -p android assembleRelease --no-daemon
+      - name: Verifica APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          $BT/zipalign -c -v -p 4 android/app/build/outputs/apk/release/app-release.apk | tail -3
+          $BT/aapt2 dump badging android/app/build/outputs/apk/release/app-release.apk | head -20
       - name: Pubblica l'APK sul ramo apk-build
         run: |
           mkdir out && cp android/app/build/outputs/apk/release/app-release.apk out/ponte-chiamate.apk
