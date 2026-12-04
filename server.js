@@ -237,14 +237,31 @@ app.get("/api/team", needUser, wrap(async (req, res) => {
 }));
 
 // Assegna (o libera, con uid null) un gruppo di aziende
+// Azienda assegnata a un SDR: i task aperti dell'import e del piano passano a lui, e l'azienda esce dai piani di Oggi degli altri
+async function moveCompanyWork(aid, uid, client) {
+  const q = client || pool; let n = 0;
+  const { rows: it } = await q.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%' OR id LIKE 'pl\\_%')", [aid]);
+  for (const t of it) if (t.data.by !== uid) { await putDoc("task", t.id, Object.assign({}, t.data, { by: uid }), client); n++; }
+  const oggi = new Date(Date.now() + 3600e3).toISOString().slice(0, 10);
+  const { rows: og } = await q.query("SELECT id,data FROM docs WHERE col='oggi' AND NOT deleted AND data->'aziende' ? $1 AND data->>'day' >= $2 AND data->>'uid' <> $3", [aid, oggi, uid]);
+  for (const o of og) { await putDoc("oggi", o.id, Object.assign({}, o.data, { aziende: (o.data.aziende || []).filter(x => x !== aid) }), client); n++; }
+  return n;
+}
+// una tantum: sistema le aziende già riassegnate prima di questa regola
+async function fixRiassegnate(key = "fix_riassegnate_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows } = await pool.query("SELECT id,data->>'uid' uid FROM docs WHERE col='assegna' AND NOT deleted AND COALESCE(data->>'uid','')<>''");
+  const fixed = [];
+  for (const r of rows) { const n = await moveCompanyWork(r.id, r.uid, null); if (n) fixed.push(r.id); }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), fixed })]);
+  console.log("aziende riassegnate sistemate: " + fixed.join(", "));
+}
 async function assignMany(aids, uid, by, client, plan) {
   for (const aid of aids) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
     if (uid) {
       await putDoc("assegna", aid, Object.assign({ uid, at: new Date().toISOString(), by }, plan || {}), client);
-      // i task nati dall'import (Azione futura) aperti su questa azienda passano all'SDR assegnato
-      const { rows: it } = await client.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%')", [aid]);
-      for (const t of it) if (t.data.by !== uid) await putDoc("task", t.id, Object.assign({}, t.data, { by: uid }), client);
+      await moveCompanyWork(aid, uid, client);
     }
     else await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]);
   }
@@ -945,7 +962,7 @@ async function fixBucket(key = "fix_bucket_aziende_20261204") {
   console.log("fix bucket: " + rows.length + " schede");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
