@@ -175,6 +175,7 @@ async function onWrite({ col, id, prev, next, user }) {
   if ((col === "stato" || col === "aziende") && next) {
     const before = (prev && prev.storico) || []; const after = next.storico || [];
     for (const ev of after.slice(before.length)) {
+      if (ev.tipo === "click") continue; // il clic sul numero è solo un'attività in Ponte, non va su Attio
       if (col === "stato") await enqueue("contact_event", { cid: id, ev, user: u });
       else await enqueue("company_event", { aid: id, ev, user: u });
     }
