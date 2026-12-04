@@ -224,7 +224,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: tp } = await pool.query("SELECT split_part(id,'_',1) pre, data->>'by' uid, (data->>'fatto') fatto, (data->>'cid' IS NOT NULL) concid, count(*)::int n FROM docs WHERE col='task' AND NOT deleted GROUP BY 1,2,3,4 ORDER BY 1");
     const { rows: ac } = await pool.query("SELECT count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted");
     const { rows: sh } = await pool.query("SELECT count(*) FILTER (WHERE e->>'esito'='ric')::int ric, count(*) FILTER (WHERE e->>'richiamo' IS NOT NULL)::int conData, count(*) FILTER (WHERE COALESCE(e->>'azione','')<>'')::int conAzione, count(*)::int tot FROM docs, jsonb_array_elements(data->'storico') e WHERE col='stato' AND NOT deleted AND (e->>'imp')='true'");
-    res.json({ blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    const { rows: cd } = await pool.query("SELECT user_id, created_at, last_seen FROM calllog_devices ORDER BY id").catch(() => ({ rows: [] }));
+    const { rows: cl } = await pool.query("SELECT count(*)::int n FROM calllog").catch(() => ({ rows: [{ n: null }] }));
+    res.json({ appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");

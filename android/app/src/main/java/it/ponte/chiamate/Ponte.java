@@ -89,7 +89,7 @@ final class Ponte {
         } catch (PonteError e) {
             if (e.code == 401) { p.edit().remove("token").apply(); return save(c, "Collegamento scaduto: rientra con email e password"); }
             return save(c, "Errore: " + e.getMessage());
-        } catch (Exception e) { return save(c, "Nessuna connessione, riprovo più tardi"); }
+        } catch (Exception e) { return save(c, "Invio non riuscito, riprovo più tardi (" + e + ")"); }
     }
 
     static String save(Context c, String msg) {

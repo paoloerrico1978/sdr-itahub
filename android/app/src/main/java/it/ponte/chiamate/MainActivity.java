@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
                 v.setEnabled(false); msg.setText("Accesso in corso…");
                 new Thread(() -> {
                     String err = null;
-                    try { Ponte.pair(this, user, pass); } catch (Ponte.PonteError e) { err = e.getMessage(); } catch (Exception e) { err = "Nessuna connessione a Ponte"; }
+                    try { Ponte.pair(this, user, pass); } catch (Ponte.PonteError e) { err = e.getMessage(); } catch (Exception e) { err = "Errore durante l'accesso: " + e; }
                     final String fe = err;
                     runOnUiThread(() -> { if (fe != null) { msg.setText(fe); v.setEnabled(true); } else { draw(); askPermission(); } });
                 }).start();
