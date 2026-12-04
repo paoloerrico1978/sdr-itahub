@@ -1951,7 +1951,7 @@ function renderImport(){
     const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
     const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
-      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany});
+      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2});
       await CRM.sync(); S.imp=null;
       toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
       location.hash="#aziende";

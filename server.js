@@ -404,6 +404,8 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
 app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
   if (!rows || !rows.length) return res.status(400).json({ error: "Nessuna riga da importare" });
+  // pagina aperta da prima dell'aggiornamento: raggrupperebbe le aziende in modo diverso dal server
+  if (req.body.v !== 2) return res.status(409).json({ error: "Ponte è stato aggiornato: ricarica la pagina (Cmd+Maiusc+R) e rifai l'import" });
   const { rows: blocks } = await pool.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
   const existing = []; blocks.forEach(b => existing.push(...(b.data.items || [])));
   let maxC = 0, maxA = 0; const aidByName = new Map(); const seen = new Set();
