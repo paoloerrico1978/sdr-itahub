@@ -165,6 +165,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
 .tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.nadd{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.nadd textarea{min-height:64px}.notes{display:flex;flex-direction:column;gap:8px}.note-r{border:1px solid var(--line);border-left:3px solid var(--accent,#783afb);border-radius:10px;padding:9px 12px;background:var(--surface)}.note-r .nh{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}.note-r .nh b{color:var(--text,inherit)}.note-r .nt{white-space:pre-wrap;margin-top:4px}@media (max-width:640px){.nadd{grid-template-columns:1fr}}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.tdh{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit;font:inherit}.tdh h2{margin:0}.tdc{width:14px;color:var(--muted)}.tday:not(.open){padding-top:12px;padding-bottom:12px}
 .item.hl{outline:2px solid var(--accent,#783afb);outline-offset:-2px;background:color-mix(in srgb,var(--accent,#783afb) 6%,transparent)}
 .tedit{grid-column:1/-1;display:grid;grid-template-columns:2fr 1.4fr 1fr 1.3fr;gap:8px 10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg,transparent)}.tedit .lbl{display:flex;flex-direction:column;gap:4px;font-size:12px}.tedit-h{grid-column:1/-1;font-weight:600}.tedit-b{grid-column:1/-1;display:flex;gap:8px}.task .tprev{grid-column:1/-1}
 @media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
@@ -1571,14 +1572,19 @@ function renderTaskPage(){
   for(const x of list){ const t=x[1]; const k=!t.fatto&&t.giorno<day?"late":t.giorno; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(x); }
   const keys=[...groups.keys()].sort((a,b)=>a==="late"?-1:b==="late"?1:a.localeCompare(b));
   if(!list.length) h+='<div class="panel muted">Nessun task trovato con questi filtri.</div>';
+  // giorni chiusi: si vede solo il giorno con il numero di task, un click apre la lista (con una ricerca attiva si aprono tutti)
+  const OPEN=S.tDayOpen||(S.tDayOpen=new Set()); const searching=!!((F.q||"").trim()||F.day);
+  if(keys.length>1) h+='<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn mini" id="tdAll">Apri tutti</button><button class="btn mini" id="tdNone">Chiudi tutti</button></div>';
   let shown=0;
   for(const k of keys){
-    if(shown>=400) break;
-    const arr=groups.get(k).slice(0,400-shown); shown+=arr.length;
-    const title=k==="late"?'<span style="color:var(--bad)">In ritardo</span>':(k===day?"Oggi":esc(fmtD(k)));
-    h+='<div class="panel stack"><div class="sec-t"><h2>'+title+'</h2><span class="muted mini">'+groups.get(k).length+' task</span></div><div class="list">'+arr.map(([id,t])=>taskRow(id,t)).join("")+'</div></div>';
+    const n=groups.get(k).length; const open=searching||OPEN.has(k);
+    const title=k==="late"?'<span style="color:var(--bad)">In ritardo</span>':(k===day?"Oggi · "+esc(fmtD(k)):esc(fmtD(k)));
+    const nDone=groups.get(k).filter(x=>x[1].fatto).length;
+    h+='<div class="panel stack tday'+(open?' open':'')+'"><button type="button" class="tdh" data-tday="'+esc(k)+'" aria-expanded="'+open+'"><span class="tdc">'+(open?'▾':'▸')+'</span><h2>'+title+'</h2><span class="muted mini">'+n+' task'+(nDone?' · '+nDone+' fatti':'')+'</span></button>';
+    if(open&&shown<400){ const arr=groups.get(k).slice(0,400-shown); shown+=arr.length; h+='<div class="list">'+arr.map(([id,t])=>taskRow(id,t)).join("")+'</div>'; }
+    h+='</div>';
   }
-  if(list.length>400) h+='<div class="muted mini">Mostrati 400 task su '+list.length+': restringi la ricerca.</div>';
+  if(shown>=400) h+='<div class="muted mini">Mostrati i primi 400 task: chiudi qualche giorno o restringi la ricerca.</div>';
   h+='</div>';
   app.innerHTML=h;
   $("#fWho").value=F.who; $("#fCamp").value=F.camp; $("#fSt").value=F.st; $("#fDay").value=F.day||""; $("#fQ").value=F.q||"";
@@ -1588,6 +1594,9 @@ function renderTaskPage(){
   $("#fDay").addEventListener("change",e=>{F.day=e.target.value;renderTaskPage();});
   let qt; $("#fQ").addEventListener("input",e=>{ F.q=e.target.value; clearTimeout(qt); qt=setTimeout(()=>{ renderTaskPage(); const i=$("#fQ"); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); });
   $("#fReset").addEventListener("click",()=>{ Object.assign(F,{who:"mine",camp:"",st:"open",q:"",day:""}); renderTaskPage(); });
+  app.querySelectorAll("[data-tday]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.tday; if(S.tDayOpen.has(k)) S.tDayOpen.delete(k); else S.tDayOpen.add(k); renderTaskPage(); }));
+  const ta=$("#tdAll"); if(ta) ta.addEventListener("click",()=>{ keys.forEach(k=>S.tDayOpen.add(k)); renderTaskPage(); });
+  const tn=$("#tdNone"); if(tn) tn.addEventListener("click",()=>{ S.tDayOpen.clear(); renderTaskPage(); });
   wireTasks(null);
 }
 
