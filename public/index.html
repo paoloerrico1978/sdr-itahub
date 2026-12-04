@@ -1252,9 +1252,9 @@ function planRank(t){
   return r;
 }
 function taskWorked(t){ return tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,today())&&!t.fatto; }
-function dayPlan(){
-  const day=today(); const D=new Date(); const nowM=D.getHours()*60+D.getMinutes();
-  const mine=[...allTasks()].filter(([id,t])=>t.by===S.uid&&!(!t.fatto&&t.aid&&isChiusa(t.aid))&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day)));
+function dayPlan(uid){
+  uid=uid||S.uid; const day=today(); const D=new Date(); const nowM=D.getHours()*60+D.getMinutes();
+  const mine=[...allTasks()].filter(([id,t])=>t.by===uid&&!(!t.fatto&&t.aid&&isChiusa(t.aid))&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day)));
   const done=mine.filter(([id,t])=>t.fatto||taskWorked(t)), open=mine.filter(([id,t])=>!t.fatto&&!taskWorked(t));
   const step=60/PLAN.per; const out=[];
   // minuti di lavoro disponibili (da adesso, se la giornata è iniziata)
@@ -1277,14 +1277,15 @@ function dayPlan(){
   const doneItems=done.map(([id,t])=>({id,t,done:true,m:t.fattoAt?(new Date(t.fattoAt).getHours()*60+new Date(t.fattoAt).getMinutes()):null}));
   return {items:out,done:doneItems,cap:slots.length,nowM,step};
 }
-function planPanel(){
-  const P=dayPlan(); const day=today();
+function planPanel(uid){
+  uid=uid||S.uid; const me=uid===S.uid;
+  const P=dayPlan(uid); const day=today();
   const nOpen=P.items.length, nDone=P.done.length;
   const over=P.items.filter(x=>x.m==null).length;
   const need=Math.max(0,P.cap-nOpen);
-  let h='<div class="panel stack"><div class="toolbar"><h2>Il mio piano di oggi</h2><span class="muted mini">'+PLAN.per+' chiamate l\'ora · '+nDone+' fatte · '+nOpen+' da fare</span>'+(nOpen?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare</a>':'')+'</div>';
-  if(!nOpen&&!nDone) return h+'<div class="muted">Nessuna chiamata in programma. Prepara il piano qui sopra.</div></div>';
-  if(need>0&&S.canWrite&&P.cap>0) h+='<div class="banner">Per stare a '+PLAN.per+' chiamate l\'ora fino alle '+PLAN.slots[1][1]+' ne mancano '+need+'. <button class="btn mini" id="fillPlan">Aggiungi '+need+' aziende</button></div>';
+  let h='<div class="panel stack"><div class="toolbar"><h2>'+(me?'Il mio piano di oggi':'Piano di '+esc(teamName(uid)))+'</h2><span class="muted mini">'+PLAN.per+' chiamate l\'ora · '+nDone+' fatte · '+nOpen+' da fare</span>'+(nOpen&&me?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare</a>':'')+'</div>';
+  if(!nOpen&&!nDone) return h+'<div class="muted">'+(me?'Nessuna chiamata in programma. Prepara il piano qui sopra.':'Nessuna chiamata in programma oggi.')+'</div></div>';
+  if(me&&need>0&&S.canWrite&&P.cap>0) h+='<div class="banner">Per stare a '+PLAN.per+' chiamate l\'ora fino alle '+PLAN.slots[1][1]+' ne mancano '+need+'. <button class="btn mini" id="fillPlan">Aggiungi '+need+' aziende</button></div>';
   if(over) h+='<div class="banner">'+over+' chiamate non stanno nella giornata: restano in coda in fondo.</div>';
   const byH=new Map();
   for(const x of P.items){ const k=x.m==null?"oltre":m2hm(Math.floor(x.m/60)*60); if(!byH.has(k)) byH.set(k,[]); byH.get(k).push(x); }
@@ -1751,7 +1752,17 @@ function renderOggi(){
     else if(S.canWrite && mine.aziende.length<n) h+='<div class="banner">L\'obiettivo di oggi è ora '+n+' aziende. <button class="btn mini" id="fixList">Aggiorna il piano</button></div>';
   }
   h+='</div>';
-  if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+planPanel();
+  // admin e super admin: il piano di oggi di tutta la squadra, o di una persona
+  const ow=S.isOwner?(S.oggiWho||"all"):"me";
+  if(S.isOwner) h+='<div class="toolbar"><label class="lbl" for="oggiWho" style="margin:0">Piano di</label><select id="oggiWho" style="width:auto"><option value="all">Tutta la squadra</option><option value="me">Il mio</option>'+(S.team||[]).filter(t=>t.active&&t.id!==S.uid).map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+'</option>').join("")+'</select></div>';
+  let plans="";
+  if(ow==="all"){
+    const ids=[...new Set((S.team||[]).filter(t=>t.active).map(t=>t.id).concat([...allTasks().values()].filter(t=>!t.fatto&&t.giorno<=today()).map(t=>t.by).filter(Boolean)))];
+    const rows=ids.map(u=>({u,P:dayPlan(u)})).filter(x=>x.P.items.length||x.P.done.length).sort((a,b)=>teamName(a.u).localeCompare(teamName(b.u),"it"));
+    plans='<div class="panel stack"><h2>La squadra oggi</h2>'+(rows.length?'<div class="list">'+rows.map(x=>'<div class="item"><b>'+esc(teamName(x.u))+'</b><span class="mini">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></div>').join("")+'</div>':'<div class="muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>'
+      +rows.map(x=>planPanel(x.u)).join("");
+  } else plans=planPanel(ow==="me"?S.uid:ow);
+  if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+plans;
   h+='<div class="pager">'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+'<a class="btn" href="#task">Tutti i task</a></div>';
   h+='</div>';
   app.innerHTML=h;
@@ -1759,6 +1770,7 @@ function renderOggi(){
   const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
   const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
   const fp=$("#fillPlan"); if(fp) fp.addEventListener("click",()=>{ fp.disabled=true; const P=dayPlan(); buildList(true,Math.max(0,P.cap-P.items.length)); });
+  const ows=$("#oggiWho"); if(ows){ ows.value=ow; ows.addEventListener("change",()=>{ S.oggiWho=ows.value; renderOggi(); }); }
   const oq=$("#oggiQ"); if(oq){ oq.addEventListener("input",()=>{ S.oggiQ=oq.value; oggiFilter(); }); oggiFilter(); }
   wireTasks(null);
 }
@@ -1844,7 +1856,8 @@ function wireDemoEsito(){
 function renderTaskPage(){
   const F=S.taskFilter; const day=today(); const q=(F.q||"").trim().toLowerCase();
   const hay=t=>{ const c=t.cid?S.byId.get(t.cid):null, a=t.aid?S.az.get(t.aid):null; return [t.testo,t.campagna,t.chi,t.tel,t.em,c?nome(c):"",a?a.nome:"",c&&c.az||""].join(" ").toLowerCase(); };
-  let list=[...allTasks()].filter(([id,t])=>(F.who==="all"||t.by===S.uid)
+  if(S.isOwner&&!F.whoSet){ F.who="all"; F.whoSet=true; } // admin: di base i task di tutti
+  let list=[...allTasks()].filter(([id,t])=>(F.who==="all"||(F.who==="mine"?t.by===S.uid:t.by===F.who))
     &&(F.st==="all"||(F.st==="done"?t.fatto:!t.fatto))
     &&(!F.camp||(F.camp==="_"?!t.campagna:t.campagna===F.camp))
     &&(!F.day||t.giorno===F.day)
@@ -1853,7 +1866,7 @@ function renderTaskPage(){
   sortTasks(list);
   const nOpen=dialQueue().length;
   let h='<div class="stack"><div class="toolbar"><h1>Tutti i task</h1><span class="sp"></span>'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+(nOpen?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare ('+nOpen+')</a>':'')+'</div>';
-  h+='<div class="panel"><div class="tfil"><input type="search" id="fQ" placeholder="Cerca per motivazione, contatto, azienda…" aria-label="Cerca nei task"><input type="date" id="fDay" aria-label="Giorno"><select id="fSt" aria-label="Stato"><option value="open">Da fare</option><option value="done">Fatti (ultimi 7 gg)</option><option value="all">Tutti</option></select><select id="fWho" aria-label="Di chi"><option value="mine">I miei task</option><option value="all">Di tutti</option></select><select id="fCamp" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'<option value="_">Senza campagna</option></select><button class="btn mini" id="fReset">Azzera</button></div></div>';
+  h+='<div class="panel"><div class="tfil"><input type="search" id="fQ" placeholder="Cerca per motivazione, contatto, azienda…" aria-label="Cerca nei task"><input type="date" id="fDay" aria-label="Giorno"><select id="fSt" aria-label="Stato"><option value="open">Da fare</option><option value="done">Fatti (ultimi 7 gg)</option><option value="all">Tutti</option></select><select id="fWho" aria-label="Di chi"><option value="mine">I miei task</option><option value="all">Di tutti</option>'+(S.isOwner?(S.team||[]).filter(t=>t.active&&t.id!==S.uid).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join(""):'')+'</select><select id="fCamp" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'<option value="_">Senza campagna</option></select><button class="btn mini" id="fReset">Azzera</button></div></div>';
   const groups=new Map();
   for(const x of list){ const t=x[1]; const k=!t.fatto&&t.giorno<day?"late":t.giorno; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(x); }
   const keys=[...groups.keys()].sort((a,b)=>a==="late"?-1:b==="late"?1:a.localeCompare(b));
@@ -1879,7 +1892,7 @@ function renderTaskPage(){
   $("#fSt").addEventListener("change",e=>{F.st=e.target.value;renderTaskPage();});
   $("#fDay").addEventListener("change",e=>{F.day=e.target.value;renderTaskPage();});
   let qt; $("#fQ").addEventListener("input",e=>{ F.q=e.target.value; clearTimeout(qt); qt=setTimeout(()=>{ renderTaskPage(); const i=$("#fQ"); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); });
-  $("#fReset").addEventListener("click",()=>{ Object.assign(F,{who:"mine",camp:"",st:"open",q:"",day:""}); renderTaskPage(); });
+  $("#fReset").addEventListener("click",()=>{ Object.assign(F,{who:S.isOwner?"all":"mine",camp:"",st:"open",q:"",day:""}); renderTaskPage(); });
   app.querySelectorAll("[data-tday]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.tday; if(S.tDayOpen.has(k)) S.tDayOpen.delete(k); else S.tDayOpen.add(k); renderTaskPage(); }));
   const ta=$("#tdAll"); if(ta) ta.addEventListener("click",()=>{ keys.forEach(k=>S.tDayOpen.add(k)); renderTaskPage(); });
   const tn=$("#tdNone"); if(tn) tn.addEventListener("click",()=>{ S.tDayOpen.clear(); renderTaskPage(); });
