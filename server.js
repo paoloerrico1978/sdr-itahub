@@ -380,7 +380,8 @@ function pick(row, names) { for (const n of names) { const k = Object.keys(row).
 app.post("/api/contacts", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const aid = String(b.aid || "");
   const s = v => String(v || "").trim().slice(0, 200);
-  const c = { n: s(b.n), c: s(b.c), t: s(b.t), tel: s(b.tel), em: s(b.em) };
+  const c = { n: s(b.n), c: s(b.c), t: s(b.t), tel: s(b.tel), em: s(b.em), li: s(b.li) };
+  if (c.em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.em)) return res.status(400).json({ error: "Email non valida" });
   if (!c.n && !c.c) return res.status(400).json({ error: "Scrivi almeno nome o cognome" });
   const client = await pool.connect();
   try {

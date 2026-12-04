@@ -730,6 +730,11 @@ function renderAzienda(arg){
   h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=k==="chiusa"?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
+  if(S.canWrite&&k!=="chiusa"){
+    h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2>'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'</div>';
+    if(S.ncAz===aid) h+='<div class="anag-ed">'+[["n","Nome"],["c","Cognome"],["t","Ruolo"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]].map(([f,l])=>'<label class="lbl">'+l+'<input data-nc="'+f+'" maxlength="200"'+(f==="tel"?' inputmode="tel"':f==="em"?' inputmode="email"':'')+'></label>').join("")+'</div><div class="pager"><button class="btn pri" id="ncSave">Aggiungi contatto</button><button class="btn" id="ncX">Annulla</button></div>';
+    h+='</div>';
+  }
   h+='<div class="grid2"><div class="panel stack" id="aEsito"><h2>Esito azienda</h2>'+roBanner();
   if(k==="chiusa") h+='<div class="banner">Azienda chiusa'+(s.ultimo?' il '+esc(fmtDT(s.ultimo))+' da '+esc(whoFull(s.by)):'')+': non viene più proposta e i contatti non si esitano. Per riaprirla scegli “In lavorazione” e scrivi la nota.</div>';
   if(fa.esito==="chiusa"){ const ap=apertiAz(a); h+=ap.length?'<div class="banner">Per chiudere l\'azienda ogni contatto deve avere un esito negativo (Non interessato, No target, Referente non corretto, Numero errato, Numero privato). Ancora aperti: '+ap.map(c=>'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> ('+esc(labC(stC(c.id)))+')').join(", ")+'.</div>':'<div class="mini muted">Tutti i contatti hanno un esito negativo: puoi chiudere l\'azienda. Non verrà più proposta e i suoi task aperti si chiudono.</div>'; }
@@ -743,6 +748,16 @@ function renderAzienda(arg){
   h+=anagPanel("a",a,"a-"+aid,"Dati azienda",field("Nome",a.nome)+field("Settore",a.set)+field("Dipendenti",a.dip!=null?String(a.dip):"")+field("Sito web",a.web?a.web.replace(/^https?:\/\//,""):"",safeUrl(a.web))+field("LinkedIn",a.lia?a.lia.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(a.lia))+field("Città",a.cit)+field("Zona",a.ind)+field("Regione",a.reg));
   h+='</div>';
   app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a); wireFisso(aid); wireAnag("a",a,"a-"+aid);
+  { const D=S.ncDraft||(S.ncDraft={});
+    const o=$("#ncOpen"); if(o) o.addEventListener("click",()=>{ S.ncAz=aid; S.ncDraft={}; render(true); const f=app.querySelector("[data-nc]"); if(f) f.focus(); });
+    app.querySelectorAll("[data-nc]").forEach(i=>{ i.value=D[i.dataset.nc]||""; i.addEventListener("input",()=>D[i.dataset.nc]=i.value); });
+    const x=$("#ncX"); if(x) x.addEventListener("click",()=>{ S.ncAz=""; render(true); });
+    const sv=$("#ncSave"); if(sv) sv.addEventListener("click",async()=>{
+      sv.disabled=true;
+      try{ const r=await CRM.api("POST","/api/contacts",Object.assign({aid},D)); await CRM.sync(); S.ncAz=""; S.ncDraft={}; toast("Contatto aggiunto: "+nome(r.contact)); render(true); }
+      catch(e){ toast(e.message); sv.disabled=false; }
+    });
+  }
   const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
