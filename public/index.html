@@ -352,6 +352,7 @@ function render(force){
 function allEvents(){
   const out=[]; const seen=new Set();
   const push=(ev,kind,id)=>{
+    if(ev.imp) return; // storico arrivato dal file di import: non è attività di oggi
     if(ev.tipo==="chiamata"){ const k=kind+"|"+id+"|"+dayOf(ev.at); if(seen.has(k)) return; seen.add(k); }
     out.push({...ev,kind,id});
   };
@@ -1886,6 +1887,9 @@ const IMP_FIELDS=[
   ["city","Città",false,["city","città","citta","comune"]],
   ["regione","Regione",false,["regione","region","state"]],
   ["assegnato a","Assegnato a (email SDR)",false,["assegnato a","assegnata a","assigned to","owner","sdr"]],
+  ["note","Note (storico chiamate)",false,["note","notes","nota"]],
+  ["azione futura","Azione futura (esito)",false,["azione futura","esito","next action"]],
+  ["data azione futura","Data azione futura (richiamo)",false,["data azione futura","data richiamo","next action date"]],
 ];
 function impSig(cols){ return cols.map(c=>c.trim().toLowerCase()).sort().join("|"); }
 function startImportMap(fname,rows){
@@ -2026,7 +2030,7 @@ function renderImport(){
     try{
       const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2});
       await CRM.sync(); S.imp=null;
-      toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
+      toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+(r.storico?r.storico+" contatti con note/esito dal file, ":"")+(r.richiami?r.richiami+" richiami in agenda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
       location.hash="#aziende";
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });

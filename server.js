@@ -401,6 +401,16 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
 
+// Date del file: "2026-12-07", "07/12/2026", "03/12/2026 ORE 16:30", "04/12/2026 09:30", seriale Excel
+function parseImportDate(v) {
+  const t = String(v || "").trim(); if (!t) return { giorno: "", ora: "" };
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2})[:.](\d{2}))?/);
+  if (m) return { giorno: m[1] + "-" + m[2] + "-" + m[3], ora: m[4] ? m[4].padStart(2, "0") + ":" + m[5] : "" };
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:\D+?(\d{1,2})[:.](\d{2}))?/);
+  if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return { giorno: y + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0"), ora: m[4] ? m[4].padStart(2, "0") + ":" + m[5] : "" }; }
+  if (/^\d{5}(\.\d+)?$/.test(t)) { const d = new Date(Math.round((parseFloat(t) - 25569) * 864e5)); const iso = d.toISOString(); return { giorno: iso.slice(0, 10), ora: iso.slice(11, 16) === "00:00" ? "" : iso.slice(11, 16) }; }
+  return { giorno: "", ora: "" };
+}
 app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
   if (!rows || !rows.length) return res.status(400).json({ error: "Nessuna riga da importare" });
@@ -417,6 +427,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   }
   const blockOf = new Map(); blocks.forEach(b => (b.data.items || []).forEach(c => blockOf.set(c, b)));
   const noAz = new Map(); for (const c of existing) if (!c.az) noAz.set(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "")).toLowerCase(), c);
+  const histList = []; let histN = 0, ricN = 0;
   const oldAids = new Set(); const changedBlocks = new Set(); const fissoByAid = new Map(); let repaired = 0;
   const fresh = []; let skipped = 0;
   const { rows: urows } = await pool.query("SELECT id,username,attio_email FROM users WHERE active");
@@ -463,6 +474,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const regione = pick(r, ["regione", "region", "state"]);
     const fissoAz = pick(r, ["recapito telefonico", "telefono azienda", "company phone", "corporate phone"]).replace(/^'+/, "").trim();
     const realAz = !!c.az;
+    const hist = { nota: pick(r, ["note", "notes", "nota"]).slice(0, 4000), azione: pick(r, ["azione futura", "esito", "next action"]), data: pick(r, ["data azione futura", "data richiamo", "next action date"]) };
+    const hasHist = !!(hist.nota || hist.azione);
     const az2 = pick(r, ["company name"]); if (az2) c.az = az2;
     // Senza azienda: dominio dell'email aziendale, altrimenti il contatto fa azienda a sé (niente mucchio unico "Senza azienda")
     if (!c.az && (c.n || c.c || c.em)) { const dom = (c.em || "").toLowerCase().split("@")[1] || ""; c.az = dom && !/^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|libero|virgilio|alice|tin|tiscali|fastwebnet|email|inwind|aruba|pec|legalmail|tim)\./i.test(dom) ? dom : ([c.n, c.c].filter(Boolean).join(" ") || c.em || "Contatto") + " (senza azienda)"; }
@@ -480,6 +493,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const loc0 = (fix.ind || "") + " " + (fix.cit || "") + " " + regione; fix.reg = SICILIA.test(loc0) ? "Sicilia" : SARDEGNA.test(loc0) ? "Sardegna" : "Altro";
       if (fissoAz && !fissoByAid.has(fix.aid)) fissoByAid.set(fix.aid, fissoAz);
       changedBlocks.add(blockOf.get(fix)); repaired++;
+      if (hasHist) histList.push({ c: fix, h: hist });
       if (planByKey.has(nk0)) { planByAid.set(fix.aid, planByKey.get(nk0)); nameByAid.set(fix.aid, c.az); }
       if (chosen.has(nk0)) assignByAid.set(fix.aid, chosen.get(nk0));
       else if (assignAll && !assignByAid.has(fix.aid)) assignByAid.set(fix.aid, assignAll);
@@ -518,6 +532,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     maxC++; c.id = "c" + String(maxC).padStart(4, "0");
     for (const k of Object.keys(c)) if (c[k] === "") delete c[k];
     fresh.push(c);
+    if (hasHist) histList.push({ c, h: hist });
   }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
   const newTasks = []; let taskCount = 0;
@@ -569,6 +584,40 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       await putDoc("task", tid, task, client); taskCount++;
       if (!prev) newTasks.push({ tid, task, uid });
     }
+    // Storico dal file: "Note" diventa una nota del contatto, "Azione futura" il suo esito, "Data azione futura" il richiamo (con task per l'SDR)
+    const uidOfAid = async aid => { if (assignByAid.has(aid)) return assignByAid.get(aid); const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]); return (ar[0] && ar[0].data.uid) || null; };
+    for (const { c, h } of histList) {
+      const az = h.azione.toLowerCase();
+      const esito = /richiam|ricontatt|call ?back/.test(az) ? "ric" : /referente|non è lui|wrong person/.test(az) ? "nref" : /numero errato|errato|wrong number/.test(az) ? "err" : /non interess|not interest/.test(az) ? "no" : /demo/.test(az) ? "demo" : /interess/.test(az) ? "int" : /non risponde|no answer/.test(az) ? "nr" : "";
+      const noTarget = /target/.test(az);
+      const when = parseImportDate(h.data);
+      const { rows: sr } = await client.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [c.id]);
+      const prevS = sr[0] ? sr[0].data : {};
+      const storico = (prevS.storico || []).slice();
+      if (storico.some(e => e.imp && e.nota === (h.nota || undefined) && (e.azione || "") === h.azione)) continue; // già importato
+      const ev = { at: now, by, tipo: esito ? "feedback" : "nota", imp: true };
+      if (h.nota) ev.nota = h.nota; if (h.azione) ev.azione = h.azione; if (esito) ev.esito = esito;
+      if (esito === "ric" && when.giorno) ev.richiamo = when.giorno;
+      if (!ev.nota && !ev.esito) ev.nota = "Azione futura: " + h.azione;
+      storico.push(ev);
+      const doc = Object.assign({ cid: c.id, aid: c.aid, bucket: (parseInt(String(c.id).replace(/\D/g, ""), 10) || 0) % 4, esito: "", tentativi: 0, ultimo: "", by: null, richiamo: "", noCamp: {}, soppresso: false }, prevS, { storico });
+      if (esito) { doc.esito = esito; doc.richiamo = esito === "ric" ? (when.giorno || "") : ""; }
+      if (!doc.ultimo) { doc.ultimo = now; doc.by = by; }
+      await putDoc("stato", c.id, doc, client); histN++;
+      if (noTarget) {
+        const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [c.aid]);
+        const pa = ar[0] ? ar[0].data : { aid: c.aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null };
+        if (pa.esito !== "nt") await putDoc("aziende", c.aid, Object.assign({}, pa, { esito: "nt", storico: (pa.storico || []).concat([{ at: now, by, tipo: "feedback", esito: "nt", imp: true, nota: "Dal file: " + h.azione + (h.nota ? " · " + h.nota.slice(0, 300) : "") }]), ultimo: pa.ultimo || now }), client);
+      }
+      if (esito === "ric" && when.giorno) {
+        const uid = await uidOfAid(c.aid); if (!uid) continue;
+        const tid = "impric_" + c.id + "_" + when.giorno.replace(/-/g, "");
+        const { rows: tr } = await client.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]); if (tr[0]) continue;
+        const nomeC = [c.n, c.c].filter(Boolean).join(" ") || c.em || "contatto";
+        await putDoc("task", tid, { tipo: "richiama", testo: "Richiamare " + nomeC + (c.az ? " · " + c.az : ""), giorno: when.giorno, ora: when.ora, momento: when.ora && when.ora >= "13:00" ? "pomeriggio" : "mattina", campagna: "", fatto: false, by: uid, assegnatoDa: by, creato: now, aid: c.aid, cid: c.id, noAttio: true, import: true }, client);
+        ricN++;
+      }
+    }
     await client.query("COMMIT");
   } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   // I task nuovi vanno anche su Attio, assegnati all'SDR
@@ -577,7 +626,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const byId = new Map(us.map(u => ["u" + u.id, { name: u.name, attio_email: u.attio_email || (u.username.includes("@") ? u.username : null) }]));
     for (const t of newTasks) attio.onWrite({ col: "task", id: t.tid, prev: null, next: t.task, user: byId.get(t.uid) || null }).catch(e => console.error("attio enqueue", e.message));
   }
-  res.json({ ok: true, imported: fresh.length, repaired, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
+  res.json({ ok: true, imported: fresh.length, repaired, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
