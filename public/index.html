@@ -165,6 +165,7 @@ a.phone{color:var(--fg);text-decoration:none}
 .task .late{color:var(--bad);font-weight:600}
 .tform{display:grid;grid-template-columns:150px 1fr 160px 140px 120px 110px;gap:8px}
 .tform2{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:8px;margin-top:8px}.tprev{font-size:13px;margin-top:6px}.nadd{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.nadd textarea{min-height:64px}.notes{display:flex;flex-direction:column;gap:8px}.note-r{border:1px solid var(--line);border-left:3px solid var(--accent,#783afb);border-radius:10px;padding:9px 12px;background:var(--surface)}.note-r .nh{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}.note-r .nh b{color:var(--text,inherit)}.note-r .nt{white-space:pre-wrap;margin-top:4px}@media (max-width:640px){.nadd{grid-template-columns:1fr}}.tprev:empty{display:none}.tform2 input,.tedit input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.item.hl{outline:2px solid var(--accent,#783afb);outline-offset:-2px;background:color-mix(in srgb,var(--accent,#783afb) 6%,transparent)}
 .tedit{grid-column:1/-1;display:grid;grid-template-columns:2fr 1.4fr 1fr 1.3fr;gap:8px 10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg,transparent)}.tedit .lbl{display:flex;flex-direction:column;gap:4px;font-size:12px}.tedit-h{grid-column:1/-1;font-weight:600}.tedit-b{grid-column:1/-1;display:flex;gap:8px}.task .tprev{grid-column:1/-1}
 @media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
@@ -649,7 +650,7 @@ function renderAzienda(arg){
     h+='<div class="pager"><a href="#oggi" class="btn mini">← Oggi</a><span class="sp"></span><span class="mini muted">Piano: '+(j+1)+' di '+D.ids.length+' · '+openN+' da fare</span>'
       +(pp?'<a class="btn mini" href="'+esc(planHref(pp))+'">◀ Prec.</a>':'<button class="btn mini" disabled>◀ Prec.</button>')
       +(nn?'<a class="btn mini" href="'+esc(planHref(nn))+'">Succ. ▶</a>':'<a class="btn mini" href="#lavora/fine">Fine ▶</a>')+'</div>';
-    h+='<div class="banner">'+tipoTag(pt)+(pt.campagna?'<span class="camp">'+esc(pt.campagna)+'</span>':'')+esc(pt.testo)+(pt.fatto?' · <b>fatto</b>':' · esita i contatti qui sotto, poi l\'azienda: il task si chiude col salvataggio dell\'esito azienda')+'</div>';
+    h+='<div class="banner">'+tipoTag(pt)+(pt.campagna?'<span class="camp">'+esc(pt.campagna)+'</span>':'')+esc(pt.testo)+(pt.fatto?' · <b>fatto</b>':(pt.cid&&S.byId.has(pt.cid)?' · esita '+esc(nome(S.byId.get(pt.cid)))+' (è in cima, evidenziato): il task si chiude col suo esito':' · esita i contatti qui sotto, poi l\'azienda: il task si chiude col salvataggio dell\'esito azienda'))+'</div>';
   } else
   h+='<div class="pager"><a href="#aziende" class="btn mini">← Aziende</a><span class="sp"></span>'
     +(prev?'<a class="btn mini" href="#a-'+esc(prev.aid)+'">◀ Azienda prec.</a>':'<button class="btn mini" disabled>◀ Azienda prec.</button>')
@@ -659,7 +660,7 @@ function renderAzienda(arg){
   h+=fissoBox(aid,s);
   h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
-  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+prioSort(a.contacts.filter(c=>!isSopp(c.id))).map(c=>contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>')).join("")+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   h+='<div class="grid2"><div class="panel stack" id="aEsito"><h2>Esito azienda</h2>'+roBanner();
   h+='<div><div class="lbl" style="margin-bottom:8px">Esito azienda</div><div class="chips" id="chips">'+ESITI_A.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div></div>';
   h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
@@ -1275,6 +1276,9 @@ async function quickSave(c,a,k,nota){
     await writeStato(c,ev,prev=>{ if(k==="nota") return prev.ultimo?{}:{ultimo:now,by:S.uid||null}; const x={esito:k,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:k==="ric"?Q.ric:""}; if(k==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
     if(k==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,ora:Q.ricOra||"",momento:Q.ricOra&&Q.ricOra>="13:00"?"pomeriggio":"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
     S.qk={cid:"",mode:"",ric:"",nota:""}; saving=false;
+    // aperta dal piano per richiamare questo contatto: l'esito chiude il task
+    const rt=route(); const ptid=rt.startsWith("a-")?rt.split("/")[1]:null; const pt=ptid?allTasks().get(ptid):null;
+    if(k!=="nota"&&pt&&!pt.fatto&&pt.cid===c.id){ await closeTask(ptid); toast(nome(c)+": "+labC(k)+" · task chiuso"); render(true); return; }
     toast(nome(c)+": "+(k==="nota"?"nota salvata":labC(k)));
     render(true);
   }catch(e){ saving=false; failSave(e); }
@@ -1297,7 +1301,8 @@ function taskContacts(t){
   if(fc0){ list=list.filter(c=>c.id!==fc0.id); list.unshift(fc0); }
   return {a,list};
 }
-function planHref(tid){ const t=allTasks().get(tid); return t&&tipoOf(t)==="azienda"&&t.aid&&S.az.has(t.aid)?"#a-"+t.aid+"/"+tid:"#lavora/"+tid; }
+// I task del piano legati a un'azienda (chiamare l'azienda, richiamare un contatto, ecc.) si aprono nella scheda azienda
+function planHref(tid){ const t=allTasks().get(tid); return t&&t.aid&&S.az.has(t.aid)&&tipoOf(t)!=="sopprimere"?"#a-"+t.aid+"/"+tid:"#lavora/"+tid; }
 function nextOpen(D,from){ for(let j=from+1;j<D.ids.length;j++){ const t=allTasks().get(D.ids[j]); if(t&&!t.fatto) return D.ids[j]; } return null; }
 function renderLavora(tid){
   const D=S.dl||(S.dl={ids:[],st:{}});
@@ -1309,7 +1314,7 @@ function renderLavora(tid){
     app.innerHTML='<div class="panel empty"><h2>Nessun task da fare adesso 🎉</h2><p>'+done+' task chiusi oggi.</p><p><a class="btn pri" href="#oggi">Torna a Oggi</a></p></div>'; return;
   }
   const t=allTasks().get(tid);
-  if(t&&tipoOf(t)==="azienda"&&t.aid&&S.az.has(t.aid)){ location.replace("#a-"+t.aid+"/"+tid); return; }
+  if(t&&planHref(tid)!=="#lavora/"+tid){ location.replace(planHref(tid)); return; }
   if(!t){ app.innerHTML='<div class="panel empty"><h2>Task non trovato</h2><p><a href="#oggi">Torna a Oggi</a></p></div>'; return; }
   const i=D.ids.indexOf(tid); const prev=D.ids[i-1], next=D.ids[i+1];
   const openN=D.ids.filter(id=>{ const x=allTasks().get(id); return x&&!x.fatto; }).length;
