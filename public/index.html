@@ -2264,6 +2264,15 @@ function renderImport(){
   });
 }
 
+// ---------- nuova versione di Ponte: la pagina si ricarica da sola appena non stai scrivendo ----------
+window.addEventListener("ponte-nuova-versione",()=>{
+  const scrivendo=()=>[...document.querySelectorAll("textarea,input[type=text],input:not([type])")].some(el=>el.value&&el.value.trim()&&el.id!=="q"&&!el.closest(".toolbar"))||saving;
+  let last=Date.now(); ["keydown","input","pointerdown"].forEach(ev=>document.addEventListener(ev,()=>last=Date.now(),true));
+  if(!document.getElementById("newVer")){ const d=document.createElement("div"); d.id="newVer"; d.className="banner"; d.style.cssText="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.18)";
+    d.innerHTML='<span>Ponte è stato aggiornato</span><button class="btn mini pri" type="button">Ricarica</button>'; d.querySelector("button").addEventListener("click",()=>location.reload()); document.body.appendChild(d); }
+  const t=setInterval(()=>{ if(document.hidden||(Date.now()-last>20000&&!scrivendo())){ clearInterval(t); location.reload(); } },5000);
+});
+
 // ---------- Apollo: nuove aziende (admin) ----------
 const APZ_EMP=[["1,10","1-10"],["11,50","11-50"],["51,200","51-200"],["201,500","201-500"],["501,1000","501-1000"],["1001,100000","oltre 1000"]];
 const APZ_LOC=[["Sicily, Italy","Sicilia"],["Sardinia, Italy","Sardegna"]];

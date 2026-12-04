@@ -322,12 +322,14 @@ app.post("/api/users/:id/invite", needAdmin, wrap(async (req, res) => {
 
 // ---------- dati ----------
 // Sincronizzazione: tutti i documenti cambiati dopo `since`
+// versione dell'app: cambia a ogni deploy, le pagine aperte si ricaricano da sole
+const APP_VER = require("crypto").createHash("md5").update(["index.html", "shim.js"].map(f => { try { return require("fs").readFileSync(path.join(__dirname, "public", f)); } catch (e) { return ""; } }).join("|")).digest("hex").slice(0, 12);
 app.get("/api/sync", needUser, wrap(async (req, res) => {
   const since = parseInt(req.query.since, 10) || 0;
   const { rows } = await pool.query(
     `SELECT col,id,data,deleted,seq FROM docs WHERE seq>$1 ${since === 0 ? "AND NOT deleted" : ""} ORDER BY seq LIMIT 20000`, [since]);
   const max = rows.length ? rows[rows.length - 1].seq : since;
-  res.json({ seq: Number(max), docs: rows.map(r => ({ col: r.col, id: r.id, data: r.data, deleted: r.deleted })) });
+  res.json({ ver: APP_VER, seq: Number(max), docs: rows.map(r => ({ col: r.col, id: r.id, data: r.data, deleted: r.deleted })) });
 }));
 
 function canWrite(req, col) {
@@ -781,8 +783,8 @@ app.get("/imposta-password", (req, res) => res.sendFile(path.join(pub, "password
 app.get("/login", (req, res) => req.user ? res.redirect("/") : res.sendFile(path.join(pub, "login.html")));
 app.get("/telefono", (req, res) => req.user ? res.sendFile(path.join(pub, "telefono.html")) : res.redirect("/login?dopo=telefono"));
 app.get("/sw.js", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.setHeader("Service-Worker-Allowed", "/"); res.sendFile(path.join(pub, "sw.js")); });
-app.get("/", (req, res) => req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"));
-app.use(express.static(pub, { index: false, maxAge: "5m", setHeaders: (res, p) => { if (p.endsWith(".apk")) res.setHeader("Content-Disposition", "attachment; filename=\"ponte-chiamate.apk\""); } }));
+app.get("/", (req, res) => { res.setHeader("Cache-Control", "no-cache"); req.user ? res.sendFile(path.join(pub, "index.html")) : res.redirect("/login"); });
+app.use(express.static(pub, { index: false, maxAge: "5m", setHeaders: (res, p) => { if (/\.(html|js)$/.test(p)) res.setHeader("Cache-Control", "no-cache"); if (p.endsWith(".apk")) res.setHeader("Content-Disposition", "attachment; filename=\"ponte-chiamate.apk\""); } }));
 app.use((err, req, res, next) => { console.error(err); res.status(err.status && err.status < 600 ? err.status : 500).json({ error: err.status ? err.message : "Errore del server" }); });
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: "Errore del server" }); });
 

@@ -48,6 +48,7 @@
         const cols = new Set();
         for (const d of j.docs) { cols.add(d.col); if (d.deleted) colMap(d.col).delete(d.id); else colMap(d.col).set(d.id, d.data); }
         seq = j.seq; ready = true;
+        if (j.ver) { if (!sync.ver) sync.ver = j.ver; else if (j.ver !== sync.ver && !sync.nuova) { sync.nuova = true; try { window.dispatchEvent(new Event("ponte-nuova-versione")); } catch (e) {} } }
         const first = !notify.first; notify.first = true;
         if (first) notify(null); else if (cols.size) notify(cols);
       } catch (e) { if (e.code !== "unauthenticated") console.warn("sync", e.message); }
