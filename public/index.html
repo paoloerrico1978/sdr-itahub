@@ -284,7 +284,7 @@ function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.nam
 function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+(t.role!=="sdr"?" · "+(t.role==="superadmin"?"super admin":"admin"):"")+'</option>').join(""); }
 function ownerTag(aid){ const o=ownerOf(aid); if(!o) return '<span class="own free">libera</span>'; return '<span class="own'+(o===S.uid?' me':'')+'">👤 '+esc(o===S.uid?"tua":teamName(o))+'</span>'; }
 
-const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",st:"open",q:"",day:""},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
+const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),statoRaw:new Map(),astatoRaw:new Map(),assignRaw:new Map(),assignAll:new Map(),ctxCamp:{},campFilter:"",soppAny:new Set(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",st:"open",q:"",day:""},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
   fa:{q:"",st:"",reg:"",tel:false,own:"",show:40},sel:new Set(), fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
 try{ const v=JSON.parse(localStorage.getItem("crm-f2")||"null"); if(v){ Object.assign(S.fa,v.fa||{},{show:40}); Object.assign(S.fc,v.fc||{},{show:50}); } }catch(e){}
 function saveF(){ try{ localStorage.setItem("crm-f2",JSON.stringify({fa:S.fa,fc:S.fc})); }catch(e){} }
@@ -313,7 +313,64 @@ function isPrio(c){ return ruoli(c).length>0; }
 function ruoliTag(c){ return ruoli(c).map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""); }
 function azPrio(a){ return !!(a&&a.contacts.some(c=>isPrio(c)&&!isSopp(c.id))); }
 function prioSort(list){ return list.slice().sort((x,y)=>(isPrio(y)?1:0)-(isPrio(x)?1:0)); }
-function bucketOf(id){ return (parseInt(id.replace(/\D/g,""),10)||0)%BUCKETS; }
+function bucketOf(id){ return (parseInt(baseOf(id).replace(/\D/g,""),10)||0)%BUCKETS; }
+// ---------- campagne: la stessa azienda può essere lavorata su più campagne, ognuna con il suo SDR, stato ed esiti ----------
+// Documenti per campagna: stato/<cid>@<camp>, aziende/<aid>@<camp>, assegna/<aid>@<camp>. aziende/<aid> resta condiviso (fisso).
+function slugC(n){ return String(n||"Generale").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"generale"; }
+function baseOf(id){ return String(id).split("@")[0]; }
+function campName(k){ const c=campagne().find(x=>slugC(x)===k); return c||(k==="generale"?"Generale":k); }
+function campOf(aid){
+  const ctx=S.ctxCamp&&S.ctxCamp[aid]; if(ctx) return ctx;
+  const L=(S.assignAll&&S.assignAll.get(aid))||[];
+  if(!S.isOwner){ const m=L.find(a=>a.uid===S.uid); if(m) return m.camp; }
+  else if(S.campFilter) return S.campFilter;
+  return L.length?L[0].camp:"generale";
+}
+function sidC(c){ return c.id+"@"+campOf(c.aid); }
+function sidA(aid){ return aid+"@"+campOf(aid); }
+function campKeys(){ const ks=new Set(campagne().map(slugC)); for(const L of (S.assignAll||new Map()).values()) for(const a of L) ks.add(a.camp); ks.add("generale"); return [...ks]; }
+function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return L.length>0&&!L.some(a=>a.uid===S.uid); }
+// viste per chi guarda: per ogni azienda la campagna "di contesto" (la mia, o quella scelta dall'admin)
+function derive(){
+  if(!S.assignRaw) return;
+  const all=new Map();
+  for(const [id,a] of S.assignRaw){ if(!a||!a.uid) continue; const aid=a.aid||baseOf(id); const camp=id.includes("@")?id.split("@")[1]:slugC(a.campagna); if(!all.has(aid)) all.set(aid,[]); all.get(aid).push(Object.assign({},a,{aid,camp})); }
+  S.assignAll=all;
+  const asg=new Map(); for(const [aid,L] of all){ const k=campOf(aid); const m=L.find(a=>a.camp===k); if(m) asg.set(aid,m); }
+  S.assign=asg;
+  const st=new Map(), sopp=new Set();
+  for(const [id,d] of S.statoRaw){ if(!d) continue; const i=id.indexOf("@"); const cid=i<0?id:id.slice(0,i); if(d.soppresso) sopp.add(cid); if(i<0){ continue; } const c=S.byId.get(cid); if(c&&id.slice(i+1)===campOf(c.aid)) st.set(cid,d); }
+  for(const [id,d] of S.statoRaw) if(id.indexOf("@")<0&&!st.has(id)) st.set(id,d); // dati di prima delle campagne
+  S.stato=st; S.soppAny=sopp;
+  const as=new Map();
+  for(const [id,d] of S.astatoRaw) if(id.indexOf("@")<0) as.set(id,Object.assign({},d));
+  for(const [id,d] of S.astatoRaw){ const i=id.indexOf("@"); if(i<0) continue; const aid=id.slice(0,i); if(id.slice(i+1)!==campOf(aid)) continue; const sh=as.get(aid)||{}; as.set(aid,Object.assign({},sh,d,{fisso:sh.fisso||d.fisso||""})); }
+  S.astato=as;
+}
+// scheda azienda: le campagne di questa azienda (admin: tutte, con cambio; SDR: le sue)
+function campPanel(aid){
+  const L=(S.assignAll.get(aid)||[]).filter(a=>S.isOwner||a.uid===S.uid); const cur=campOf(aid);
+  if(!S.isOwner&&L.length<2) return "";
+  let h='<div><div class="lbl" style="margin-bottom:6px">Campagne su questa azienda</div><div class="chips" id="campChips">';
+  const seen=new Set();
+  for(const a of L){ seen.add(a.camp); const st=S.astatoRaw.get(aid+"@"+a.camp)||{}; const k=st.esito==="chiusa"?(LCH[st.chiusura]?st.chiusura:"altro"):"";
+    h+='<button type="button" class="chip" data-camp="'+esc(a.camp)+'" aria-pressed="'+(a.camp===cur)+'">'+esc(campName(a.camp))+' · '+esc(teamName(a.uid))+(LCH[k]?' · '+esc(LCH[k]):'')+'</button>'; }
+  if(S.isOwner&&!seen.has(cur)) h+='<button type="button" class="chip" data-camp="'+esc(cur)+'" aria-pressed="true">'+esc(campName(cur))+' · libera</button>';
+  h+='</div></div>';
+  if(S.isOwner&&S.canWrite) h+='<div class="adm-row"><span class="lbl">Aggiungi campagna</span><select id="ncCamp" style="width:auto">'+campagne().filter(n=>!seen.has(slugC(n))).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</select><select id="ncUid" style="width:auto">'+ownerOpts(false)+'</select><button class="btn mini" id="ncGo">Aggiungi</button></div>';
+  return h;
+}
+function wireCampPanel(aid){
+  app.querySelectorAll("#campChips [data-camp]").forEach(b=>b.addEventListener("click",()=>{ S.ctxCamp[aid]=b.dataset.camp; derive(); render(true); }));
+  const g=$("#ncGo"); if(g) g.addEventListener("click",async()=>{ const camp=$("#ncCamp").value, uid=$("#ncUid").value; if(!camp||!uid){ toast("Scegli campagna e SDR"); return; } g.disabled=true;
+    try{ await CRM.api("POST","/api/assign",{aids:[aid],uid,campagna:camp}); await CRM.sync(); S.ctxCamp[aid]=slugC(camp); toast("Campagna "+camp+" aggiunta per "+teamName(uid)); render(true); }catch(e){ toast(e.message); g.disabled=false; } });
+}
+// le altre campagne su questo contatto (per l'avviso all'SDR)
+function altreCampagne(c){
+  const out=[]; const mine=campOf(c.aid);
+  for(const [id,d] of S.statoRaw){ const i=id.indexOf("@"); if(i<0||id.slice(0,i)!==c.id) continue; const k=id.slice(i+1); if(k===mine||!d||!d.ultimo) continue; out.push({camp:k,ultimo:d.ultimo}); }
+  return out;
+}
 function who(uid){ if(!uid) return "—"; if(uid===S.uid) return "tu"; return S.names[uid]||"collega"; }
 function whoFull(uid){ if(!uid) return "—"; return S.names[uid]||(uid===S.uid?"tu":"collega"); }
 
@@ -350,6 +407,7 @@ function render(force){
   ["oggi","task","demo","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
+  derive();
   if(r==="account") return renderAccount();
   if(r==="telefono") return renderTelefono();
   if(r==="installa") return renderInstalla();
@@ -381,8 +439,9 @@ function allEvents(){
     if(ev.tipo==="chiamata"){ const k=kind+"|"+id+"|"+dayOf(ev.at); if(seen.has(k)) return; seen.add(k); }
     out.push({...ev,kind,id});
   };
-  for(const [id,s] of S.stato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"c",id);
-  for(const [aid,s] of S.astato) for(const ev of (s.storico||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"a",aid);
+  // tutte le campagne: le statistiche contano il lavoro di ognuno su ogni campagna
+  for(const [id,s] of S.statoRaw) for(const ev of ((s&&s.storico)||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"c",baseOf(id));
+  for(const [id,s] of S.astatoRaw) for(const ev of ((s&&s.storico)||[]).slice().sort((a,b)=>(b.at||"").localeCompare(a.at||""))) push(ev,"a",baseOf(id));
   return out;
 }
 function isCall(ev){ return ev.tipo==="chiamata"; }
@@ -448,11 +507,13 @@ function renderDash(){
 function filtAz(){
   const F=S.fa, q=F.q.trim().toLowerCase();
   return S.azList.filter(a=>{
+    if(hiddenForMe(a.aid)) return false;
+    if(S.isOwner&&S.campFilter&&!((S.assignAll.get(a.aid)||[]).some(x=>x.camp===S.campFilter))) return false;
     const k=stA(a.aid);
     if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(k!==F.st) return false; }
     if(F.reg && (a.reg||"Altro")!==F.reg) return false;
     if(F.tel && !a.contacts.some(c=>c.tel)) return false;
-    if(F.own){ const o=ownerOf(a.aid); if(F.own==="mine"){ if(o!==S.uid) return false; } else if(F.own==="free"){ if(o) return false; } else if(o!==F.own) return false; }
+    if(F.own){ const L=S.assignAll.get(a.aid)||[]; if(F.own==="mine"){ if(!L.some(x=>x.uid===S.uid)) return false; } else if(F.own==="free"){ if(L.length) return false; } else if(!L.some(x=>x.uid===F.own)) return false; }
     if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(nome).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
@@ -475,12 +536,14 @@ function renderAziende(){
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option><option value="in">In lavorazione</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
     h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
+    if(S.isOwner) h+='<select id="campF" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campKeys().map(k=>'<option value="'+esc(k)+'"'+(S.campFilter===k?' selected':'')+'>'+esc(campName(k))+'</option>').join("")+'</select>';
     h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
     if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
     h+='<div id="items"></div><div id="bulk"></div></div>';
     app.innerHTML=h;
     $("#q").value=F.q; $("#st").value=F.st; $("#reg").value=F.reg; $("#tel").checked=F.tel; $("#own").value=F.own||"";
     $("#own").addEventListener("change",e=>{F.own=e.target.value;F.show=40;saveF();renderAziende();});
+    const cf=$("#campF"); if(cf) cf.addEventListener("change",()=>{ S.campFilter=cf.value; S.ctxCamp={}; derive(); renderAziende(); });
     const sa=$("#selAll"); if(sa) sa.addEventListener("change",e=>{ const res=filtAz(); if(e.target.checked) res.forEach(a=>S.sel.add(a.aid)); else S.sel.clear(); renderAziende(); });
     $("#q").addEventListener("input",e=>{F.q=e.target.value;F.show=40;saveF();renderAziende();});
     ["st","reg"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.value;F.show=40;saveF();renderAziende();}));
@@ -504,17 +567,18 @@ function renderAziende(){
 function renderBulk(){
   const b=$("#bulk"); if(!b) return;
   if(!S.isOwner||!S.sel.size){ b.innerHTML=""; return; }
-  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
+  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><select id="bulkCamp" aria-label="Campagna">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'"'+(S.campFilter===slugC(n)?' selected':'')+'>'+esc(n)+'</option>').join("")+'</select><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
   $("#bulkNone").addEventListener("click",()=>{ S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); });
   $("#bulkGo").addEventListener("click",async()=>{
-    const uid=$("#bulkTo").value||null; const aids=[...S.sel]; $("#bulkGo").disabled=true;
-    try{ await CRM.api("POST","/api/assign",{aids,uid}); await CRM.sync(); toast(aids.length+" aziende "+(uid?"assegnate a "+teamName(uid):"rese libere")); S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); }
+    const uid=$("#bulkTo").value||null; const aids=[...S.sel]; const campagna=$("#bulkCamp").value; $("#bulkGo").disabled=true;
+    try{ await CRM.api("POST","/api/assign",{aids,uid,campagna}); await CRM.sync(); toast(aids.length+" aziende "+(uid?"assegnate a "+teamName(uid):"rese libere")); S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); }
     catch(e){ toast(e.message); $("#bulkGo").disabled=false; }
   });
 }
 function filtC(){
   const F=S.fc, q=F.q.trim().toLowerCase(), t=today();
   const out=S.contacts.filter(c=>{
+    if(hiddenForMe(c.aid)) return false;
     const k=stC(c.id), s=S.stato.get(c.id);
     if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(F.st==="ricOggi"){ if(!(k==="ric"&&s.richiamo&&s.richiamo<=t)) return false; } else if(k!==F.st) return false; }
     if(F.reg && (c.reg||"Altro")!==F.reg) return false;
@@ -610,9 +674,9 @@ async function addNoteC(c,nota){
   await writeStato(c,ev,prev=>prev.ultimo?{}:{ultimo:now,by:S.uid||null});
 }
 async function addNoteA(aid,nota){
-  const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(aid);
+  const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(sidA(aid));
   const snap=await ref.get(); const prev=snap.exists?snap.data():{};
-  const doc=Object.assign({},prev,{aid,bucket:bucketOf(aid),storico:(prev.storico||[]).concat([{at:now,by:S.uid||null,tipo:"nota",nota}]),esito:prev.esito||"",chiamate:prev.chiamate||0,ultimo:prev.ultimo||now,by:prev.by||S.uid||null});
+  const doc=Object.assign({},prev,{aid,camp:campOf(aid),campagna:campName(campOf(aid)),bucket:bucketOf(aid),storico:(prev.storico||[]).concat([{at:now,by:S.uid||null,tipo:"nota",nota}]),esito:prev.esito||"",chiamate:prev.chiamate||0,ultimo:prev.ultimo||now,by:prev.by||S.uid||null});
   await ref.set(doc); S.astato.set(aid,doc);
 }
 function notesForAz(a){
@@ -757,8 +821,8 @@ async function logDial(target,tel){
   const ev={at:new Date(now).toISOString(),by:S.uid||null,tipo:"click",tel};
   try{
     if(target.c) await writeStato(target.c,ev,()=>({}));
-    else { ev.centralino=true; const ref=S.db.collection("aziende").doc(target.aid); const snap=await ref.get(); const prev=snap.exists?snap.data():{};
-      const doc=Object.assign({aid:target.aid,bucket:bucketOf(target.aid),storico:[],esito:"",chiamate:0,ultimo:"",by:null},prev); doc.storico=(prev.storico||[]).concat([ev]); await ref.set(doc); S.astato.set(target.aid,doc); }
+    else { ev.centralino=true; const ref=S.db.collection("aziende").doc(sidA(target.aid)); const snap=await ref.get(); const prev=snap.exists?snap.data():{};
+      const doc=Object.assign({aid:target.aid,camp:campOf(target.aid),campagna:campName(campOf(target.aid)),bucket:bucketOf(target.aid),storico:[],esito:"",chiamate:0,ultimo:"",by:null},prev); doc.storico=(prev.storico||[]).concat([ev]); await ref.set(doc); S.astato.set(target.aid,doc); }
   }catch(e){ console.warn("logDial",e); }
 }
 
@@ -790,7 +854,8 @@ function renderAzienda(arg){
   h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Azienda '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="muted">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</div></div>'+pillA(k)+'</div>';
   h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Contatti</span><b>'+a.contacts.length+'</b><span class="mini muted">'+lav+' lavorati</span></div><div class="kpi"><span class="lbl">Chiamate fatte</span><b>'+callsA(aid)+'</b><span class="mini muted">'+(s.chiamate||0)+' al centralino</span></div><div class="kpi"><span class="lbl">Dipendenti</span><b>'+(a.dip!=null?a.dip:"—")+'</b><span class="mini muted">da Apollo</span></div></div>';
   h+=fissoBox(aid,s);
-  h+='<div class="adm-row"><span class="lbl">Assegnata a</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
+  h+=campPanel(aid);
+  h+='<div class="adm-row"><span class="lbl">'+(campOf(aid)!=="generale"||(S.assignAll.get(aid)||[]).length>1?'Per '+esc(campName(campOf(aid)))+', assegnata a':'Assegnata a')+'</span>'+(S.isOwner?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   if(S.canWrite&&!LCH[k]){
@@ -825,7 +890,8 @@ function renderAzienda(arg){
       catch(e){ toast(e.message); sv.disabled=false; }
     });
   }
-  const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
+  wireCampPanel(aid);
+  const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null,campagna:campName(campOf(aid))}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
   $("#aCall").addEventListener("change",e=>fa.call=e.target.checked);
@@ -845,6 +911,7 @@ function renderContatto(id){
   const sib=a?a.contacts:[c]; const i=sib.findIndex(x=>x.id===id); const prev=sib[i-1], next=sib[i+1];
   const ai=S.azList.findIndex(x=>x.aid===c.aid); const nextAz=S.azList[ai+1];
   let h='<div class="stack">';
+  const altre=altreCampagne(c); if(altre.length) h+='<div class="banner">ℹ️ '+altre.map(x=>'Sentito anche per <b>'+esc(campName(x.camp))+'</b> il '+esc(fmtD(x.ultimo.slice(0,10)))).join(" · ")+'</div>';
   h+='<div class="pager"><a href="#a-'+esc(c.aid)+'" class="btn mini">← '+esc(a?a.nome:"Azienda")+'</a><span class="sp"></span>'
     +(prev?'<a class="btn mini" href="#c-'+esc(prev.id)+'">◀ Contatto prec.</a>':'<button class="btn mini" disabled>◀ Contatto prec.</button>')
     +(next?'<a class="btn mini" href="#c-'+esc(next.id)+'">Contatto succ. ▶</a>':(nextAz?'<a class="btn mini" href="#a-'+esc(nextAz.aid)+'">Azienda succ. ▶</a>':''))+'</div>';
@@ -915,14 +982,14 @@ async function saveContatto(c,tipo){
   if(tipo==="chiamata"&&!nota){ toast("Scrivi la nota: per esitare è obbligatoria"); const n=$("#nota"); if(n) n.focus(); return; }
   if(tipo==="nota"&&!nota){ toast("Scrivi una nota prima di salvare"); return; }
   if(tipo==="chiamata"&&fc.esito==="ric"&&!fc.richiamo){ toast("Indica quando richiamare"); return; }
-  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("stato").doc(c.id);
+  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("stato").doc(sidC(c));
   try{
     const snap=await ref.get(); const prev=snap.exists?snap.data():{};
     const storico=(prev.storico||[]).slice(); const ev={at:now,by:S.uid||null,tipo};
     if(tipo==="chiamata"){ ev.esito=fc.esito; if(fc.esito==="ric"){ ev.richiamo=fc.richiamo; if(fc.ora) ev.richiamoOra=fc.ora; } }
     if(nota) ev.nota=nota.slice(0,4000);
     storico.push(ev);
-    const doc={cid:c.id,aid:c.aid,bucket:bucketOf(c.id),storico,esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso};
+    const doc={cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),storico,esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso};
     if(prev.soppressoAt){ doc.soppressoAt=prev.soppressoAt; doc.soppressoDa=prev.soppressoDa||null; }
     if(tipo==="chiamata"){ doc.esito=fc.esito; doc.tentativi++; doc.ultimo=now; doc.by=S.uid||null; doc.richiamo=fc.esito==="ric"?fc.richiamo:""; }
     else if(!doc.ultimo){ doc.ultimo=now; doc.by=S.uid||null; }
@@ -937,13 +1004,13 @@ async function saveAzienda(a,tid){
   if(!fa.esito&&!fa.call){ toast("Scegli l'esito dell'azienda o segna la chiamata al centralino"); return; }
   if(!nota){ toast("Scrivi la nota: per esitare è obbligatoria"); $("#aNota").focus(); return; }
   if(LCH[fa.esito]&&fa.esito!=="vinta"){ const ap=apertiAz(a); if(ap.length){ toast("Non puoi chiudere: "+ap.length+(ap.length===1?" contatto è ancora aperto":" contatti sono ancora aperti")); render(true); return; } }
-  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(a.aid);
+  lock(true); const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(sidA(a.aid));
   try{
     const snap=await ref.get(); const prev=snap.exists?snap.data():{};
     const storico=(prev.storico||[]).slice(); const ev={at:now,by:S.uid||null,tipo:fa.call?"chiamata":"feedback"};
     if(fa.call) ev.centralino=true; const chiude=!!LCH[fa.esito]; if(fa.esito) ev.esito=chiude?"chiusa":fa.esito; if(chiude) ev.chiusura=fa.esito; if(nota) ev.nota=nota.slice(0,4000);
     storico.push(ev);
-    const doc=Object.assign({},prev,{aid:a.aid,bucket:bucketOf(a.aid),storico,esito:chiude?"chiusa":(fa.esito||prev.esito||""),chiusura:chiude?fa.esito:(fa.esito?"":(prev.chiusura||"")),chiamate:(prev.chiamate||0)+(fa.call?1:0),ultimo:now,by:S.uid||null});
+    const doc=Object.assign({},prev,{aid:a.aid,camp:campOf(a.aid),campagna:campName(campOf(a.aid)),bucket:bucketOf(a.aid),storico,esito:chiude?"chiusa":(fa.esito||prev.esito||""),chiusura:chiude?fa.esito:(fa.esito?"":(prev.chiusura||"")),chiamate:(prev.chiamate||0)+(fa.call?1:0),ultimo:now,by:S.uid||null});
     await ref.set(doc); S.astato.set(a.aid,doc); const chiusa=chiude; fa={aid:a.aid,esito:"",call:false,nota:""};
     // azienda chiusa: i suoi task aperti si chiudono e non viene più proposta
     if(chiusa){ for(const [id,t] of allTasks()) if(!t.fatto&&t.aid===a.aid&&id!==tid){ try{ await closeTask(id); }catch(e){} } }
@@ -1499,7 +1566,7 @@ const TIPI=[["richiama","Richiama"],["azienda","Nuova azienda"],["contatto","Nuo
 const LT=Object.fromEntries(TIPI);
 function tipoOf(t){ return t.tipo||(t.import?"azienda":(t.cid?"richiama":"")); }
 function tipoTag(t){ const k=tipoOf(t); return k?'<span class="tipo t-'+esc(k)+'">'+esc(LT[k]||k)+'</span>':''; }
-function isSopp(cid){ const s=S.stato.get(cid); return !!(s&&s.soppresso); }
+function isSopp(cid){ const s=S.stato.get(cid); return !!(s&&s.soppresso)||!!(S.soppAny&&S.soppAny.has(cid)); }
 function noCampOf(cid){ const s=S.stato.get(cid); return (s&&s.noCamp)||{}; }
 function noCampTxt(cid){ const m=noCampOf(cid); const k=Object.keys(m); return k.length?k.map(c=>'<span class="nocamp">No '+esc(c)+' · '+esc(fmtD(m[c]))+'</span>').join(" "):""; }
 const MOM_ORD={mattina:0,giornata:1,pomeriggio:2};
@@ -1613,12 +1680,12 @@ document.addEventListener("keydown",e=>{
   else if(/^[1-9]$/.test(e.key)&&ESITI_C[+e.key-1]&&S.canWrite){ dialPick(tid,ESITI_C[+e.key-1].k); e.preventDefault(); }
 });
 async function writeStato(c,ev,extra){
-  const ref=S.db.collection("stato").doc(c.id); const snap=await ref.get(); const prev=snap.exists?snap.data():{};
+  const ref=S.db.collection("stato").doc(sidC(c)); const snap=await ref.get(); const prev=snap.exists?snap.data():{};
   const storico=(prev.storico||[]).slice(); storico.push(ev);
-  const doc=Object.assign({cid:c.id,aid:c.aid,bucket:bucketOf(c.id),esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso},{storico},extra(prev)||{});
+  const doc=Object.assign({cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso},{storico},extra(prev)||{});
   await ref.set(doc); S.stato.set(c.id,doc); return doc;
 }
-async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
+async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); if(!d.campagna&&d.aid){ const k=campOf(d.aid); if(k!=="generale") d.campagna=campName(k); } await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
 // nuovo esito di chiamata su un contatto: i suoi richiami aperti precedenti (anche quelli del file importato) non servono più
 async function closeOldRic(cid,keep){ for(const [id,t] of allTasks()) if(!t.fatto&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
 async function closeTask(tid){ const upd={fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null}; await S.db.collection("task").doc(tid).update(upd); const t=allTasks().get(tid); if(t){ Object.assign(t,upd); S.taskRecent.set(tid,t); } }
@@ -2479,7 +2546,7 @@ async function boot(){
     schedule();
   },()=>{ clearTimeout(timer); app.innerHTML='<div class="panel empty">Impossibile leggere i contatti in questo momento.</div>'; });
   const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
-  S.assign=new Map(); sub("assegna",S.assign);
+  S.assign=new Map(); sub("assegna",S.assignRaw);
   S.demo=new Map(); sub("demo",S.demo);
   S.tel=new Map(); sub("tel",S.tel);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
@@ -2490,8 +2557,8 @@ async function boot(){
   db.collection("task").where("fatto","==",false).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.taskOpen.delete(ch.doc.id); else S.taskOpen.set(ch.doc.id,ch.doc.data()); } S.taskReady=true; schedule(); },()=>{});
   sub("task",S.taskRecent,db.collection("task").where("giorno",">=",ymd(new Date(Date.now()-7*864e5))));
   for(let b=0;b<BUCKETS;b++){
-    db.collection("stato").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.stato.delete(ch.doc.id); else S.stato.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
-    db.collection("aziende").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.astato.delete(ch.doc.id); else S.astato.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+    db.collection("stato").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.statoRaw.delete(ch.doc.id); else S.statoRaw.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
+    db.collection("aziende").where("bucket","==",b).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.astatoRaw.delete(ch.doc.id); else S.astatoRaw.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
   }
 }
 render();

@@ -230,11 +230,11 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const aids = [...new Set(items.filter(c => String(c.az || "").toLowerCase().includes(qa)).map(c => c.aid))].slice(0, 5);
       const out = [];
       for (const aid of aids) {
-        const { rows: as } = await pool.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]);
+        const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND (id=$1 OR id LIKE $2) AND NOT deleted", [aid, aid + "@%"]);
         const { rows: og } = await pool.query("SELECT id FROM docs WHERE col='oggi' AND NOT deleted AND data->'aziende' ? $1", [aid]);
         const cids = items.filter(c => c.aid === aid).map(c => c.id);
         const { rows: tk } = await pool.query("SELECT id,data->>'by' by_,data->>'assegnatoDa' da,data->>'fatto' fatto,data->>'giorno' giorno,data->>'testo' testo FROM docs WHERE col='task' AND NOT deleted AND (data->>'aid'=$1 OR data->>'cid' = ANY($2))", [aid, cids]);
-        out.push({ aid, nome: (items.find(c => c.aid === aid) || {}).az, contatti: cids.length, assegna: as[0] ? as[0].data : null, oggi: og.map(r => r.id), task: tk });
+        out.push({ aid, nome: (items.find(c => c.aid === aid) || {}).az, contatti: cids.length, assegna: as[0] ? as[0].data : null, campagne: as.map(r => ({ id: r.id, uid: r.data.uid, campagna: r.data.campagna || "" })), oggi: og.map(r => r.id), task: tk });
       }
       return res.json({ az: qa, out });
     }
@@ -244,7 +244,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const hit = items.filter(c => ((c.n || "") + " " + (c.c || "")).toLowerCase().includes(q)).slice(0, 5);
       const out = [];
       for (const c of hit) {
-        const { rows: st } = await pool.query("SELECT data FROM docs WHERE col='stato' AND id=$1", [c.id]);
+        const { rows: st } = await pool.query("SELECT id,data FROM docs WHERE col='stato' AND (id=$1 OR id LIKE $2) AND NOT deleted ORDER BY data->>'ultimo' DESC NULLS LAST", [c.id, c.id + "@%"]);
         const { rows: tk } = await pool.query("SELECT id,deleted,data FROM docs WHERE col='task' AND (data->>'cid'=$1 OR id LIKE $2 OR (data->>'aid'=$3 AND COALESCE(data->>'cid','')=''))", [c.id, "%" + c.id + "%", c.aid]);
         const s0 = st[0] ? st[0].data : {};
         out.push({ cid: c.id, aid: c.aid, esito: s0.esito, richiamo: s0.richiamo, storico: (s0.storico || []).map(e => ({ at: e.at, by: e.by, tipo: e.tipo, esito: e.esito, richiamo: e.richiamo, imp: e.imp })),
@@ -262,8 +262,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: cd } = await pool.query("SELECT user_id, created_at, last_seen FROM calllog_devices ORDER BY id").catch(() => ({ rows: [] }));
     const { rows: cl } = await pool.query("SELECT count(*)::int n FROM calllog").catch(() => ({ rows: [{ n: null }] }));
     const { rows: ea } = await pool.query("SELECT COALESCE(data->>'esito','') e, COALESCE(data->>'chiusura','') ch, count(*)::int n FROM docs WHERE col='aziende' AND NOT deleted GROUP BY 1,2 ORDER BY 3 DESC");
+    const { rows: pc } = await pool.query("SELECT col, COALESCE(NULLIF(split_part(id,'@',2),''),'(vecchio formato)') camp, count(*)::int n FROM docs WHERE col IN ('assegna','stato','aziende') AND NOT deleted GROUP BY 1,2 ORDER BY 1,2");
     const appErrori = (await pool.query("SELECT at,user_id,tipo,ver,model,android,left(stack,1500) stack FROM calllog_crash ORDER BY id DESC LIMIT 5").catch(() => ({ rows: [] }))).rows;
-    res.json({ appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    res.json({ perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");
