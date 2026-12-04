@@ -401,6 +401,58 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
 
+// Modifica anagrafica (SDR e admin): dati del contatto (cid) o dell'azienda (aid, su tutti i suoi contatti),
+// più campi personalizzati: x = { "Etichetta": "valore" } (contatto) / ax (azienda). Un valore vuoto cancella il dato.
+const EDIT_C = ["n", "c", "t", "sen", "dep", "tel", "em", "li"];
+const EDIT_A = ["az", "set", "dip", "web", "lia", "cit", "ind", "reg"];
+function cleanCustom(x) {
+  if (x == null) return null; if (typeof x !== "object" || Array.isArray(x)) return null;
+  const out = {}; let n = 0;
+  for (const [k0, v0] of Object.entries(x)) {
+    const k = String(k0).trim().replace(/\s+/g, " ").slice(0, 40); const v = String(v0 == null ? "" : v0).trim().slice(0, 500);
+    if (!k || !v || k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    if (++n > 30) break; out[k] = v;
+  }
+  return out;
+}
+app.post("/api/contacts/edit", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const cid = String(b.cid || ""), aid = String(b.aid || "");
+  if (!cid === !aid) return res.status(400).json({ error: "Indica un contatto o un'azienda" });
+  const keys = cid ? EDIT_C : EDIT_A; const set = {};
+  for (const k of keys) if (b.set && Object.prototype.hasOwnProperty.call(b.set, k)) {
+    let v = String(b.set[k] == null ? "" : b.set[k]).trim().slice(0, k === "web" || k === "li" || k === "lia" ? 300 : 200);
+    if (k === "dip") { if (v === "") v = null; else { const n = parseInt(v.replace(/\D/g, ""), 10); if (!Number.isFinite(n)) return res.status(400).json({ error: "Dipendenti: scrivi un numero" }); v = n; } }
+    if (k === "em" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return res.status(400).json({ error: "Email non valida" });
+    set[k] = v;
+  }
+  if (aid && set.az === "") return res.status(400).json({ error: "Il nome dell'azienda non può essere vuoto" });
+  if (cid && set.n === "" && set.c === "") return res.status(400).json({ error: "Serve almeno nome o cognome" });
+  const custom = Object.prototype.hasOwnProperty.call(b, "x") ? cleanCustom(b.x) : undefined;
+  if (custom === null) return res.status(400).json({ error: "Campi personalizzati non validi" });
+  const ck = cid ? "x" : "ax"; const now = new Date().toISOString(); const by = "u" + req.user.id;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    let found = 0, out = null;
+    for (const bl of blocks) {
+      let ch = false;
+      const items = (bl.data.items || []).map(x => {
+        if (cid ? x.id !== cid : x.aid !== aid) return x;
+        const y = Object.assign({}, x);
+        for (const [k, v] of Object.entries(set)) { if (v === "" || v == null) delete y[k]; else y[k] = v; }
+        if (custom !== undefined) { if (Object.keys(custom).length) y[ck] = custom; else delete y[ck]; }
+        if (cid) { y.mod = now; y.modBy = by; } else { y.amod = now; y.amodBy = by; } found++; ch = true; if (!out) out = y; return y;
+      });
+      if (ch) await putDoc("contatti", bl.id, Object.assign({}, bl.data, { items, n: items.length }), client);
+    }
+    if (!found) { await client.query("ROLLBACK"); return res.status(404).json({ error: cid ? "Contatto non trovato" : "Azienda non trovata" }); }
+    await client.query("COMMIT");
+    res.json({ ok: true, updated: found, contact: cid ? out : undefined });
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+}));
+
 // Date del file: "2026-12-07", "07/12/2026", "03/12/2026 ORE 16:30", "04/12/2026 09:30", seriale Excel
 function parseImportDate(v) {
   const t = String(v || "").trim(); if (!t) return { giorno: "", ora: "" };
@@ -588,7 +640,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const uidOfAid = async aid => { if (assignByAid.has(aid)) return assignByAid.get(aid); const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid]); return (ar[0] && ar[0].data.uid) || null; };
     for (const { c, h } of histList) {
       const az = h.azione.toLowerCase();
-      const esito = /richiam|ricontatt|call ?back/.test(az) ? "ric" : /referente|non è lui|wrong person/.test(az) ? "nref" : /numero errato|errato|wrong number/.test(az) ? "err" : /non interess|not interest/.test(az) ? "no" : /demo/.test(az) ? "demo" : /interess/.test(az) ? "int" : /non risponde|no answer/.test(az) ? "nr" : "";
+      const esito = /richiam|ricontatt|call ?back/.test(az) ? "ric" : /referente|non è lui|wrong person/.test(az) ? "nref" : /numero errato|errato|wrong number/.test(az) ? "err" : /privat/.test(az) ? "priv" : /linkedin|linked in/.test(az) ? "li" : /non interess|not interest/.test(az) ? "no" : /demo/.test(az) ? "demo" : /target/.test(az) ? "nt" : /non risponde|no answer|squilla/.test(az) ? "ric" : /interess/.test(az) ? "int" : "";
       const noTarget = /target/.test(az);
       const when = parseImportDate(h.data);
       const { rows: sr } = await client.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [c.id]);

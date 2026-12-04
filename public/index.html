@@ -66,6 +66,7 @@ h1{font-size:30px;letter-spacing:-.035em} h2{font-size:19px} h3{font-size:15px}
 .s-int{background:var(--accent-soft);color:var(--accent)}
 .s-app{background:var(--good-soft);color:var(--good)}
 .s-no,.s-err{background:var(--bad-soft);color:var(--bad)}
+.s-priv,.s-li{background:var(--info-soft);color:var(--info)}
 .c-nuovo{background:var(--line)} .c-nr{background:var(--warn)} .c-ric{background:var(--info)} .c-int{background:var(--accent)} .c-app{background:var(--good)} .c-no{background:var(--bad)} .c-err{background:var(--muted)}
 input,select,textarea,button{font:inherit;color:inherit}
 input[type=search],input[type=date],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
@@ -117,7 +118,7 @@ a{color:var(--accent)}
 .s-in{background:var(--warn-soft);color:var(--warn)}
 .s-demo{background:var(--good-soft);color:var(--good)}
 .s-nt,.s-nref{background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
-.c-in{background:var(--warn)} .c-demo{background:var(--good)} .c-nt,.c-nref{background:var(--muted)} .c-nota{background:var(--line)} .c-call{background:var(--info)}
+.c-in{background:var(--warn)} .c-demo{background:var(--good)} .c-nt,.c-nref{background:var(--muted)} .c-priv,.c-li{background:var(--info)} .c-nota{background:var(--line)} .c-call{background:var(--info)}
 nav.tabs{overflow-x:auto;max-width:100%}
 nav.tabs a{white-space:nowrap}
 @media (max-width:520px){nav.tabs{order:3;width:100%}nav.tabs a{flex:0 0 auto;padding:7px 11px}}
@@ -169,6 +170,10 @@ a.phone{color:var(--fg);text-decoration:none}
 .item.hl{outline:2px solid var(--accent,#783afb);outline-offset:-2px;background:color-mix(in srgb,var(--accent,#783afb) 6%,transparent)}
 .tedit{grid-column:1/-1;display:grid;grid-template-columns:2fr 1.4fr 1fr 1.3fr;gap:8px 10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg,transparent)}.tedit .lbl{display:flex;flex-direction:column;gap:4px;font-size:12px}.tedit-h{grid-column:1/-1;font-weight:600}.tedit-b{grid-column:1/-1;display:flex;gap:8px}.task .tprev{grid-column:1/-1}
 @media (max-width:640px){.tform2,.tedit{grid-template-columns:1fr}.tform2 button{width:100%}}
+.anag-ed{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}.anag-ed .lbl{display:flex;flex-direction:column;gap:4px;font-size:12px}.anag-ed input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
+.cx-rows{display:flex;flex-direction:column;gap:8px}.cx-row{display:grid;grid-template-columns:1fr 2fr auto;gap:8px}.cx-row input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
+.dchk{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px}.dchk.ok{background:var(--good-soft);color:var(--good)}.dchk.wait{background:var(--warn-soft);color:var(--warn)}
+@media (max-width:640px){.anag-ed{grid-template-columns:1fr}.cx-row{grid-template-columns:1fr auto}.cx-row input:nth-child(2){grid-column:1/2}}
 .tinfo{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:3px}.tinfo a{font-weight:600}
 @media (max-width:640px){.tform{grid-template-columns:1fr 1fr}.tform #tTxt{grid-column:1/-1}.tform button{grid-column:1/-1}}
 .tform input[type=text],.tform input[type=time],.goalset input{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
@@ -244,13 +249,15 @@ const DEMO_URL = "https://calendar.positive.app/book/demo-positive";
 const DEMO_LABEL = "Inserisci demo";
 
 const ESITI_C = [
-  {k:"nr",t:"Non risponde"},{k:"ric",t:"Da richiamare"},{k:"int",t:"Interessato"},{k:"demo",t:"Demo fissata"},
-  {k:"no",t:"Non interessato"},{k:"nref",t:"Non è il referente"},{k:"err",t:"Numero errato"}
+  {k:"ric",t:"Richiamare"},{k:"no",t:"Non interessato"},{k:"demo",t:"Demo fissata"},{k:"nt",t:"No target"},
+  {k:"nref",t:"Referente non corretto"},{k:"err",t:"Numero errato"},{k:"priv",t:"Numero privato"},{k:"li",t:"Inviato msg LinkedIn"}
 ];
+// esiti che non sono una risposta del contatto (per la % di risposta)
+const NO_RISP=["nr","err","priv","li"];
 const ESITI_A = [
   {k:"in",t:"In lavorazione"},{k:"int",t:"Interessata"},{k:"demo",t:"Demo fissata"},{k:"no",t:"Non interessata"},{k:"nt",t:"Non in target"}
 ];
-const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata"; LC.sopp="Soppresso";
+const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata"; LC.sopp="Soppresso"; LC.nr="Non risponde"; LC.int="Interessato"; // vecchi esiti, solo per lo storico
 const LA = Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]));
 const BUCKETS=4;
 // Assegnazioni aziende -> SDR
@@ -532,7 +539,7 @@ function renderContatti(){
 }
 function contactItem(c,inCompany){
   const s=S.stato.get(c.id); const k=stC(c.id);
-  let right=pillC(k);
+  let right=pillC(k)+demoChk(c);
   if(s&&s.tentativi) right+='<span>'+s.tentativi+' chiamat'+(s.tentativi===1?'a':'e')+'</span>';
   if(k==="ric"&&s.richiamo) right+='<span>richiamo '+esc(fmtD(s.richiamo))+'</span>';
   else if(s&&s.ultimo) right+='<span>'+esc(fmtDT(s.ultimo))+'</span>';
@@ -598,6 +605,51 @@ function timeline(list,labFn){
   return h+'</div>';
 }
 function field(l,v,link){ return v?'<dt>'+esc(l)+'</dt><dd>'+(link?('<a href="'+esc(link)+'" target="_blank" rel="noopener">'+esc(v)+'</a>'):esc(v))+'</dd>':""; }
+// ---------- anagrafica modificabile (SDR e admin) + campi personalizzati ----------
+const FC_C=[["n","Nome"],["c","Cognome"],["t","Ruolo"],["sen","Seniority"],["dep","Reparto"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]];
+const FC_A=[["az","Nome azienda"],["set","Settore"],["dip","Dipendenti"],["web","Sito web"],["lia","LinkedIn azienda (link)"],["cit","Città"],["ind","Zona"],["reg","Regione"]];
+S.ed={key:"",vals:{},x:[]};
+function anagVals(kind,o){ const F=kind==="c"?FC_C:FC_A; const v={}; for(const [k] of F) v[k]=kind==="a"&&k==="az"?(o.nome||""):(o[k]!=null?String(o[k]):""); return v; }
+function customOf(kind,o){ return Object.entries((kind==="c"?o.x:o.ax)||{}); }
+function anagPanel(kind,o,key,title,viewHtml){
+  const E=S.ed; const on=E.key===key; const F=kind==="c"?FC_C:FC_A;
+  let h='<div class="panel stack" id="anag"><div class="sec-t"><h2>'+esc(title)+'</h2>'+(S.canWrite&&!on?'<button class="btn mini" id="anagEdit">✏️ Modifica</button>':'')+'</div>';
+  if(!on){
+    const cx=customOf(kind,o);
+    h+='<dl class="f">'+viewHtml+cx.map(([l,v])=>field(l,v,/^https?:\/\//i.test(v)?safeUrl(v):"")).join("")+'</dl>';
+    if(o.mod) h+='<div class="mini muted">Modificato il '+esc(fmtDT(o.mod))+(o.modBy?' da '+esc(whoFull(o.modBy)):'')+'</div>';
+    return h+'</div>';
+  }
+  h+='<div class="anag-ed">'+F.map(([k,l])=>'<label class="lbl">'+esc(l)+'<input data-af="'+k+'" maxlength="300"'+(k==="dip"?' inputmode="numeric"':k==="tel"?' inputmode="tel"':k==="em"?' inputmode="email"':'')+'></label>').join("")+'</div>';
+  h+='<div class="lbl">Campi personalizzati</div><div class="cx-rows">'+E.x.map((r,i)=>'<div class="cx-row"><input data-cxl="'+i+'" placeholder="Nome del campo (es. Gestionale)" maxlength="40"><input data-cxv="'+i+'" placeholder="Valore" maxlength="500"><button type="button" class="btn mini" data-cxd="'+i+'" title="Elimina il campo" aria-label="Elimina il campo">✕</button></div>').join("")+'</div>';
+  h+='<div><button type="button" class="btn mini" id="cxAdd">+ Aggiungi campo</button></div>';
+  h+='<div class="mini muted">Per cancellare un dato svuota la casella. '+(kind==="a"?'I dati dell\'azienda valgono per tutti i suoi contatti.':'')+'</div>';
+  h+='<div class="pager"><button class="btn pri" id="anagSave">Salva dati</button><button class="btn" id="anagX">Annulla</button></div>';
+  return h+'</div>';
+}
+function wireAnag(kind,o,key){
+  const E=S.ed;
+  const ed=$("#anagEdit"); if(ed) ed.addEventListener("click",()=>{ S.ed={key,vals:anagVals(kind,o),x:customOf(kind,o).map(([l,v])=>({l,v}))}; render(true); const f=app.querySelector("[data-af]"); if(f) f.focus(); });
+  if(E.key!==key) return;
+  app.querySelectorAll("[data-af]").forEach(inp=>{ inp.value=E.vals[inp.dataset.af]||""; inp.addEventListener("input",()=>E.vals[inp.dataset.af]=inp.value); });
+  app.querySelectorAll("[data-cxl]").forEach(inp=>{ const r=E.x[+inp.dataset.cxl]; inp.value=r.l; inp.addEventListener("input",()=>r.l=inp.value); });
+  app.querySelectorAll("[data-cxv]").forEach(inp=>{ const r=E.x[+inp.dataset.cxv]; inp.value=r.v; inp.addEventListener("input",()=>r.v=inp.value); });
+  app.querySelectorAll("[data-cxd]").forEach(b=>b.addEventListener("click",()=>{ E.x.splice(+b.dataset.cxd,1); render(true); }));
+  $("#cxAdd").addEventListener("click",()=>{ if(E.x.length>=30){ toast("Massimo 30 campi"); return; } E.x.push({l:"",v:""}); render(true); const l=app.querySelectorAll("[data-cxl]"); if(l.length) l[l.length-1].focus(); });
+  $("#anagX").addEventListener("click",()=>{ S.ed={key:"",vals:{},x:[]}; render(true); });
+  $("#anagSave").addEventListener("click",async ev=>{
+    const x={}; const seen=new Set();
+    for(const r of E.x){ const l=(r.l||"").trim(), v=(r.v||"").trim(); if(!l&&!v) continue; if(!l){ toast("Dai un nome al campo con valore “"+v.slice(0,30)+"”"); return; } if(!v){ toast("Il campo “"+l+"” è vuoto: scrivi un valore o eliminalo"); return; } if(seen.has(l.toLowerCase())){ toast("Il campo “"+l+"” c'è due volte"); return; } seen.add(l.toLowerCase()); x[l]=v; }
+    const orig=anagVals(kind,o); const set={}; for(const k in E.vals) if((E.vals[k]||"").trim()!==(orig[k]||"").trim()) set[k]=E.vals[k];
+    const body=Object.assign(kind==="c"?{cid:o.id}:{aid:o.aid},{set,x});
+    ev.target.disabled=true;
+    try{ const r=await CRM.api("POST","/api/contacts/edit",body); await CRM.sync(); S.ed={key:"",vals:{},x:[]}; toast(kind==="c"?"Dati del contatto salvati":"Dati dell'azienda salvati"+(r.updated>1?" (su "+r.updated+" contatti)":"")); render(true); }
+    catch(e){ toast(e.message); ev.target.disabled=false; }
+  });
+}
+// Demo fissata: controllo con le demo arrivate da Attio (sync)
+function demoCheck(c){ const s=S.stato.get(c.id)||{}; const dm=[...(S.demo||new Map()).values()]; const d=dm.find(d=>d.cid===c.id)||dm.find(d=>d.aid&&d.aid===c.aid); if(d) return {ok:true,d}; return {ok:false,since:s.ultimo||""}; }
+function demoChk(c){ if(stC(c.id)!=="demo") return ""; const r=demoCheck(c); return r.ok?'<span class="dchk ok" title="Demo trovata in Attio">✓ in Attio</span>':'<span class="dchk wait" title="Nessuna demo in Attio per questo contatto o azienda: si controlla a ogni sync">da verificare su Attio</span>'; }
 function roBanner(){ return S.canWrite?'':'<div class="banner">Hai accesso in sola lettura. Chiedi a un admin di abilitarti.</div>'; }
 
 // ---------- fisso aziendale ----------
@@ -669,8 +721,9 @@ function renderAzienda(arg){
   h+='<div><button class="btn pri" id="aSave">Salva</button></div></div>';
   h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
   h+=taskPanel({aid});
+  h+=anagPanel("a",a,"a-"+aid,"Dati azienda",field("Nome",a.nome)+field("Settore",a.set)+field("Dipendenti",a.dip!=null?String(a.dip):"")+field("Sito web",a.web?a.web.replace(/^https?:\/\//,""):"",safeUrl(a.web))+field("LinkedIn",a.lia?a.lia.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(a.lia))+field("Città",a.cit)+field("Zona",a.ind)+field("Regione",a.reg));
   h+='</div>';
-  app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a); wireFisso(aid);
+  app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a); wireFisso(aid); wireAnag("a",a,"a-"+aid);
   const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
   $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
@@ -694,7 +747,7 @@ function renderContatto(id){
   h+='<div class="pager"><a href="#a-'+esc(c.aid)+'" class="btn mini">← '+esc(a?a.nome:"Azienda")+'</a><span class="sp"></span>'
     +(prev?'<a class="btn mini" href="#c-'+esc(prev.id)+'">◀ Contatto prec.</a>':'<button class="btn mini" disabled>◀ Contatto prec.</button>')
     +(next?'<a class="btn mini" href="#c-'+esc(next.id)+'">Contatto succ. ▶</a>':(nextAz?'<a class="btn mini" href="#a-'+esc(nextAz.aid)+'">Azienda succ. ▶</a>':''))+'</div>';
-  h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a> · '+pillA(stA(c.aid)).replace('class="pill','class="pill" style="font-size:11px" data-x="')+'</div><h1>'+esc(nome(c))+'</h1><div class="muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div></div>'+pillC(k)+'</div>';
+  h+='<div class="panel stack"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl">Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a> · '+pillA(stA(c.aid)).replace('class="pill','class="pill" style="font-size:11px" data-x="')+'</div><h1>'+esc(nome(c))+'</h1><div class="muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div></div>'+'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">'+pillC(k)+demoChk(c)+'</div></div>';
   if(c.tel){
     h+='<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><a class="phone" href="'+esc(telHref(c.tel))+'">'+esc(c.tel)+'</a></div><div class="pager"><button class="btn mini" id="qrBtn">QR per il cellulare</button><button class="btn mini" id="copy">Copia numero</button></div>';
     h+='<div class="mini muted">Dal cellulare tocca Chiama. Dal computer usa il QR: inquadralo con la fotocamera del telefono e parte la chiamata.</div>';
@@ -711,13 +764,14 @@ function renderContatto(id){
   h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
   h+=notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…");
   h+=taskPanel({aid:c.aid,cid:c.id});
-  h+='<div class="panel stack"><h2>Anagrafica</h2><dl class="f">'
+  h+=anagPanel("c",c,"c-"+c.id,"Anagrafica",""
     +field("Nome",c.n)+field("Cognome",c.c)+field("Ruolo",c.t)+field("Seniority",c.sen)+field("Reparto",[c.dep,c.sub].filter(Boolean).join(" · "))
     +field("Azienda",c.az)+field("Settore",c.set)+field("Dipendenti",c.dip!=null?String(c.dip):"")
     +field("Cellulare",c.tel)+field("Email",c.em,c.em?("mailto:"+c.em):"")+field("Città",c.cit)+field("Zona",c.ind)+field("Regione",c.reg)
-    +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web))+'</dl></div>';
+    +field("LinkedIn",c.li?c.li.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(c.li))
+    +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web)));
   h+='</div>';
-  app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id}); wireNotes("c-"+c.id,v=>addNoteC(c,v));
+  app.innerHTML=h; wireDemo(); wireTasks({aid:c.aid,cid:c.id}); wireNotes("c-"+c.id,v=>addNoteC(c,v)); wireAnag("c",c,"c-"+c.id);
   $("#nota").value=fc.nota; $("#ricDate").value=fc.richiamo; $("#ricTime").value=fc.ora||"";
   $("#nota").addEventListener("input",e=>fc.nota=e.target.value);
   $("#ricDate").addEventListener("change",e=>fc.richiamo=e.target.value);
@@ -852,16 +906,16 @@ function adminReport(){
     const tasksAll=[...allTasks()];
     const rows0=ids.sort((a,b)=>nm(a).localeCompare(nm(b),"it")).map(u=>{
       const mine=calls.filter(e=>e.by===u), cc=mine.filter(e=>e.kind==="c");
-      const risp=cc.filter(e=>e.esito&&!["nr","err"].includes(e.esito)).length;
+      const risp=cc.filter(e=>e.esito&&!NO_RISP.includes(e.esito)).length;
       const az=new Set(evs.filter(e=>e.by===u).map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
       const dm=demosAll.filter(([,d])=>d.sdr===u&&((d.creata&&inP(dayOf(d.creata)))||(d.meeting&&inP(d.meeting))));
       const by=k=>dm.filter(([,d])=>d.stato===k).length;
       const rif=tasksAll.filter(([tid,t])=>t.by===u&&tipoOf(t)==="noshow"&&!t.fatto).length;
       const tk=tasksAll.filter(([,t])=>t.by===u&&t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))).length;
-      return [nm(u),mine.length,cc.length?Math.round(risp/cc.length*100)+"%":"—",cc.filter(e=>e.esito==="int").length,cc.filter(e=>e.esito==="demo"||e.esito==="app").length,az,tk,dm.length,by("attiva"),by("fatta"),by("saltata"),by("riprogrammare"),by("persa"),rif];
+      return [nm(u),mine.length,cc.length?Math.round(risp/cc.length*100)+"%":"—",cc.filter(e=>e.esito==="li").length,cc.filter(e=>e.esito==="demo"||e.esito==="app").length,az,tk,dm.length,by("attiva"),by("fatta"),by("saltata"),by("riprogrammare"),by("persa"),rif];
     });
     const sum=i=>rows0.reduce((s,r)=>s+(typeof r[i]==="number"?r[i]:0),0);
-    h+=repTable("sdr","Riepilogo per SDR","una riga per ogni SDR · demo = prese o in calendario nel periodo, per stato attuale in Attio · task rifissare = no show ancora da riprogrammare",["SDR","Chiamate","Risposta","Interessati","Demo segnate","Aziende lavorate","Task chiusi","Demo in Attio","In programma","Fatte","No show","Da riprogrammare","Annullate","Task rifissare aperti"],rows0,["Totale",sum(1),"",sum(3),sum(4),sum(5),sum(6),sum(7),sum(8),sum(9),sum(10),sum(11),sum(12),sum(13)]);
+    h+=repTable("sdr","Riepilogo per SDR","una riga per ogni SDR · demo = prese o in calendario nel periodo, per stato attuale in Attio · task rifissare = no show ancora da riprogrammare",["SDR","Chiamate","Risposta","Msg LinkedIn","Demo segnate","Aziende lavorate","Task chiusi","Demo in Attio","In programma","Fatte","No show","Da riprogrammare","Annullate","Task rifissare aperti"],rows0,["Totale",sum(1),"",sum(3),sum(4),sum(5),sum(6),sum(7),sum(8),sum(9),sum(10),sum(11),sum(12),sum(13)]);
   }
   // 1) chiamate per giorno
   const cd=new Map(); for(const e of calls){ const d=dayOf(e.at); const m=cd.get(d)||{}; m[e.by||"?"]=(m[e.by||"?"]||0)+1; m._=(m._||0)+1; cd.set(d,m); }
@@ -886,15 +940,15 @@ function adminReport(){
     const mine=calls.filter(e=>e.by===u); const dset=new Map();
     for(const e of mine){ const d=dayOf(e.at); const x=dset.get(d)||[e.at,e.at]; if(e.at<x[0]) x[0]=e.at; if(e.at>x[1]) x[1]=e.at; dset.set(d,x); }
     const ore=[...dset.values()].reduce((s,x)=>s+(new Date(x[1])-new Date(x[0]))/36e5,0);
-    const cc=mine.filter(e=>e.kind==="c"); const risp=cc.filter(e=>e.esito&&!["nr","err"].includes(e.esito)).length;
+    const cc=mine.filter(e=>e.kind==="c"); const risp=cc.filter(e=>e.esito&&!NO_RISP.includes(e.esito)).length;
     const contatti=new Set(cc.map(e=>e.id)).size; const az=new Set(evs.filter(e=>e.by===u).map(e=>e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id).filter(Boolean)).size;
-    const inter=cc.filter(e=>e.esito==="int").length, dem=cc.filter(e=>e.esito==="demo"||e.esito==="app").length;
+    const inter=cc.filter(e=>e.esito==="li").length, dem=cc.filter(e=>e.esito==="demo"||e.esito==="app").length;
     const demA=demos.filter(([,d])=>d.sdr===u&&d.creata&&inP(dayOf(d.creata))).length;
     const tk=tasks.filter(t=>t.by===u&&t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))).length;
     const gg=dset.size;
     return [nm(u),gg,mine.length,gg?Math.round(mine.length/gg):0,ore.toFixed(1),contatti,cc.length?Math.round(risp/cc.length*100)+"%":"—",az,inter,dem,demA,tk];
   });
-  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da non risponde o numero errato",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Interessati","Demo segnate","Demo in Attio","Task chiusi"],rows4);
+  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da numero errato, numero privato o msg LinkedIn",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Msg LinkedIn","Demo segnate","Demo in Attio","Task chiusi"],rows4);
   // 5) AE
   const aeM=new Map();
   for(const [,d] of demos){ if(!(d.creata&&inP(dayOf(d.creata)))) continue; const k=d.ae||("n:"+(d.ae_nome||"—")); const m=aeM.get(k)||{nome:d.ae?teamName(d.ae):(d.ae_nome||"—"),tot:0,attiva:0,fatta:0,saltata:0,riprogrammare:0,verificare:0,persa:0}; m.tot++; m[d.stato]=(m[d.stato]||0)+1; aeM.set(k,m); }
@@ -1241,7 +1295,7 @@ function demoPanel(){
 }
 
 // ---------- Esito veloce dalla scheda azienda ----------
-const QK=[["nr","Non risponde"],["ric","Richiama"],["int","Interessato"],["demo","Demo"],["no","No"],["nref","Non referente"],["err","N. errato"]];
+const QK=[["ric","Richiamare"],["no","Non interessato"],["demo","Demo fissata"],["nt","No target"],["nref","Ref. non corretto"],["err","N. errato"],["priv","N. privato"],["li","Msg LinkedIn"]];
 S.qk={cid:"",mode:"",ric:"",nota:""};
 function quickBar(c,a){
   const Q=S.qk; const open=Q.cid===c.id;
@@ -1280,7 +1334,7 @@ async function quickSave(c,a,k,nota){
     // aperta dal piano per richiamare questo contatto: l'esito chiude il task
     const rt=route(); const ptid=rt.startsWith("a-")?rt.split("/")[1]:null; const pt=ptid?allTasks().get(ptid):null;
     if(k!=="nota"&&pt&&!pt.fatto&&pt.cid===c.id){ await closeTask(ptid); toast(nome(c)+": "+labC(k)+" · task chiuso"); render(true); return; }
-    toast(nome(c)+": "+(k==="nota"?"nota salvata":labC(k)));
+    toast(nome(c)+": "+(k==="nota"?"nota salvata":labC(k)+(k==="demo"&&!demoCheck(c).ok?" · da verificare su Attio dopo la sync":"")));
     render(true);
   }catch(e){ saving=false; failSave(e); }
 }
@@ -1361,7 +1415,7 @@ function renderLavora(tid){
   h+='<textarea id="dNota" placeholder="Nota (obbligatoria con l\'esito): com\'è andata, obiezioni, prossimi passi…"></textarea>';
   h+='<label class="chk"><input type="checkbox" id="dDone"'+(st.done?' checked':'')+'> Task completato</label>';
   h+='<div class="pager"><button class="btn pri callbtn" id="dSave">Salva e vai al prossimo ▶</button><button class="btn" id="dSkip">Salta ▶</button></div>';
-  h+='<div class="mini muted">Scorciatoie: tasti 1-7 per l\'esito, frecce ← → per spostarti tra i task.</div></div>';
+  h+='<div class="mini muted">Scorciatoie: tasti 1-8 per l\'esito, frecce ← → per spostarti tra i task.</div></div>';
   { const items=a?notesForAz(a):(sel?notesOf((S.stato.get(sel.id)||{}).storico,{kind:"c",lab:esc(nome(sel))}):[]);
     if(a||sel) h+=notesPanel(items,sel?"Nota su "+nome(sel)+"…":"Nota sull'azienda…",(a?"note dell'azienda e dei contatti":"note del contatto")+" · la nuova nota va su "+(sel?nome(sel):"l'azienda")); }
   h+='</div>';
@@ -1391,7 +1445,7 @@ function renderLavora(tid){
 function dialPick(tid,k){
   const st=S.dl&&S.dl.st[tid]; if(!st) return;
   st.esito=st.esito===k?"":k;
-  if(!st.doneTouched) st.done=st.esito!=="nr";
+  if(!st.doneTouched) st.done=true;
   renderLavora(tid);
 }
 document.addEventListener("keydown",e=>{
@@ -1508,6 +1562,12 @@ function renderDemoPage(){
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
   const cnt=k=>list.filter(d=>d.creata&&dayOf(d.creata)>=k).length;
   let h='<div class="stack"><div><h1>'+(own?'Demo prese dal team':'Le mie demo')+'</h1><div class="muted">'+(own?'Tutte le demo prese dagli SDR, da Attio.':'Le demo che hai preso tu, da Attio.')+' Si aggiornano a ogni giro di sync.</div></div>';
+  { // "Demo fissata" segnata su Ponte ma non ancora trovata tra le demo di Attio
+    const pend=S.contacts.filter(c=>stC(c.id)==="demo"&&!demoCheck(c).ok).map(c=>({c,s:S.stato.get(c.id)||{}})).filter(x=>own||x.s.by===S.uid).sort((x,y)=>(y.s.ultimo||"").localeCompare(x.s.ultimo||""));
+    if(pend.length){ h+='<div class="panel stack"><div class="sec-t"><h2>Demo fissate da verificare</h2><span class="muted mini">segnate su Ponte, non ancora trovate in Attio · si ricontrollano a ogni sync</span></div><div class="list">';
+      for(const {c,s} of pend.slice(0,30)) h+='<a class="item" href="#c-'+esc(c.id)+'"><span class="nm">'+esc(nome(c))+'</span><span class="rt"><span class="dchk wait">da verificare</span></span><span class="sub">'+esc(c.az||"")+(s.ultimo?' · segnata '+esc(fmtDT(s.ultimo)):'')+(own&&s.by?' · '+esc(whoFull(s.by)):'')+'</span></a>';
+      h+='</div>'+(pend.length>30?'<div class="mini muted">e altre '+(pend.length-30)+'</div>':'')+'</div>'; }
+  }
   h+='<div class="kpis"><div class="kpi"><span class="lbl">Oggi</span><b>'+list.filter(d=>d.creata&&dayOf(d.creata)===t).length+'</b></div><div class="kpi"><span class="lbl">Ultimi 7 giorni</span><b>'+cnt(wk)+'</b></div><div class="kpi"><span class="lbl">Questo mese</span><b>'+cnt(mese)+'</b></div><div class="kpi"><span class="lbl">Totali</span><b>'+list.length+'</b><span class="mini muted">'+list.filter(d=>d.stato==="fatta").length+' fatte · '+list.filter(d=>d.stato==="saltata"||d.stato==="riprogrammare").length+' da recuperare</span></div></div>';
   h+='<div class="panel"><div class="tfil" style="grid-template-columns:1.6fr 1fr 1fr auto"><input type="search" id="dQ" placeholder="Cerca azienda, contatto, prodotto…" aria-label="Cerca demo">'
     +(own?'<select id="dSdr" aria-label="SDR"><option value="">Tutti gli SDR</option>'+sdrs.map(u=>'<option value="'+esc(u)+'">'+esc(u==="_"?"Non attribuite":teamName(u))+'</option>').join("")+'</select>':'<span></span>')
@@ -2062,7 +2122,7 @@ function rebuild(all){
   all.sort((a,b)=>a.id.localeCompare(b.id));
   S.contacts=all; S.byId=new Map(all.map(c=>[c.id,c]));
   const az=new Map();
-  for(const c of all){ const k=c.aid||("x"+c.id); if(!az.has(k)) az.set(k,{aid:k,nome:c.az||"Senza azienda",set:c.set,dip:c.dip,web:c.web,lia:c.lia,cit:c.cit,reg:c.reg,ind:c.ind,contacts:[]}); const a=az.get(k); a.contacts.push(c); if(!a.cit&&c.cit) a.cit=c.cit; if(a.reg==="Altro"&&c.reg!=="Altro") a.reg=c.reg; }
+  for(const c of all){ const k=c.aid||("x"+c.id); if(!az.has(k)) az.set(k,{aid:k,nome:c.az||"Senza azienda",set:c.set,dip:c.dip,web:c.web,lia:c.lia,cit:c.cit,reg:c.reg,ind:c.ind,contacts:[],ax:c.ax,mod:c.amod,modBy:c.amodBy}); const a=az.get(k); a.contacts.push(c); if(!a.cit&&c.cit) a.cit=c.cit; if(a.reg==="Altro"&&c.reg!=="Altro") a.reg=c.reg; }
   for(const a of az.values()) a.contacts.sort((x,y)=>(x.tel?0:1)-(y.tel?0:1)||nome(x).localeCompare(nome(y),"it"));
   S.az=az; S.azList=[...az.values()].sort((x,y)=>x.nome.localeCompare(y.nome,"it"));
 }
