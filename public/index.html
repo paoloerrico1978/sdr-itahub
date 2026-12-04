@@ -1471,6 +1471,7 @@ S.demoF={sdr:"",stato:"",q:""};
 function renderDemoPage(){
   const F=S.demoF; const own=S.isOwner;
   let all=[...(S.demo||new Map())].map(([id,d])=>Object.assign({_id:id},d));
+  const freeAll=own?[]:all.filter(d=>!d.sdr&&d.stato!=="persa");
   if(!own) all=all.filter(d=>d.sdr===S.uid);
   const sdrs=[...new Set(all.map(d=>d.sdr||"_"))];
   resolveNames(sdrs.filter(x=>x!=="_"));
@@ -1484,6 +1485,7 @@ function renderDemoPage(){
   h+='<div class="panel"><div class="tfil" style="grid-template-columns:1.6fr 1fr 1fr auto"><input type="search" id="dQ" placeholder="Cerca azienda, contatto, prodotto…" aria-label="Cerca demo">'
     +(own?'<select id="dSdr" aria-label="SDR"><option value="">Tutti gli SDR</option>'+sdrs.map(u=>'<option value="'+esc(u)+'">'+esc(u==="_"?"Non attribuite":teamName(u))+'</option>').join("")+'</select>':'<span></span>')
     +'<select id="dSt" aria-label="Stato"><option value="">Tutti gli stati</option>'+Object.entries(DSTATO).map(([k,v])=>'<option value="'+k+'">'+esc(v[0])+'</option>').join("")+'</select><button class="btn mini" id="dReset">Azzera</button></div></div>';
+  if(freeAll.length){ h+='<div class="panel"><b>Demo senza SDR ('+freeAll.length+')</b><div class="mini muted">Se l\'hai presa tu, aprila e tocca «È mia»: su Attio comparirai in Sourced by.</div><table class="tbl dtbl" style="margin-top:6px"><tbody>'; for(const d of freeAll.slice(0,100)) h+='<tr class="drow'+(S.demoOpen===d._id?' on':'')+'" data-did="'+esc(d._id)+'"><td>'+esc(d.creata?fmtDT(d.creata):"—")+'</td><td><b>'+esc(d.azienda||d.nome||"")+'</b></td><td>'+esc(d.meeting?fmtD(d.meeting):"")+'</td></tr>'+(S.demoOpen===d._id?'<tr class="ddet"><td colspan="3">'+demoDetail(d)+'</td></tr>':''); h+='</tbody></table></div>'; }
   if(!list.length) h+='<div class="panel muted">'+(all.length?'Nessuna demo con questi filtri.':'Ancora nessuna demo.')+'</div>';
   else {
     h+='<div class="mini muted" style="margin:-4px 2px">Tocca una demo per vedere note e informazioni di Calic e per esitarla.</div><div class="panel" style="overflow-x:auto"><table class="tbl dtbl"><thead><tr><th>Presa il</th><th>Azienda</th>'+(own?'<th>SDR</th>':'')+'<th>AE</th><th>Demo il</th><th>Stato Attio</th><th>Esito SDR</th><th></th></tr></thead><tbody>';
@@ -1508,6 +1510,7 @@ function demoDetail(d){
   let h='<div class="ddbox"><div class="ddgrid"><div><div class="lbl">Demo</div><div><b>'+esc(when||"data da definire")+'</b>'+(d.meetingPrec?' <span class="muted mini">(prima era il '+esc(fmtD(d.meetingPrec))+')</span>':'')+'</div><div class="mini muted">'+esc([(d.prodotti||[]).join(", "),d.source,d.stage,d.outcome].filter(Boolean).join(" · "))+'</div><div class="mini">AE '+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</div></div>';
   h+='<div><div class="lbl">Contatto</div><div><b>'+esc(c.nome||"—")+'</b>'+(d.cid&&S.byId.has(d.cid)?' · <a href="#c-'+esc(d.cid)+'">scheda</a>':'')+'</div>'+(c.tel?'<div><a href="'+esc(telHref(c.tel))+'"'+(d.cid?' data-call="'+esc(d.cid)+'"':'')+'>📞 '+esc(c.tel)+'</a></div>':'')+(c.email?'<div><a href="mailto:'+esc(c.email)+'">✉ '+esc(c.email)+'</a></div>':'')+'</div></div>';
   const notes=d.note||[];
+  h+='<div class="lbl" style="margin-top:10px">Presa da (SDR)</div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>'+esc(d.sdr?teamName(d.sdr):"nessuno")+'</b>'+(d.sdr&&d.sdrFrom==="crm"?' <span class="mini muted">'+(d.sourcedWritten?'scritto su Attio':'va su Attio al prossimo giro')+'</span>':'')+(S.isOwner?' <select id="deSdr" data-did="'+esc(d._id)+'" aria-label="SDR che ha preso la demo">'+ownerOpts(true).replace('value="'+esc(d.sdr||"")+'"','value="'+esc(d.sdr||"")+'" selected')+'</select>':(S.canWrite&&!d.sdr?' <button type="button" class="btn mini" id="deMine" data-did="'+esc(d._id)+'">È mia, l\'ho presa io</button>':''))+'</div>';
   h+='<div class="lbl" style="margin-top:10px">Note da Calic e Attio</div>'+(notes.length?'<div class="notes">'+notes.map(n=>'<div class="note-r"><div class="nh"><b>'+esc(n.at?fmtDT(n.at):"")+'</b><span>'+esc(n.title||"")+'</span></div><div class="nt">'+esc(n.content||"")+'</div></div>').join("")+'</div>':'<div class="muted mini">Nessuna nota ancora: arrivano col prossimo giro di sync.</div>');
   const es=(d.esitiSdr||[]).slice().reverse();
   if(es.length){ resolveNames(es.map(x=>x.by)); h+='<div class="lbl" style="margin-top:10px">Esiti dell\'SDR</div><div class="notes">'+es.map(x=>'<div class="note-r"><div class="nh"><b>'+esc(fmtDT(x.at))+'</b><span>'+esc(whoFull(x.by))+'</span><span class="pill" style="font-size:11px">'+esc(LDE[x.esito]||x.esito)+'</span></div><div class="nt">'+esc(x.nota||"")+'</div></div>').join("")+'</div>'; }
@@ -1515,6 +1518,9 @@ function demoDetail(d){
   return h+'</div>';
 }
 function wireDemoEsito(){
+  const setSdr=async(id,sdr)=>{ try{ await CRM.api("POST","/api/demo/sdr",{id,sdr}); toast("SDR della demo aggiornato"); await CRM.sync(); renderDemoPage(); }catch(err){ toast(err.message||"Non riuscito"); } };
+  const ds=$("#deSdr"); if(ds){ ds.addEventListener("click",e=>e.stopPropagation()); ds.addEventListener("change",e=>setSdr(ds.dataset.did,ds.value||null)); }
+  const dm=$("#deMine"); if(dm) dm.addEventListener("click",e=>{ e.stopPropagation(); dm.disabled=true; setSdr(dm.dataset.did,null); });
   const ch=$("#deChips"); if(!ch) return; S.deDraft=S.deDraft||{k:"",nota:""};
   ch.addEventListener("click",e=>{ const b=e.target.closest("[data-dk]"); if(!b) return; e.stopPropagation(); S.deDraft.k=S.deDraft.k===b.dataset.dk?"":b.dataset.dk; ch.querySelectorAll("[data-dk]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.dk===S.deDraft.k))); });
   const ta=$("#deNota"); ta.addEventListener("input",e=>S.deDraft.nota=e.target.value); ta.addEventListener("click",e=>e.stopPropagation());

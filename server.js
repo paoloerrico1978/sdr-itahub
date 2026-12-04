@@ -612,6 +612,25 @@ app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
   attio.onWrite({ col: "demo", id, prev, next, user: req.user }).catch(e => console.error("attio enqueue", e.message));
   res.json({ ok: true });
 }));
+// Chi ha preso la demo: l'SDR la prende per sé (se è libera), l'admin la assegna a chiunque. Il giro la scrive su Attio (Sourced by).
+app.post("/api/demo/sdr", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const id = String(b.id || ""); const admin = isAdminRole(req.user.role); const me = "u" + req.user.id;
+  const to = admin ? (b.sdr ? String(b.sdr) : null) : me;
+  if (!validId(id) || (to && !/^u\d+$/.test(to))) return res.status(400).json({ error: "Dati non validi" });
+  if (to) { const { rows } = await pool.query("SELECT 1 FROM users WHERE id=$1 AND active", [Number(to.slice(1))]); if (!rows[0]) return res.status(400).json({ error: "Utente non trovato" }); }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted FOR UPDATE", [id]);
+    if (!rows[0]) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Demo non trovata" }); }
+    const prev = rows[0].data;
+    if (!admin && prev.sdr && prev.sdr !== me) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Questa demo è già di un altro SDR: chiedi all'admin" }); }
+    const next = Object.assign({}, prev, { sdr: to, sdrFrom: to ? "crm" : null, sourcedWritten: "", sdrSetBy: me, sdrSetAt: new Date().toISOString() });
+    await putDoc("demo", id, next, client);
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+  res.json({ ok: true });
+}));
 app.get("/api/bridge/status", needAdmin, wrap(async (req, res) => res.json(await bridgeApi.status())));
 
 // ---------- Attio (admin) ----------
