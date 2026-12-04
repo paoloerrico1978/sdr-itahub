@@ -23,6 +23,12 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         last_seen TIMESTAMPTZ
       );
+      CREATE TABLE IF NOT EXISTS calllog_crash (
+        id SERIAL PRIMARY KEY,
+        at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        user_id INT,
+        tipo TEXT, ver TEXT, model TEXT, android TEXT, stack TEXT
+      );
       CREATE TABLE IF NOT EXISTS calllog (
         user_id INT NOT NULL,
         ts BIGINT NOT NULL,
@@ -49,6 +55,16 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const token = crypto.randomBytes(32).toString("hex");
     await pool.query("INSERT INTO calllog_devices(user_id,token_hash,label) VALUES($1,$2,$3)", [u.id, sha(token), String((req.body || {}).label || "Telefono").slice(0, 80)]);
     res.json({ ok: true, token, name: u.name });
+  }));
+
+  // l'app manda qui gli errori (chiusure improvvise o errori gestiti), per poterli correggere
+  app.post("/api/calllog/crash", wrap(async (req, res) => {
+    const ip = req.ip; if (tooMany(ip)) return res.status(429).json({ error: "Troppi invii" });
+    const b = req.body || {}; const s = (v, n) => String(v || "").slice(0, n);
+    const dev = await deviceUser(req).catch(() => null);
+    const { rows } = await pool.query("SELECT count(*)::int n FROM calllog_crash WHERE at > now() - interval '1 hour'");
+    if (rows[0].n < 200) await pool.query("INSERT INTO calllog_crash(user_id,tipo,ver,model,android,stack) VALUES($1,$2,$3,$4,$5,$6)", [dev ? dev.user_id : null, s(b.tipo, 40), s(b.ver, 20), s(b.model, 80), s(b.android, 40), s(b.stack, 6000)]);
+    res.json({ ok: true });
   }));
 
   async function deviceUser(req) {

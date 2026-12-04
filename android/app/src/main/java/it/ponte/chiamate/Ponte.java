@@ -61,7 +61,7 @@ final class Ponte {
         b.put("username", user); b.put("password", pass); b.put("label", Build.MANUFACTURER + " " + Build.MODEL);
         JSONObject r = post("/api/calllog/pair", b, null);
         prefs(c).edit().putString("token", r.getString("token")).putString("name", r.optString("name", user))
-                .putLong("since", System.currentTimeMillis() - 7L * 86400000L).apply();
+                .putLong("since", System.currentTimeMillis() - 7L * 86400000L).commit();
         schedule(c);
     }
 
@@ -71,6 +71,10 @@ final class Ponte {
     static String sync(Context c) { return sync(c, "manuale"); }
 
     static synchronized String sync(Context c, String how) {
+        try { return syncInner(c, how); } catch (Throwable e) { problem(c, "invio", e); return save(c, "Errore: " + e); }
+    }
+
+    static String syncInner(Context c, String how) {
         SharedPreferences p = prefs(c);
         String token = p.getString("token", null);
         if (token == null) return "Non collegato";
@@ -104,12 +108,21 @@ final class Ponte {
         return msg;
     }
 
+    /** Mette gli invii automatici. Un errore qui non deve mai chiudere l'app: lo si segnala a Ponte e si va avanti. */
     static void schedule(Context c) {
-        JobScheduler js = c.getSystemService(JobScheduler.class);
-        ComponentName cn = new ComponentName(c, SyncJob.class);
-        js.schedule(new JobInfo.Builder(JOB_PERIODIC, cn).setPeriodic(15 * 60 * 1000L)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
-        scheduleAlarm(c);
+        try {
+            JobScheduler js = c.getSystemService(JobScheduler.class);
+            ComponentName cn = new ComponentName(c, SyncJob.class);
+            js.schedule(new JobInfo.Builder(JOB_PERIODIC, cn).setPeriodic(15 * 60 * 1000L)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
+        } catch (Throwable e) { problem(c, "job", e); }
+        try { scheduleAlarm(c); } catch (Throwable e) { problem(c, "sveglia", e); }
+    }
+
+    static void problem(Context c, String where, Throwable e) {
+        final Context app = c.getApplicationContext(); final String st = where + ": " + App.stack(e);
+        prefs(c).edit().putString("problema", where + ": " + e).apply();
+        new Thread(() -> App.report(app, st, "errore gestito")).start();
     }
 
     /** Prossima sveglia: ogni ora piena dalle 9 alle 18, lunedì-venerdì (funziona anche col telefono in standby). */
@@ -134,15 +147,19 @@ final class Ponte {
     }
 
     static void cancelAll(Context c) {
+        try {
         c.getSystemService(JobScheduler.class).cancelAll();
         PendingIntent pi = PendingIntent.getBroadcast(c, 7, new Intent(c, Alarm.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         c.getSystemService(AlarmManager.class).cancel(pi);
+        } catch (Throwable e) { problem(c, "stop", e); }
     }
 
     static void syncSoon(Context c) {
         if (prefs(c).getString("token", null) == null) return;
+        try {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         js.schedule(new JobInfo.Builder(JOB_NOW, new ComponentName(c, SyncJob.class)).setMinimumLatency(8000)
                 .setOverrideDeadline(60000).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        } catch (Throwable e) { problem(c, "invio dopo chiamata", e); }
     }
 }

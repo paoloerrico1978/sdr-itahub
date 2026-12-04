@@ -248,7 +248,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: cd } = await pool.query("SELECT user_id, created_at, last_seen FROM calllog_devices ORDER BY id").catch(() => ({ rows: [] }));
     const { rows: cl } = await pool.query("SELECT count(*)::int n FROM calllog").catch(() => ({ rows: [{ n: null }] }));
     const { rows: ea } = await pool.query("SELECT COALESCE(data->>'esito','') e, COALESCE(data->>'chiusura','') ch, count(*)::int n FROM docs WHERE col='aziende' AND NOT deleted GROUP BY 1,2 ORDER BY 3 DESC");
-    res.json({ apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    const appErrori = (await pool.query("SELECT at,user_id,tipo,ver,model,android,left(stack,1500) stack FROM calllog_crash ORDER BY id DESC LIMIT 5").catch(() => ({ rows: [] }))).rows;
+    res.json({ appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");

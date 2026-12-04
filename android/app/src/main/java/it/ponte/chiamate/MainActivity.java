@@ -33,7 +33,17 @@ public class MainActivity extends Activity {
         setContentView(sv);
     }
 
-    @Override protected void onResume() { super.onResume(); draw(); }
+    @Override protected void onResume() { super.onResume(); safeDraw(); }
+
+    /** Se qualcosa va storto mostra l'errore invece di chiudere l'app, e lo segnala a Ponte. */
+    void safeDraw() {
+        try { draw(); }
+        catch (Throwable e) {
+            Ponte.problem(this, "schermata", e);
+            try { box.removeAllViews(); text("Ponte Chiamate", 26, true, 0xFF15151F); text("Si è verificato un errore: " + e, 14, false, 0xFFB3261E); text("Il dettaglio è stato inviato a Ponte.", 14, false, 0xFF666677);
+                button("Riprova", true, v -> safeDraw()); button("Esci (scollega questo telefono)", false, v -> { Ponte.prefs(this).edit().remove("token").commit(); safeDraw(); }); } catch (Throwable ignored) {}
+        }
+    }
 
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
@@ -77,9 +87,9 @@ public class MainActivity extends Activity {
                 v.setEnabled(false); msg.setText("Accesso in corso…");
                 new Thread(() -> {
                     String err = null;
-                    try { Ponte.pair(this, user, pass); } catch (Ponte.PonteError e) { err = e.getMessage(); } catch (Exception e) { err = "Errore durante l'accesso: " + e; }
+                    try { Ponte.pair(this, user, pass); } catch (Ponte.PonteError e) { err = e.getMessage(); } catch (Throwable e) { err = "Errore durante l'accesso: " + e; Ponte.problem(this, "accesso", e); }
                     final String fe = err;
-                    runOnUiThread(() -> { if (fe != null) { msg.setText(fe); v.setEnabled(true); } else { draw(); askPermission(); } });
+                    runOnUiThread(() -> { if (fe != null) { msg.setText(fe); v.setEnabled(true); } else { safeDraw(); try { askPermission(); } catch (Throwable e) { Ponte.problem(this, "permesso", e); } } });
                 }).start();
             });
             return;
@@ -105,12 +115,14 @@ public class MainActivity extends Activity {
                 text("Su Samsung: Impostazioni › Batteria › Limiti utilizzo in background: Ponte Chiamate non deve essere tra le app in sospensione.", 13, false, 0xFF666677);
             } else text("✓ Uso in background consentito", 14, false, 0xFF1E7B3A);
         }
+        String prob = pr.getString("problema", null);
+        if (prob != null) text("Ultimo problema segnalato: " + prob, 12, false, 0xFF996600);
         TextView st = text("Ultimo invio: " + pr.getString("last", "ancora nessuno"), 14, false, 0xFF444455);
         button("Invia adesso", false, v -> {
             v.setEnabled(false); st.setText("Invio in corso…");
-            new Thread(() -> { Ponte.sync(this); runOnUiThread(this::draw); }).start();
+            new Thread(() -> { Ponte.sync(this); runOnUiThread(this::safeDraw); }).start();
         });
-        button("Esci (scollega questo telefono)", false, v -> { pr.edit().remove("token").apply(); Ponte.cancelAll(this); draw(); });
+        button("Esci (scollega questo telefono)", false, v -> { pr.edit().remove("token").commit(); Ponte.cancelAll(this); safeDraw(); });
     }
 
     void askPermission() {
@@ -118,7 +130,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        if (Ponte.canRead(this)) { Ponte.schedule(this); new Thread(() -> { Ponte.sync(this); runOnUiThread(this::draw); }).start(); }
-        draw();
+        if (Ponte.canRead(this)) { Ponte.schedule(this); new Thread(() -> { Ponte.sync(this); runOnUiThread(this::safeDraw); }).start(); }
+        safeDraw();
     }
 }
