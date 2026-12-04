@@ -708,17 +708,16 @@ async function resetAttivita() {
 // Reset richiesto il 2026-12-04: via i dati importati (contatti, aziende, assegnazioni, attività).
 // Restano utenti, campagne/obiettivi e solo quello che arriva dalla sync Attio (demo e task di Attio).
 // Prima copia tutto in docs_backup_20261204 / attio_links_backup_20261204.
-async function resetImportati() {
-  const key = "fix_reset_importati_20261204";
+async function resetImportati(key = "fix_reset_importati_20261204", bk = "20261204") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
   const client = await pool.connect(); const n = {};
-  const keepTask = "(id LIKE 'attio\\_%' OR id LIKE 'noshow\\_%' OR id LIKE 'dsdr\\_%' OR data->>'origine' IN ('attio','demo'))";
+  const keepTask = "(id LIKE 'attio\\_%' OR id LIKE 'noshow\\_%' OR id LIKE 'dsdr\\_%' OR COALESCE(data->>'origine','') IN ('attio','demo'))";
   try {
     await client.query("BEGIN");
-    await client.query("CREATE TABLE IF NOT EXISTS docs_backup_20261204 AS SELECT * FROM docs WHERE false");
-    await client.query("CREATE TABLE IF NOT EXISTS attio_links_backup_20261204 AS SELECT * FROM attio_links WHERE false");
-    n.backup = (await client.query("INSERT INTO docs_backup_20261204 SELECT * FROM docs WHERE NOT deleted")).rowCount;
-    await client.query("INSERT INTO attio_links_backup_20261204 SELECT * FROM attio_links");
+    await client.query("CREATE TABLE IF NOT EXISTS docs_backup_" + bk + " AS SELECT * FROM docs WHERE false");
+    await client.query("CREATE TABLE IF NOT EXISTS attio_links_backup_" + bk + " AS SELECT * FROM attio_links WHERE false");
+    n.backup = (await client.query("INSERT INTO docs_backup_" + bk + " SELECT * FROM docs WHERE NOT deleted")).rowCount;
+    await client.query("INSERT INTO attio_links_backup_" + bk + " SELECT * FROM attio_links");
     const del = async (where) => (await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE NOT deleted AND " + where)).rowCount;
     for (const col of ["contatti", "aziende", "assegna", "stato", "oggi"]) n[col] = await del("col='" + col + "'");
     n.task = await del("col='task' AND NOT " + keepTask);
@@ -729,14 +728,14 @@ async function resetImportati() {
       n[col + "_rimasti"] = rows.length;
     }
     n.links = (await client.query("DELETE FROM attio_links WHERE kind IN ('company','person')")).rowCount;
-    n.coda = (await client.query("UPDATE attio_queue SET status='skipped', last_error='reset importati 2026-12-04' WHERE status IN ('pending','failed')")).rowCount;
+    n.coda = (await client.query("UPDATE attio_queue SET status='skipped', last_error='reset importati ' || $1 WHERE status IN ('pending','failed')", [bk])).rowCount;
     await client.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify(Object.assign({ at: new Date().toISOString() }, n))]);
     await client.query("COMMIT");
   } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   console.log("reset importati fatto: " + JSON.stringify(n));
 }
 
-migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => phoneApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => phoneApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

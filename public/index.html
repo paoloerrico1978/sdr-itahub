@@ -329,6 +329,7 @@ function render(force){
   if(r==="telefono") return renderTelefono();
   if(r==="installa") return renderInstalla();
   if(r==="admin"||r.startsWith("admin/")) return renderAdmin(r.slice(6));
+  if(r==="importmap") return renderImportMap();
   if(r==="import") return renderImport();
   if(!S.contacts.length&&(r==='aziende'||r==='contatti'||r==='lista'||r.startsWith('a-')||r.startsWith('c-'))){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
   if(S.uid&&S.canWrite&&S.taskReady&&S.rollDay!==today()){ S.rollDay=today(); rolloverTasks(); }
@@ -1705,7 +1706,7 @@ function wireAdminExtra(){
       const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}); const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});
       if(!rows.length){ msg.textContent="Il file non contiene righe."; ig.disabled=false; return; }
-      prepImport(f.name,rows); msg.textContent=""; location.hash="#import";
+      startImportMap(f.name,rows); msg.textContent=""; location.hash="#importmap";
     }catch(e){ msg.textContent="Non riesco a leggere il file: "+(e.message||"formato non valido"); }
     ig.disabled=false;
   });
@@ -1851,6 +1852,65 @@ const RX_SIC=/sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agr
 const RX_SAR=/sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function rget(r,names){ for(const n of names){ const k=Object.keys(r).find(k=>k.trim().toLowerCase()===n); if(k&&String(r[k]).trim()!=="") return String(r[k]).trim(); } return ""; }
 function nextWorkday(){ const d=new Date(); if(d.getHours()>=17) d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); return ymd(d); }
+// ---------- Import: mappatura delle colonne del file sui campi di Ponte ----------
+// Ogni campo di Ponte ha un nome "canonico" (quello che il server legge) e i nomi di colonna con cui di solito arriva.
+const IMP_FIELDS=[
+  ["company name","Azienda",true,["company name","company name for emails","company","azienda","nome azienda","ragione sociale","società","societa","organization","organization name","account name","account","impresa","ditta"]],
+  ["first name","Nome",false,["first name","nome","name"]],
+  ["last name","Cognome",false,["last name","cognome","surname"]],
+  ["title","Ruolo",false,["title","ruolo","job title","posizione","qualifica"]],
+  ["email","Email",false,["email","e-mail","mail","email address"]],
+  ["mobile phone","Cellulare",false,["mobile phone","cellulare","mobile","phone","telefono","telefono cellulare"]],
+  ["recapito telefonico","Fisso aziendale",false,["recapito telefonico","telefono azienda","company phone","corporate phone","centralino","fisso"]],
+  ["website","Sito web",false,["website","sito web","sito","web"]],
+  ["industry","Settore",false,["industry","settore","categoria merceologica"]],
+  ["# employees","Dipendenti",false,["# employees","employees","dipendenti","n. dipendenti"]],
+  ["departments","Dipartimento",false,["departments","dipartimento","reparto"]],
+  ["seniority","Seniority",false,["seniority"]],
+  ["person linkedin url","LinkedIn referente",false,["person linkedin url","linkedin referente","linkedin"]],
+  ["company linkedin url","LinkedIn azienda",false,["company linkedin url","linkedin azienda"]],
+  ["address","Indirizzo",false,["address","indirizzo"]],
+  ["city","Città",false,["city","città","citta","comune"]],
+  ["regione","Regione",false,["regione","region","state"]],
+  ["assegnato a","Assegnato a (email SDR)",false,["assegnato a","assegnata a","assigned to","owner","sdr"]],
+];
+function impSig(cols){ return cols.map(c=>c.trim().toLowerCase()).sort().join("|"); }
+function startImportMap(fname,rows){
+  const cols=[]; rows.slice(0,200).forEach(r=>Object.keys(r).forEach(k=>{ if(!cols.includes(k)) cols.push(k); }));
+  let saved=null; try{ saved=JSON.parse(localStorage.getItem("ponteImpMap:"+impSig(cols))||"null"); }catch(e){}
+  const map={}; const used=new Set();
+  for(const [key,,,alias] of IMP_FIELDS){
+    if(saved&&saved[key]!==undefined&&(saved[key]===""||cols.includes(saved[key]))){ map[key]=saved[key]; if(saved[key]) used.add(saved[key]); continue; }
+    const hit=alias.map(a=>cols.find(c=>c.trim().toLowerCase()===a&&!used.has(c))).find(Boolean)||"";
+    map[key]=hit; if(hit) used.add(hit);
+  }
+  S.impMap={fname,rows,cols,map,saved:!!saved};
+}
+function impVals(col){ const R=S.impMap.rows; const out=[]; for(const r of R){ const v=String(r[col]==null?"":r[col]).trim(); if(v&&!out.includes(v)) out.push(v); if(out.length>=3) break; } return out; }
+function renderImportMap(){
+  if(!S.isOwner){ location.hash="#oggi"; return; }
+  const M=S.impMap; if(!M){ location.hash="#admin/import"; return; }
+  const filled=c=>M.rows.filter(r=>String(r[c]==null?"":r[c]).trim()).length;
+  let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
+  h+='<div><h1>Collega le colonne</h1><div class="muted">'+esc(M.fname)+' · '+M.rows.length+' righe · '+M.cols.length+' colonne. Per ogni campo di Ponte scegli la colonna del file. Ho già proposto quelle che riconosco'+(M.saved?' (e ricordato le tue scelte per questo tipo di file)':'')+'.</div></div>';
+  h+='<div class="panel" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Campo di Ponte</th><th>Colonna del file</th><th>Esempi</th></tr></thead><tbody>';
+  for(const [key,label,req] of IMP_FIELDS){
+    const col=M.map[key]||""; const ex=col?impVals(col):[];
+    h+='<tr><td><b>'+esc(label)+'</b>'+(req?' <span class="mini" style="color:#c2410c">obbligatorio</span>':'')+'</td><td><select class="imap" data-key="'+esc(key)+'" aria-label="Colonna per '+esc(label)+'"><option value="">— non importare —</option>'+M.cols.map(c=>'<option value="'+esc(c)+'"'+(c===col?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select></td><td class="mini muted">'+(col?esc(ex.join(" · ").slice(0,120))+' <span class="muted">('+filled(col)+' su '+M.rows.length+' compilati)</span>':'')+'</td></tr>';
+  }
+  h+='</tbody></table></div>';
+  const unused=M.cols.filter(c=>!Object.values(M.map).includes(c));
+  if(unused.length) h+='<div class="mini muted">Colonne del file che non importo: '+esc(unused.join(", "))+'</div>';
+  const noAz=!M.map["company name"];
+  h+='<div class="panel row" style="gap:10px;align-items:center;flex-wrap:wrap">'+(noAz?'<span style="color:#c2410c"><b>Scegli la colonna dell\'azienda</b> per continuare.</span>':'<span class="muted">Poi scegli quali aziende assegnare e a chi.</span>')+'<button class="btn pri" id="imapGo"'+(noAz?' disabled':'')+'>Continua →</button></div></div>';
+  app.innerHTML=h;
+  app.querySelectorAll(".imap").forEach(sel=>sel.addEventListener("change",()=>{ M.map[sel.dataset.key]=sel.value; renderImportMap(); }));
+  $("#imapGo").addEventListener("click",()=>{
+    try{ localStorage.setItem("ponteImpMap:"+impSig(M.cols),JSON.stringify(M.map)); }catch(e){}
+    const rows=M.rows.map(r=>{ const o={}; for(const [key] of IMP_FIELDS){ const c=M.map[key]; if(c) o[key]=r[c]==null?"":r[c]; } return o; });
+    prepImport(M.fname,rows); location.hash="#import";
+  });
+}
 const AZ_COLS=["company name","company name for emails","company","azienda","nome azienda","ragione sociale","società","societa","organization","organization name","organisation","account","account name","impresa","ditta"];
 const WEBMAIL=/^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|libero|virgilio|alice|tin|tiscali|fastwebnet|email|inwind|aruba|pec|legalmail|tim)\./i;
 // Azienda del contatto: colonna azienda; se manca, dominio dell'email aziendale; altrimenti il contatto fa azienda a sé (mai un mucchio unico "Senza azienda")
