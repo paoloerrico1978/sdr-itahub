@@ -850,7 +850,19 @@ async function resetImportati(key = "fix_reset_importati_20261204", bk = "202612
   console.log("reset importati fatto: " + JSON.stringify(n));
 }
 
-migrate().then(() => oneTimeFixes()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+// I task "Richiamare" della lista di Denise (import del 4/12) erano finiti a chi ha importato: passano a Denise
+async function fixTaskDenise(key = "fix_task_import_denise_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows: us } = await pool.query("SELECT id FROM users WHERE active AND name ILIKE 'Denise%'");
+  if (us.length !== 1) { console.log("fix task Denise: utente non univoco, salto"); return; }
+  const den = "u" + us[0].id; let n = 0;
+  const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%') AND COALESCE(data->>'fatto','false')<>'true' AND data->>'by'=data->>'assegnatoDa'");
+  for (const t of rows) if (t.data.by !== den) { await putDoc("task", t.id, Object.assign({}, t.data, { by: den }), null); n++; }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), n, to: den })]);
+  console.log("fix task Denise: " + n + " task spostati a " + den);
+}
+
+migrate().then(() => oneTimeFixes()).then(() => fixTaskDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
