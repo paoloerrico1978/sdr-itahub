@@ -5,7 +5,8 @@
 const crypto = require("crypto");
 
 const LC = { nr: "Non risponde", ric: "Richiamare", int: "Interessato", demo: "Demo fissata", app: "Demo fissata", no: "Non interessato", nref: "Referente non corretto", err: "Numero errato", nt: "No target", priv: "Numero privato", li: "Inviato msg LinkedIn" };
-const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target" };
+const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target", chiusa: "Chiusa" };
+const LCH = { vinta: "Vinto", persa: "Perso", nonposs: "Non lavorabile", altro: "Altro" };
 const TZ = process.env.TZ_CRM || "Europe/Rome";
 
 function domainOf(url) {
@@ -57,7 +58,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       return out;
     }
     if (job.kind === "company_event") {
-      const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) : "";
+      const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) + (ev.chiusura ? " · " + (LCH[ev.chiusura] || ev.chiusura) : "") : "";
       const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
       const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
       return Object.assign(base, { company: await companyRef(p.aid, byAid), person: null, note: { parent: "company", title, content, at: ev.at } });
@@ -226,7 +227,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: sh } = await pool.query("SELECT count(*) FILTER (WHERE e->>'esito'='ric')::int ric, count(*) FILTER (WHERE e->>'richiamo' IS NOT NULL)::int conData, count(*) FILTER (WHERE COALESCE(e->>'azione','')<>'')::int conAzione, count(*)::int tot FROM docs, jsonb_array_elements(data->'storico') e WHERE col='stato' AND NOT deleted AND (e->>'imp')='true'");
     const { rows: cd } = await pool.query("SELECT user_id, created_at, last_seen FROM calllog_devices ORDER BY id").catch(() => ({ rows: [] }));
     const { rows: cl } = await pool.query("SELECT count(*)::int n FROM calllog").catch(() => ({ rows: [{ n: null }] }));
-    res.json({ appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    const { rows: ea } = await pool.query("SELECT COALESCE(data->>'esito','') e, COALESCE(data->>'chiusura','') ch, count(*)::int n FROM docs WHERE col='aziende' AND NOT deleted GROUP BY 1,2 ORDER BY 3 DESC");
+    res.json({ esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");

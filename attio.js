@@ -8,7 +8,8 @@ let pool = null;
 let busy = false;
 
 const LC = { nr: "Non risponde", ric: "Richiamare", int: "Interessato", demo: "Demo fissata", app: "Demo fissata", no: "Non interessato", nref: "Referente non corretto", err: "Numero errato", nt: "No target", priv: "Numero privato", li: "Inviato msg LinkedIn" };
-const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target" };
+const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target", chiusa: "Chiusa" };
+const LCH = { vinta: "Vinto", persa: "Perso", nonposs: "Non lavorabile", altro: "Altro" };
 
 class AttioError extends Error { constructor(status, body) { super("Attio " + status + ": " + String(body).slice(0, 400)); this.status = status; } }
 
@@ -144,7 +145,7 @@ async function handle(job) {
   }
   if (job.kind === "company_event") {
     const companyId = await ensureCompany(p.aid); if (!companyId) return;
-    const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) : "";
+    const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) + (ev.chiusura ? " · " + (LCH[ev.chiusura] || ev.chiusura) : "") : "";
     const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
     await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"], ev.at);
     return;
