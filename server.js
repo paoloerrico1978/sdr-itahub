@@ -555,12 +555,13 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   if (req.body.v !== 2) return res.status(409).json({ error: "Ponte è stato aggiornato: ricarica la pagina (Cmd+Maiusc+R) e rifai l'import" });
   const { rows: blocks } = await pool.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
   const existing = []; blocks.forEach(b => existing.push(...(b.data.items || [])));
-  let maxC = 0, maxA = 0; const aidByName = new Map(); const seen = new Set();
+  let maxC = 0, maxA = 0; const aidByName = new Map(); const seen = new Set(); const exByKey = new Map();
   for (const c of existing) {
     maxC = Math.max(maxC, parseInt(String(c.id).replace(/\D/g, ""), 10) || 0);
     maxA = Math.max(maxA, parseInt(String(c.aid).replace(/\D/g, ""), 10) || 0);
     if (c.az) aidByName.set(c.az.trim().toLowerCase(), c.aid);
     seen.add(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase());
+    exByKey.set(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "") + "|" + (c.az || "")).toLowerCase(), c);
   }
   const blockOf = new Map(); blocks.forEach(b => (b.data.items || []).forEach(c => blockOf.set(c, b)));
   const noAz = new Map(); for (const c of existing) if (!c.az) noAz.set(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "")).toLowerCase(), c);
@@ -642,6 +643,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     if (seen.has(key)) {
       // Contatto già presente: se il file indica a chi assegnare l'azienda, aggiorna solo l'assegnazione
       skipped++;
+      // reimport dello stesso file: note, azioni future e richiami che mancano si aggiungono al contatto che c'è già (senza doppioni)
+      const exC = exByKey.get(key); if (exC && hasHist) histList.push({ c: exC, h: hist });
       const oe = pick(r, OWNER_COLS).toLowerCase();
       const exKey = (c.az || "Senza azienda").trim().toLowerCase();
       const ex = aidByName.get(exKey);
@@ -704,9 +707,12 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const items = queue.splice(0, 100);
       await putDoc("contatti", "b" + String(nextBlock++).padStart(2, "0"), { items, n: items.length }, client);
     }
-    const campImp = aid => slugC((planByAid.get(aid) || {}).campagna || impCamp || "Generale");
+    // campagna dell'azienda in questo import: quella scelta, altrimenti quella del file, altrimenti l'unica che l'azienda ha già
+    const exCamps = new Map(); for (const r of (await client.query("SELECT id, data->>'campagna' n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%'")).rows) { const [a, k] = r.id.split("@"); if (!exCamps.has(a)) exCamps.set(a, []); exCamps.get(a).push({ k, n: r.n || k }); }
+    const campNameImp = aid => (planByAid.get(aid) || {}).campagna || impCamp || ((exCamps.get(aid) || []).length === 1 ? exCamps.get(aid)[0].n : "Generale");
+    const campImp = aid => slugC(campNameImp(aid));
     const byUid = new Map(); for (const [aid, uid] of assignByAid) { if (planByAid.has(aid)) continue; if (!byUid.has(uid)) byUid.set(uid, []); byUid.get(uid).push(aid); }
-    for (const [uid, aids] of byUid) await assignMany(aids, uid, "u" + req.user.id, client, { campagna: impCamp || "Generale" });
+    for (const [uid, aids] of byUid) for (const aid of aids) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: campNameImp(aid) });
     // Aziende con campagna, giorno e momento: assegnazione + task "Chiamare <azienda>" per l'SDR in quel giorno
     const by = "u" + req.user.id, now = new Date().toISOString();
     for (const [aid, plan] of planByAid) {
@@ -734,11 +740,11 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const esito = /richiam|ricontatt|call ?back/.test(az) ? "ric" : /referente|non è lui|wrong person/.test(az) ? "nref" : /numero errato|errato|wrong number/.test(az) ? "err" : /privat/.test(az) ? "priv" : /linkedin|linked in/.test(az) ? "li" : /non interess|not interest/.test(az) ? "no" : /demo/.test(az) ? "demo" : /target/.test(az) ? "nt" : /non risponde|no answer|squilla/.test(az) ? "ric" : /interess/.test(az) ? "int" : "";
       const noTarget = /target/.test(az);
       const when = parseImportDate(h.data);
-      const hc = campImp(c.aid), hcName = (planByAid.get(c.aid) || {}).campagna || impCamp || "Generale";
+      const hc = campImp(c.aid), hcName = campNameImp(c.aid);
       const { rows: sr } = await client.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [c.id + "@" + hc]);
       const prevS = sr[0] ? sr[0].data : {};
       const storico = (prevS.storico || []).slice();
-      const gia = storico.some(e => e.imp && e.nota === (h.nota || undefined) && (e.azione || "") === h.azione); // già importato: solo il task, se manca
+      const gia = storico.some(e => e.imp && (e.azione || "") === h.azione && (e.nota === (h.nota || undefined) || (!h.nota && e.nota === "Azione futura: " + h.azione))); // già importato: solo il task, se manca
       if (!gia) {
       const ev = { at: now, by, tipo: esito ? "feedback" : "nota", imp: true };
       if (h.nota) ev.nota = h.nota; if (h.azione) ev.azione = h.azione; if (esito) ev.esito = esito;
