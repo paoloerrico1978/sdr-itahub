@@ -901,6 +901,20 @@ async function fixTaskDenise(key = "fix_task_import_denise_20261204") {
   console.log("fix task Denise: " + n + " task spostati a " + den);
 }
 
+// Task del file importato superati: se dopo l'import il contatto ha avuto un nuovo esito di chiamata, il richiamo del file si chiude
+async function fixImpSuperati(key = "fix_imp_superati_20261204") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%') AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'cid','')<>''");
+  const now = new Date().toISOString(); const chiusi = [];
+  for (const t of rows) {
+    const { rows: st } = await pool.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [t.data.cid]);
+    const ev = st[0] && (st[0].data.storico || []).find(e => e.tipo === "chiamata" && e.esito && !e.imp && e.at > (t.data.creato || ""));
+    if (ev) { await putDoc("task", t.id, Object.assign({}, t.data, { fatto: true, fattoAt: now, fattoDa: ev.by || null, chiusoAuto: "nuovo esito " + ev.at }), null); chiusi.push(t.id); }
+  }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: now, chiusi })]);
+  console.log("task import superati chiusi: " + chiusi.join(", "));
+}
+
 // Import del 4/12 (lista Denise): Denise era scelta nel menu SDR ma senza "Assegna le selezionate", quindi nessuna azienda assegnata.
 // Se non c'è nessuna assegnazione, tutte le aziende presenti vanno a Denise.
 async function fixAssegnaDenise(key = "fix_assegna_denise_20261204") {
@@ -929,7 +943,7 @@ async function fixBucket(key = "fix_bucket_aziende_20261204") {
   console.log("fix bucket: " + rows.length + " schede");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixTaskDenise()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

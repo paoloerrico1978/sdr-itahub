@@ -904,7 +904,7 @@ async function saveContatto(c,tipo){
     if(tipo==="chiamata"){ doc.esito=fc.esito; doc.tentativi++; doc.ultimo=now; doc.by=S.uid||null; doc.richiamo=fc.esito==="ric"?fc.richiamo:""; }
     else if(!doc.ultimo){ doc.ultimo=now; doc.by=S.uid||null; }
     await ref.set(doc); S.stato.set(c.id,doc);
-    if(tipo==="chiamata"&&fc.esito==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:fc.richiamo,ora:fc.ora||"",momento:fc.ora&&fc.ora>="13:00"?"pomeriggio":"mattina",aid:c.aid,cid:c.id,noAttio:true});
+    if(tipo==="chiamata"){ const nt=fc.esito==="ric"?await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:fc.richiamo,ora:fc.ora||"",momento:fc.ora&&fc.ora>="13:00"?"pomeriggio":"mattina",aid:c.aid,cid:c.id,noAttio:true}):""; await closeOldRic(c.id,nt); }
     fc={id:c.id,esito:"",richiamo:"",nota:""};
     toast(tipo==="chiamata"?"Esito salvato":"Nota salvata"); lock(false); render(true);
   }catch(e){ lock(false); failSave(e); }
@@ -1229,7 +1229,7 @@ function taskRow(id,t,showC){
   return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
     +taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
-    +'<div class="meta">'+(t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
+    +'<div class="meta">'+(/^imp(ric|az)_/.test(id)?'dal file importato'+(t.by!==S.uid?' · per '+esc(who(t.by)):''):t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
 }
 function taskEditForm(id,t){
   const fc=t.cid?S.byId.get(t.cid):null;
@@ -1502,7 +1502,7 @@ function renderLavora(tid){
   h+='<div class="pager"><a href="#oggi" class="btn mini">← Oggi</a><span class="sp"></span><span class="mini muted">Task '+(i+1)+' di '+D.ids.length+' · '+openN+' da fare</span>'
     +(prev?'<a class="btn mini" href="#lavora/'+esc(prev)+'" title="Freccia sinistra">◀ Prec.</a>':'<button class="btn mini" disabled>◀ Prec.</button>')
     +(next?'<a class="btn mini" href="#lavora/'+esc(next)+'" title="Freccia destra">Succ. ▶</a>':'<a class="btn mini" href="#lavora/fine">Fine ▶</a>')+'</div>';
-  h+='<div class="panel stack"><div class="dhead">'+tipoTag(t)+(camp?'<span class="camp">'+esc(camp)+'</span>':'')+(t.fatto?'<span class="pill s-demo">Fatto</span>':'')+'<span class="mini muted">'+esc(t.giorno===today()?"oggi":fmtD(t.giorno))+' · '+esc(t.ora||({mattina:"mattina",pomeriggio:"pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.assegnatoDa?' · da '+esc(who(t.assegnatoDa)):'')+'</span></div>';
+  h+='<div class="panel stack"><div class="dhead">'+tipoTag(t)+(camp?'<span class="camp">'+esc(camp)+'</span>':'')+(t.fatto?'<span class="pill s-demo">Fatto</span>':'')+'<span class="mini muted">'+esc(t.giorno===today()?"oggi":fmtD(t.giorno))+' · '+esc(t.ora||({mattina:"mattina",pomeriggio:"pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(/^imp(ric|az)_/.test(tid)?' · dal file importato':t.assegnatoDa?' · da '+esc(who(t.assegnatoDa)):'')+'</span></div>';
   h+='<div class="dtitle">'+esc(t.testo)+(t.url&&safeUrl(t.url)?' <a class="btn mini" href="'+esc(safeUrl(t.url))+'" target="_blank" rel="noopener">Apri in Attio</a>':'')+'</div>';
   h+=taskInfo(t);
   if(a) h+='<div><a class="co-link" href="#a-'+esc(a.aid)+'"><b>'+esc(a.nome)+'</b></a> <span class="muted mini">'+esc([a.set,a.cit,a.reg].filter(Boolean).join(" · "))+'</span> '+pillA(stA(a.aid))+(a.web?' · <a class="mini" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'')+(a.lia?' · <a class="mini" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div>';
@@ -1582,6 +1582,8 @@ async function writeStato(c,ev,extra){
   await ref.set(doc); S.stato.set(c.id,doc); return doc;
 }
 async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
+// nuovo esito di chiamata su un contatto: i suoi richiami aperti precedenti (anche quelli del file importato) non servono più
+async function closeOldRic(cid,keep){ for(const [id,t] of allTasks()) if(!t.fatto&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
 async function closeTask(tid){ const upd={fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null}; await S.db.collection("task").doc(tid).update(upd); const t=allTasks().get(tid); if(t){ Object.assign(t,upd); S.taskRecent.set(tid,t); } }
 async function dialSave(tid){
   if(saving) return; const D=S.dl, st=D.st[tid], t=allTasks().get(tid); if(!t) return;
@@ -1597,6 +1599,7 @@ async function dialSave(tid){
       if(st.esito){ ev.esito=st.esito; if(st.esito==="ric") ev.richiamo=st.ric; }
       if(nota) ev.nota=nota.slice(0,4000);
       await writeStato(c,ev,prev=>{ if(!st.esito) return prev.ultimo?{}:{ultimo:now,by:S.uid||null}; const x={esito:st.esito,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:st.esito==="ric"?st.ric:""}; if(st.esito==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
+      if(st.esito) await closeOldRic(c.id,tid);
       if(st.esito==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:st.ric,ora:st.ricOra||"",momento:st.ricOra?(st.ricOra<"13:00"?"mattina":"pomeriggio"):"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
       if(st.esito==="no"&&st.retryCamp) await newTask({tipo:"nonint",testo:"Riprovare "+nome(c)+(c.az?" · "+c.az:"")+" su "+st.retryCamp,giorno:st.retryDay,campagna:st.retryCamp,aid:c.aid,cid:c.id});
     }
