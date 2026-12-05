@@ -396,7 +396,7 @@ function ownerOf(aid){ const a=S.assign&&S.assign.get(aid); return a&&a.uid||nul
 function dupName(t){ return t&&(S.team||[]).filter(x=>x.name===t.name).length>1; }
 function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.name+(dupName(t)&&t.username?" ("+t.username+")":""):(S.names[uid]||"utente"); }
 function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+(t.role!=="sdr"?" · "+(t.role==="superadmin"?"super admin":"admin"):"")+'</option>').join(""); }
-function ownerTag(aid){ const o=ownerOf(aid); if(!o) return '<span class="own free">libera</span>'; return '<span class="own'+(o===S.uid?' me':'')+'">👤 '+esc(o===S.uid?"tua":teamName(o))+'</span>'; }
+function ownerTag(aid){ const o=ownerOf(aid); if(!o) return '<span class="own free">libera</span>'; return whoTag(o); }
 
 const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),statoRaw:new Map(),astatoRaw:new Map(),assignRaw:new Map(),assignAll:new Map(),ctxCamp:{},campFilter:"",soppAny:new Set(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",st:"open",q:"",day:""},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
   fa:{q:"",st:"",reg:"",tel:false,own:"",show:40},sel:new Set(), fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
