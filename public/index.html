@@ -2780,7 +2780,7 @@ function pubHTML(){
   }
   h+='</div>';
   const nSel=PUB_G.reduce((n,[k])=>n+P.sel[k].length,0);
-  h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?'Conto…':'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
+  h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px;text-align:left"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?'Conto…':'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
   if(P.err) h+='<div class="banner">'+esc(P.err)+'</div>';
   if(P.res) h+=pubResHTML(P.res);
   h+='</div>';
@@ -2801,13 +2801,13 @@ function pubResHTML(r){
 }
 function pubSavedHTML(){
   const P=pubState(); if(!P.saved||!P.saved.length) return '';
-  return '<div class="panel stack"><h2>Ricerche salvate</h2><div class="list">'+P.saved.map(r=>'<button class="item" data-pubopen="'+esc(r.searchId)+'" style="grid-template-columns:1fr auto;text-align:left;cursor:pointer"><span><span class="nm">'+esc(r.name||("Ricerca n. "+r.searchId))+'</span><span class="sub" style="display:block">'+esc(pubFiltTxt(r.filters))+'</span></span><span style="text-align:right"><b>'+Number(r.totalCompanies||0).toLocaleString("it-IT")+'</b><span class="sub" style="display:block">'+esc(r.byName||"")+(r.at?' · '+esc(fmtDT(r.at)):'')+'</span></span></button>').join("")+'</div></div>';
+  return '<div class="panel stack"><h2>Ricerche salvate</h2><div class="list">'+P.saved.map(r=>'<button class="item" data-pubopen="'+esc(r.searchId)+'" style="grid-template-columns:1fr auto;text-align:left;cursor:pointer;width:100%;background:var(--surface);color:inherit;font:inherit"><span><span class="nm">'+esc(r.name||("Ricerca n. "+r.searchId))+'</span><span class="sub" style="display:block">'+esc(pubFiltTxt(r.filters))+'</span></span><span style="text-align:right"><b>'+Number(r.totalCompanies||0).toLocaleString("it-IT")+'</b><span class="sub" style="display:block">'+esc(r.byName||"")+(r.at?' · '+esc(fmtDT(r.at)):'')+'</span></span></button>').join("")+'</div></div>';
 }
 async function pubLoad(){
   const P=pubState(); if(P.lbusy) return; P.lbusy=true; P.lerr="";
   try{ P.liste=await CRM.api("GET","/api/arricchitore/liste"); }catch(e){ P.lerr="Non riesco a leggere zone e settori: "+e.message; }
   try{ P.saved=(await CRM.api("GET","/api/arricchitore/pubblici")).ricerche||[]; }catch(e){}
-  P.lbusy=false; if(route()==="admin") render(true);
+  P.lbusy=false; if(route().startsWith("admin")) render(true);
 }
 function wirePub(){
   const P=pubState(); if(!$("#pubGo")&&!$("#pubRetry")&&P.liste) { /* pagina non visibile */ }
