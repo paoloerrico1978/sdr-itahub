@@ -40,6 +40,12 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
         at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (user_id, ts, num)
       );
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS ver TEXT;
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS android TEXT;
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS perm BOOLEAN;
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_read INT;
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_matched INT;
+      CREATE TABLE IF NOT EXISTS calllog_app (user_id INT PRIMARY KEY, ver TEXT, ua TEXT, first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), seen_at TIMESTAMPTZ NOT NULL DEFAULT now());
     `);
   }
 
@@ -61,7 +67,8 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
   app.post("/api/calllog/pair-session", wrap(async (req, res) => {
     if (!req.user) return res.status(401).json({ error: "Entra in Ponte" });
     const token = crypto.randomBytes(32).toString("hex");
-    await pool.query("INSERT INTO calllog_devices(user_id,token_hash,label) VALUES($1,$2,$3)", [req.user.id, sha(token), String((req.body || {}).label || "Telefono").slice(0, 80)]);
+    const b = req.body || {};
+    await pool.query("INSERT INTO calllog_devices(user_id,token_hash,label,ver,android) VALUES($1,$2,$3,$4,$5)", [req.user.id, sha(token), String(b.label || "Telefono").slice(0, 80), b.ver ? String(b.ver).slice(0, 20) : null, b.android ? String(b.android).slice(0, 40) : null]);
     res.json({ ok: true, token, name: req.user.name });
   }));
 
@@ -97,7 +104,9 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const dev = await deviceUser(req);
     if (!dev) return res.status(401).json({ error: "Telefono non abbinato: rifai l'accesso nell'app" });
     const calls = Array.isArray((req.body || {}).calls) ? req.body.calls.slice(0, 500) : [];
-    await pool.query("UPDATE calllog_devices SET last_seen=now() WHERE id=$1", [dev.id]);
+    const bb = req.body || {};
+    await pool.query("UPDATE calllog_devices SET last_seen=now(), last_read=$2, ver=COALESCE($3,ver), android=COALESCE($4,android), perm=true WHERE id=$1",
+      [dev.id, calls.length, bb.ver ? String(bb.ver).slice(0, 20) : null, bb.android ? String(bb.android).slice(0, 40) : null]);
     const idx = await numberIndex(); const uid = "u" + dev.user_id;
     const touched = new Map(); let matched = 0;
     for (const x of calls) {
@@ -117,6 +126,7 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
       const list = (prev.calls || []).concat(t.add).sort((a, b) => a.at.localeCompare(b.at)).slice(-100);
       await putDoc("tel", id, { cid: t.cid, aid: t.aid, calls: list }, null);
     }
+    await pool.query("UPDATE calllog_devices SET last_matched=$2 WHERE id=$1", [dev.id, matched]);
     res.json({ ok: true, received: calls.length, matched });
   }));
 
@@ -148,5 +158,43 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     res.json({ ok: true });
   }));
 
-  return { init, numKey };
+  // l'app Ponte apre il sito con lo user agent "PonteApp/1 (ver)": segniamo chi la usa e con che versione (al massimo ogni 5 minuti)
+  const seen = new Map();
+  function appSeen(req) {
+    const ua = String(req.headers["user-agent"] || ""); if (!req.user || !ua.includes("PonteApp/")) return;
+    const k = req.user.id, now = Date.now(); if (seen.get(k) > now - 300000) return; seen.set(k, now);
+    const v = (ua.match(/PonteVer\/([\w.]+)/) || [])[1] || null;
+    pool.query("INSERT INTO calllog_app(user_id,ver,ua) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET ver=COALESCE(EXCLUDED.ver,calllog_app.ver), ua=EXCLUDED.ua, seen_at=now()", [k, v, ua.slice(0, 300)]).catch(() => {});
+  }
+
+  // Admin: stato dell'app di ogni utente e registro delle chiamate
+  const isAdm = req => req.user && (req.user.role === "admin" || req.user.role === "superadmin");
+  app.get("/api/admin/app-stato", wrap(async (req, res) => {
+    if (!isAdm(req)) return res.status(403).json({ error: "Solo admin" });
+    const { rows: us } = await pool.query("SELECT id,name,role,active FROM users WHERE active ORDER BY name");
+    const { rows: dv } = await pool.query("SELECT id,user_id,label,created_at,last_seen,ver,android,perm,last_read,last_matched FROM calllog_devices ORDER BY id DESC");
+    const { rows: ap } = await pool.query("SELECT user_id,ver,first_seen,seen_at FROM calllog_app");
+    const { rows: cl } = await pool.query("SELECT user_id, COUNT(*)::int n7, MAX(ts)::bigint last_ts FROM calllog WHERE ts > (extract(epoch from now())*1000 - 7*86400000) GROUP BY 1");
+    const { rows: cr } = await pool.query("SELECT DISTINCT ON (user_id) user_id,at,tipo,ver FROM calllog_crash WHERE user_id IS NOT NULL ORDER BY user_id, at DESC");
+    res.json(us.map(u => ({ uid: "u" + u.id, name: u.name, role: u.role,
+      app: ap.find(a => a.user_id === u.id) || null,
+      devices: dv.filter(d => d.user_id === u.id),
+      calls7: (cl.find(c => c.user_id === u.id) || {}).n7 || 0,
+      lastCall: Number((cl.find(c => c.user_id === u.id) || {}).last_ts) || null,
+      crash: cr.find(c => c.user_id === u.id) || null })));
+  }));
+  app.get("/api/admin/registro-chiamate", wrap(async (req, res) => {
+    if (!isAdm(req)) return res.status(403).json({ error: "Solo admin" });
+    const okD = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const from = okD(req.query.from) ? req.query.from : new Date().toISOString().slice(0, 10);
+    const to = okD(req.query.to) ? req.query.to : from;
+    const uid = parseInt(String(req.query.uid || "").replace(/^u/, ""), 10);
+    const args = [from, to]; let w = "";
+    if (Number.isFinite(uid)) { args.push(uid); w = " AND user_id=$3"; }
+    const { rows } = await pool.query(`SELECT user_id, ts::bigint ts, num, dur, tipo, cid, aid FROM calllog
+      WHERE to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') BETWEEN $1 AND $2${w} ORDER BY ts DESC LIMIT 3000`, args);
+    res.json({ from, to, rows: rows.map(r => ({ uid: "u" + r.user_id, ts: Number(r.ts), num: r.num, dur: r.dur, tipo: r.tipo, cid: r.cid, aid: r.aid })) });
+  }));
+
+  return { init, numKey, appSeen };
 };

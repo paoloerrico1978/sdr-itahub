@@ -843,7 +843,7 @@ function storicoAll(raw,base,fallback){
   const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
   out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
 }
-function timeline(list,labFn){
+function timeline(list,labFn,tl){
   const st=(list||[]).slice().reverse();
   if(!st.length) return '<div class="muted">Nessuna attività registrata.</div>';
   let h='<div class="timeline">';
@@ -853,7 +853,8 @@ function timeline(list,labFn){
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
     if(ev.esito) title+=": "+labFn(ev.esito==="app"?"demo":ev.esito);
     if(ev.chiusura) title+=" · "+(LCH[ev.chiusura]||ev.chiusura).replace(/ \(.*\)$/,"");
-    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' alle '+esc(ev.richiamoOra):'')+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
+    const tm=call&&admView()?telMatch(ev,tl):null;
+    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(tm?' <span class="muted mini" title="dal registro del telefono, chiamata delle '+esc(fmtDT(tm.at))+'">📱 '+(tm.d>0?fmtDur(tm.d):'non risposta')+'</span>':'')+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' alle '+esc(ev.richiamoOra):'')+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
   }
   return h+'</div>';
 }
@@ -940,8 +941,22 @@ function telAll(){ const out=[]; for(const [id,d] of (S.tel||new Map())) for(con
 function telOf(cid){ return ((S.tel&&S.tel.get(cid))||{}).calls||[]; }
 function fmtDur(sec){ sec=sec||0; const m=Math.floor(sec/60), x=sec%60; return m+":"+String(x).padStart(2,"0"); }
 function telLab(x){ return x.ty===2?(x.d>0?"Risposta":"Non risposta"):x.ty===1?"In arrivo":x.ty===3?"Persa (in arrivo)":"Rifiutata"; }
+function admView(){ return !!(S.isOwner||S.realOwner); } // durate e registro chiamate: solo admin (regola dell'utente)
+function telAz(aid,a){ return (a?a.contacts:[]).flatMap(c=>telOf(c.id).map(x=>Object.assign({lab:esc(nome(c))},x))).concat(telOf("az_"+aid).map(x=>Object.assign({lab:"centralino"},x))); }
+function telSumm(list){
+  if(!admView()||!list.length) return "";
+  const out=list.filter(x=>x.ty===2), risp=out.filter(x=>x.d>0), tot=risp.reduce((s,x)=>s+(x.d||0),0);
+  const last=out.slice().sort((a,b)=>b.at.localeCompare(a.at))[0];
+  return '<span title="dal registro del telefono">📱 '+out.length+' fatte, '+risp.length+' con risposta · '+fmtDur(tot)+' in tutto'+(last?' · ultima '+esc(fmtDT(last.at))+' ('+(last.d>0?fmtDur(last.d):'non risposta')+')':'')+'</span>';
+}
+// la chiamata del registro più vicina a un esito (stessa persona, da 30 minuti prima a 3 dopo)
+function telMatch(ev,tl){
+  if(!tl||!tl.length) return null; const t=Date.parse(ev.at); let best=null, bd=1e15;
+  for(const x of tl){ if(x.ty!==2||(ev.by&&x.by&&x.by!==ev.by)) continue; const dt=t-Date.parse(x.at); if(dt<-180000||dt>1800000) continue; if(Math.abs(dt)<bd){ bd=Math.abs(dt); best=x; } }
+  return best;
+}
 function telPanel(list,title){
-  if(!list.length) return "";
+  if(!list.length||!admView()) return "";
   const L=list.slice().sort((a,b)=>b.at.localeCompare(a.at)); const out=L.filter(x=>x.ty===2), risp=out.filter(x=>x.d>0).length, tot=L.reduce((s,x)=>s+(x.d||0),0);
   return '<div class="panel stack"><div class="sec-t"><h2>'+esc(title)+'</h2><span class="muted mini">dal registro del telefono (app Ponte Chiamate) · '+out.length+' fatte, '+risp+' con risposta · '+fmtDur(tot)+' in totale</span></div><div class="list">'
     +L.slice(0,20).map(x=>'<div class="item"><span class="nm">'+esc(fmtDT(x.at))+(x.lab?' · '+x.lab:'')+'</span><span class="rt"><span class="pill '+(x.ty===2&&x.d>0?'s-demo':x.ty===2?'s-nr':'s-ric')+'">'+esc(telLab(x))+'</span><span>'+fmtDur(x.d)+'</span></span><span class="sub">'+esc(whoFull(x.by))+'</span></div>').join("")+'</div></div>';
@@ -1011,7 +1026,7 @@ function renderAzienda(arg){
   h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>L\'azienda · '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="facts">'+[a.set,a.cit,a.dip!=null?'<b>'+esc(String(a.dip))+'</b> dip.':'',a.web?'<a href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'',a.lia?'<a href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':''].filter(Boolean).map(x=>/^</.test(x)||/<b>/.test(x)?'<span>'+x+'</span>':'<span>'+esc(x)+'</span>').join("")+'</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">'+pillA(k)+demoBtn()+'</div></div>';
   h+=pqMini(aid);
   h+=fissoBox(aid,s);
-  h+='<div class="facts"><span><b>'+a.contacts.length+'</b> contatti · '+lav+' lavorati</span><span><b>'+callsA(aid)+'</b> chiamate'+(s.chiamate?' ('+s.chiamate+' al centralino)':'')+'</span><span>'+(campOf(aid)!=="generale"?esc(campName(campOf(aid)))+' · ':'')+ownerTag(aid)+'</span></div></div>';
+  h+='<div class="facts"><span><b>'+a.contacts.length+'</b> contatti · '+lav+' lavorati</span><span><b>'+callsA(aid)+'</b> chiamate'+(s.chiamate?' ('+s.chiamate+' al centralino)':'')+'</span>'+telSumm(telAz(aid,a))+'<span>'+(campOf(aid)!=="generale"?esc(campName(campOf(aid)))+' · ':'')+ownerTag(aid)+'</span></div></div>';
   // ② i contatti
   h+='<div class="panel stack step"><div class="sec-t"><h2><span class="stepn">2</span>Chiama i contatti</h2><span class="muted mini">esita al volo dai tasti, tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join("")||'<div class="muted">Nessun contatto: aggiungine uno o cercali su Apollo.</div>'; })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'');
   if(S.canWrite&&!LCH[k]){
@@ -1033,7 +1048,7 @@ function renderAzienda(arg){
   h+='<div><button class="btn pri" id="aSave">Salva esito azienda</button></div></div>';
   // il resto, chiuso
   const nSt=storicoAll(S.astatoRaw,aid,s.storico).length;
-  h+=moreBox("az-storico",'Storico azienda <span class="muted mini">'+nSt+' eventi</span>','<div class="panel stack">'+timeline(storicoAll(S.astatoRaw,aid,s.storico),labA)+'</div>'+telPanel(a.contacts.flatMap(c=>telOf(c.id).map(x=>Object.assign({lab:esc(nome(c))},x))).concat(telOf("az_"+aid).map(x=>Object.assign({lab:"centralino"},x))),"Chiamate dal telefono")+taskPanel({aid}));
+  h+=moreBox("az-storico",'Storico azienda <span class="muted mini">'+nSt+' eventi</span>','<div class="panel stack">'+timeline(storicoAll(S.astatoRaw,aid,s.storico),labA,telAz(aid,a))+'</div>'+telPanel(telAz(aid,a),"Chiamate dal telefono")+taskPanel({aid}));
   h+=moreBox("az-dati",'Dati azienda, campagne e Arricchitore',campPanel(aid)+'<div class="adm-row"><span class="lbl">'+(campOf(aid)!=="generale"||(S.assignAll.get(aid)||[]).length>1?'Per '+esc(campName(campOf(aid)))+', assegnata a':'Assegnata a')+'</span>'+(S.isOwner&&!(S.assignAll.get(aid)||[]).length?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>'+tmBox(aid,a)+anagPanel("a",a,"a-"+aid,"Dati azienda",field("Nome",a.nome)+field("Settore",a.set)+field("Dipendenti",a.dip!=null?String(a.dip):"")+field("Sito web",a.web?a.web.replace(/^https?:\/\//,""):"",safeUrl(a.web))+field("LinkedIn",a.lia?a.lia.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(a.lia))+field("Città",a.cit)+field("Zona",a.ind)+field("Regione",a.reg)));
   h+='</div>';
   app.innerHTML=h; wireDemo(); wireTasks({aid}); wireQuick(a); wireFisso(aid); wireAnag("a",a,"a-"+aid);
@@ -1082,7 +1097,7 @@ function renderContatto(id){
   if(s.soppresso) h+='<div class="banner">Contatto soppresso'+(s.soppressoAt?' il '+esc(fmtDT(s.soppressoAt)):'')+': non viene più proposto. <button class="btn mini" id="restoreC">Ripristina</button></div>';
   if(noCampTxt(c.id)) h+='<div class="mini">Non interessato a: '+noCampTxt(c.id)+'</div>';
   { const last=(s.storico||[]).filter(e=>e.tipo!=="click").slice(-1)[0];
-    h+='<div class="facts"><span><b>'+(s.tentativi||0)+'</b> chiamate</span>'+(s.ultimo?'<span>ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')</span>':'')+(k==="ric"&&s.richiamo?'<span>richiamo '+esc(fmtD(s.richiamo))+'</span>':'')+'</div>'+(last&&last.nota?'<div class="mini">Ultima nota: <i>'+esc(String(last.nota).slice(0,200))+'</i></div>':''); }
+    h+='<div class="facts"><span><b>'+(s.tentativi||0)+'</b> chiamate</span>'+telSumm(telOf(c.id))+(s.ultimo?'<span>ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')</span>':'')+(k==="ric"&&s.richiamo?'<span>richiamo '+esc(fmtD(s.richiamo))+'</span>':'')+'</div>'+(last&&last.nota?'<div class="mini">Ultima nota: <i>'+esc(String(last.nota).slice(0,200))+'</i></div>':''); }
   h+='</div>';
   const azChiusa=isChiusa(c.aid);
   // ② esito
@@ -1095,7 +1110,7 @@ function renderContatto(id){
   h+='<div class="panel step" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="stepn">3</span><b>Poi</b>'+(next?'<a class="btn" href="#c-'+esc(next.id)+'">Contatto successivo: '+esc(nome(next))+' ▶</a>':'')+'<a class="btn'+(next?'':' pri')+'" href="#a-'+esc(c.aid)+'">'+(next?'Torna all\'azienda':'Hai finito i contatti: esita l\'azienda ▶')+'</a></div>';
   // il resto, chiuso
   const nSt=storicoAll(S.statoRaw,c.id,s.storico).length;
-  h+=moreBox("c-storico",'Storico, note e task <span class="muted mini">'+nSt+' eventi</span>','<div class="panel stack">'+timeline(storicoAll(S.statoRaw,c.id,s.storico),labC)+'</div>'+telPanel(telOf(c.id),"Chiamate dal telefono")+notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…")+taskPanel({aid:c.aid,cid:c.id}));
+  h+=moreBox("c-storico",'Storico, note e task <span class="muted mini">'+nSt+' eventi</span>','<div class="panel stack">'+timeline(storicoAll(S.statoRaw,c.id,s.storico),labC,telOf(c.id))+'</div>'+telPanel(telOf(c.id),"Chiamate dal telefono")+notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…")+taskPanel({aid:c.aid,cid:c.id}));
   h+=moreBox("c-dati","Anagrafica",anagPanel("c",c,"c-"+c.id,"Anagrafica",""
     +field("Nome",c.n)+field("Cognome",c.c)+field("Ruolo",c.t)+field("Seniority",c.sen)+field("Reparto",[c.dep,c.sub].filter(Boolean).join(" · "))
     +field("Azienda",c.az)+field("Settore",c.set)+field("Dipendenti",c.dip!=null?String(c.dip):"")
@@ -2014,7 +2029,7 @@ function myProdPanel(){
     const tl=telAll().filter(x=>x.by===S.uid&&x.ty===2&&dayOf(x.at)>=from);
     return {tcalls:tl.length,trisp:tl.filter(x=>x.d>0).length,tmin:fmtDur(tl.reduce((s,x)=>s+x.d,0)),calls:calls.length,contatti:new Set(cc.map(e=>e.id)).size,risp:cc.length?Math.round(risp/cc.length*100)+"%":"—",az,demo:cc.filter(e=>e.esito==="demo"||e.esito==="app").length,ric:cc.filter(e=>e.esito==="ric").length,li:cc.filter(e=>e.esito==="li").length,task:tasks.filter(x=>x.fatto&&x.fattoAt&&dayOf(x.fattoAt)>=from).length,es:cc}; };
   const P=[["Oggi",col(t)],["7 giorni",col(wk)],["Mese",col(mese)]];
-  const rows=[["Chiamate","calls"],["Contatti chiamati","contatti"],["Risposta","risp"],["Aziende lavorate","az"],["Demo fissate","demo"],["Richiamare","ric"],["Msg LinkedIn","li"],["Task chiusi","task"],["📱 Chiamate dal telefono","tcalls"],["📱 Con risposta","trisp"],["📱 Tempo al telefono","tmin"]];
+  const rows=[["Chiamate","calls"],["Contatti chiamati","contatti"],["Risposta","risp"],["Aziende lavorate","az"],["Demo fissate","demo"],["Richiamare","ric"],["Msg LinkedIn","li"],["Task chiusi","task"],["📱 Chiamate dal telefono","tcalls"],["📱 Con risposta","trisp"],["📱 Tempo al telefono","tmin"]].filter(r=>admView()||!r[0].startsWith("📱"));
   let h='<div class="panel stack"><div class="sec-t"><h2>La mia produttività</h2><span class="muted mini">solo il tuo lavoro · risposta = esiti diversi da numero errato, numero privato, msg LinkedIn</span></div>';
   h+='<table class="tbl"><thead><tr><th></th>'+P.map(p=>'<th class="r">'+p[0]+'</th>').join("")+'</tr></thead><tbody>'+rows.map(([l,k])=>'<tr><td>'+l+'</td>'+P.map(p=>'<td class="r">'+p[1][k]+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
   const oggi=P[0][1].es; const cnt={}; oggi.forEach(e=>{ const k=e.esito==="app"?"demo":e.esito; if(k) cnt[k]=(cnt[k]||0)+1; });
@@ -2422,7 +2437,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2437,6 +2452,7 @@ function renderAdmin(sub){
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>'+admNav(sub);
   if(sub==="obiettivi"||sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
+  if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }
   h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
 }
 // ---------- Admin › Uso AI (OpenRouter) ----------
@@ -2465,6 +2481,51 @@ function aiUsoHTML(){
   return h;
 }
 function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); }); }
+// ---------- Admin › Chiamate e app: stato dell'app per utente e registro delle chiamate ----------
+function regLoad(){
+  const R=S.reg=S.reg||{from:today(),to:today(),uid:""}; const key=R.from+"|"+R.to+"|"+R.uid; R.key=key;
+  CRM.api("GET","/api/admin/registro-chiamate?from="+R.from+"&to="+R.to+(R.uid?"&uid="+R.uid:"")).then(r=>{ if(R.key!==key) return; R.rows=r.rows; R.err=""; if(route()==="admin/chiamate") render(true); }).catch(e=>{ R.err=e.message; if(route()==="admin/chiamate") render(true); });
+  CRM.api("GET","/api/admin/app-stato").then(r=>{ R.app=r; if(route()==="admin/chiamate") render(true); }).catch(()=>{});
+}
+function regTipo(x){ return x.tipo===2?(x.dur>0?"Uscente, risposta":"Uscente, non risposta"):x.tipo===1?"In arrivo":x.tipo===3?"Persa":"Rifiutata"; }
+function agoTxt(ms){ if(!ms) return "mai"; const m=Math.round((Date.now()-ms)/60000); return m<2?"ora":m<60?m+" min fa":m<1440?Math.round(m/60)+" ore fa":Math.round(m/1440)+" giorni fa"; }
+function regHTML(){
+  const R=S.reg; if(!R||(!R.rows&&!R.err&&!R.key)) { regLoad(); }
+  const Q=S.reg; let h='';
+  // stato app
+  const sdrs=(S.team||[]).filter(t=>t.active);
+  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.8 · si aggiorna riscaricando l\'app</span></div>';
+  if(!Q.app) h+='<div class="muted">Carico…</div>';
+  else h+='<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>App aperta</th><th>Versione</th><th>Telefono associato</th><th>Ultimo invio chiamate</th><th>Chiamate 7 gg</th><th>Ultimo errore</th></tr></thead><tbody>'
+    +Q.app.filter(u=>u.role!=="superadmin"||u.app||u.devices.length).map(u=>{
+      const d=u.devices[0]; const ls=d&&d.last_seen?Date.parse(d.last_seen):0; const old=ls&&Date.now()-ls>86400000*2;
+      const ver=(d&&d.ver)||(u.app&&u.app.ver)||"";
+      return '<tr><td>'+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):'<span class="muted">mai: manca il permesso al registro?</span>'):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
+    }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata).</div>';
+  h+='</div>';
+  // registro
+  h+='<div class="panel stack"><div class="sec-t"><h2>Registro chiamate</h2><span class="muted mini">solo chiamate a numeri presenti in Ponte</span></div>'
+    +'<div class="toolbar"><label class="mini">Dal <input type="date" id="rgF" value="'+esc(Q.from)+'" style="width:auto"></label><label class="mini">al <input type="date" id="rgT" value="'+esc(Q.to)+'" style="width:auto"></label><select id="rgU" style="width:auto"><option value="">Tutti</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(Q.uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select><select id="rgK" style="width:auto"><option value="">Tutte</option><option value="ok"'+(Q.k==="ok"?' selected':'')+'>Solo chiamate fatte (risposte, almeno 2 s)</option><option value="out"'+(Q.k==="out"?' selected':'')+'>Solo uscenti</option></select></div>';
+  if(Q.err) h+='<div class="muted">'+esc(Q.err)+'</div>';
+  else if(!Q.rows) h+='<div class="muted">Carico…</div>';
+  else {
+    const L=Q.rows.filter(x=>Q.k==="ok"?(x.tipo===2&&x.dur>=2):Q.k==="out"?x.tipo===2:true);
+    const per=new Map(); for(const x of L){ const p=per.get(x.uid)||{n:0,ok:0,dur:0,num:new Set()}; p.n++; if(x.tipo===2&&x.dur>=2){ p.ok++; p.num.add(x.num); } p.dur+=x.dur||0; per.set(x.uid,p); }
+    h+='<div class="facts">'+[...per].map(([u,p])=>'<span><b>'+esc(teamName(u))+'</b>: '+p.n+' chiamate · '+p.num.size+' fatte (numeri diversi) · '+fmtDur(p.dur)+' al telefono</span>').join("")+'</div>';
+    h+=L.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Quando</th><th>SDR</th><th>Durata</th><th>Tipo</th><th>Contatto</th><th>Azienda</th><th>Numero</th></tr></thead><tbody>'
+      +L.slice(0,1000).map(x=>{ const c=x.cid&&S.byId.get(x.cid), a=(x.aid&&S.az.get(x.aid))||(c&&c.aid&&S.az.get(c.aid)); const d=new Date(x.ts);
+        return '<tr><td>'+esc(d.toLocaleDateString("it-IT",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}))+'</td><td>'+esc(teamName(x.uid))+'</td><td>'+(x.dur>0?fmtDur(x.dur):'—')+'</td><td>'+esc(regTipo(x))+'</td><td>'+(c?'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a>':(x.cid?'':'<span class="muted">centralino</span>'))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':'')+'</td><td class="mini muted">…'+esc(String(x.num).slice(-4))+'</td></tr>'; }).join("")+'</tbody></table></div>'+(L.length>1000?'<div class="mini muted">Mostrate le prime 1000: restringi le date.</div>':''):'<div class="muted">Nessuna chiamata nel periodo.</div>';
+  }
+  return h+'</div>';
+}
+function wireReg(){
+  const R=S.reg; const go=()=>{ R.rows=null; regLoad(); render(true); };
+  const f=$("#rgF"), t=$("#rgT"), u=$("#rgU"), k=$("#rgK");
+  if(f) f.addEventListener("change",()=>{ R.from=f.value||today(); if(R.to<R.from) R.to=R.from; go(); });
+  if(t) t.addEventListener("change",()=>{ R.to=t.value||R.from; if(R.to<R.from) R.from=R.to; go(); });
+  if(u) u.addEventListener("change",()=>{ R.uid=u.value; go(); });
+  if(k) k.addEventListener("change",()=>{ R.k=k.value; render(true); });
+}
 function adminCoreHTML(sub){
   const w=S.config.get("settimana")||{};
   const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];

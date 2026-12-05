@@ -187,6 +187,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "15mb" }));
 app.use(wrap(loadUser));
+app.use((req, res, next) => { try { if (req.user && typeof calllogApi !== "undefined" && calllogApi.appSeen) calllogApi.appSeen(req); } catch (e) {} next(); });
 app.use((req, res, next) => { res.setHeader("X-Frame-Options", "DENY"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); next(); });
 
 app.get("/health", (req, res) => res.json({ ok: true }));

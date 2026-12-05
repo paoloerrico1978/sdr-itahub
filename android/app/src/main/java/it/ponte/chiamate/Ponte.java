@@ -70,7 +70,7 @@ final class Ponte {
 
     /** Abbinamento con la sessione già aperta nell'app (cookie di Ponte). */
     static void pairSession(Context c, String cookie) throws Exception {
-        JSONObject b = new JSONObject(); b.put("label", Build.MANUFACTURER + " " + Build.MODEL);
+        JSONObject b = new JSONObject(); b.put("label", Build.MANUFACTURER + " " + Build.MODEL); b.put("ver", App.versione(c)); b.put("android", Build.VERSION.RELEASE);
         JSONObject r = post("/api/calllog/pair-session", b, null, cookie);
         prefs(c).edit().putString("token", r.getString("token")).putString("name", r.optString("name", ""))
                 .putLong("since", System.currentTimeMillis() - 7L * 86400000L).commit();
@@ -104,7 +104,7 @@ final class Ponte {
             }
         } catch (Exception e) { return save(c, "Errore lettura registro: " + e.getMessage()); }
         try {
-            JSONObject b = new JSONObject(); b.put("calls", calls);
+            JSONObject b = new JSONObject(); b.put("calls", calls); b.put("ver", App.versione(c)); b.put("android", Build.VERSION.RELEASE);
             JSONObject r = post("/api/calllog/upload", b, token);
             p.edit().putLong("since", maxTs).apply();
             return save(c, "Invio " + how + " riuscito: " + r.optInt("matched") + " nuove chiamate ai contatti (" + calls.length() + " lette)");
