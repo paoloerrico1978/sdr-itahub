@@ -1,4 +1,4 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.voce-row{display:flex;gap:8px;margin-top:6px}.voce-wrap{display:flex;gap:8px;align-items:end}.btn.voce-ico{min-width:var(--h-md);min-height:var(--h-md);padding:0 10px;font-size:16px}.voce-row .btn.pri{animation:vocep 1.2s infinite}@keyframes vocep{50%{opacity:.7}}
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.voce-row{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}.ntrow{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center}@media (max-width:560px){.ntrow{grid-template-columns:auto 1fr 1fr}.ntrow input[type=text]{grid-column:2/-1}}.voce-wrap{display:flex;gap:8px;align-items:end}.btn.voce-ico{min-width:var(--h-md);min-height:var(--h-md);padding:0 10px;font-size:16px}.voce-row .btn.pri{animation:vocep 1.2s infinite}@keyframes vocep{50%{opacity:.7}}
 .ico-tel{vertical-align:-.15em;flex:none}
 </style></head><body>
 <title>Ponte</title>
@@ -1325,7 +1325,7 @@ async function voceInvia(blob,ta,btn){
     if(!r.nota){ toast("Non ho sentito niente: riprova parlando vicino al microfono"); return; }
     if(!document.body.contains(ta)){ try{ await navigator.clipboard.writeText(r.nota); toast("Nota copiata: la pagina è cambiata, incollala"); }catch(e){} return; }
     ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+r.nota; ta.dispatchEvent(new Event("input",{bubbles:true})); ta.focus();
-    toast("Nota pronta: controllala e salva");
+    toast("Nota pronta: controllala e salva"); noteTask(ta,true);
   }catch(e){ toast((e&&e.message)||"Trascrizione non riuscita"); }
   finally{ btn.disabled=false; btn.textContent=btn.dataset.ico?"🎙":"🎙 Detta la nota"; }
 }
@@ -1343,11 +1343,51 @@ function voceBtn(ta){
     const tick=()=>{ const s=Math.floor((Date.now()-t0)/1000); btn.textContent=(btn.dataset.ico?"⏹ ":"⏹ Fine (")+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+(btn.dataset.ico?"":")"); if(s>=VOCE_MAX&&rec) rec.stop(); }; tick(); tmr=setInterval(tick,500);
   });
   const nx=ta.nextElementSibling;
+  const tb=document.createElement("button"); tb.type="button"; tb.className="btn mini voce-task"; tb.textContent="✨ Task dalla nota"; tb.title="Crea i task dalle cose da fare scritte nella nota"; tb.addEventListener("click",()=>noteTask(ta,false));
   if(nx&&nx.tagName==="BUTTON"){ // campo compatto con il suo Salva accanto: solo il microfono, prima del Salva
     btn.classList.add("voce-ico"); btn.dataset.ico="1"; btn.textContent="🎙"; btn.setAttribute("aria-label","Detta la nota");
-    if(getComputedStyle(ta.parentNode).display==="grid"){ const w=document.createElement("span"); w.className="voce-wrap"; ta.parentNode.insertBefore(w,nx); w.appendChild(btn); w.appendChild(nx); }
-    else ta.parentNode.insertBefore(btn,nx);
-  } else { const row=document.createElement("div"); row.className="voce-row"; row.appendChild(btn); ta.parentNode.insertBefore(row,ta.nextSibling); }
+    tb.classList.add("voce-ico"); tb.textContent="✨"; tb.setAttribute("aria-label","Task dalla nota");
+    if(getComputedStyle(ta.parentNode).display==="grid"){ const w=document.createElement("span"); w.className="voce-wrap"; ta.parentNode.insertBefore(w,nx); w.appendChild(btn); w.appendChild(tb); w.appendChild(nx); }
+    else { ta.parentNode.insertBefore(btn,nx); ta.parentNode.insertBefore(tb,nx); }
+  } else { const row=document.createElement("div"); row.className="voce-row"; row.appendChild(btn); row.appendChild(tb); ta.parentNode.insertBefore(row,ta.nextSibling); }
+}
+// ---------- Task dalle note: l'AI propone, l'SDR conferma ----------
+function noteCtx(ta){
+  const r=route(); let c=null, a=null;
+  if(ta&&ta.id==="qNota"&&S.qk&&S.qk.cid) c=S.byId.get(S.qk.cid);
+  else if(r.startsWith("c-")) c=S.byId.get(r.slice(2));
+  else if(r.startsWith("t-")||r.startsWith("lavora/")){ const t=allTasks().get(r.startsWith("t-")?r.slice(2):r.slice(7)); if(t){ c=t.cid?S.byId.get(t.cid):null; a=t.aid?S.az.get(t.aid):null; } }
+  else if(r.startsWith("a-")){ a=S.az.get(r.slice(2).split("/")[0]); const sel=document.querySelector(".dc.on"); if(sel) c=S.byId.get(sel.dataset.cid); }
+  if(c&&!a&&c.aid) a=S.az.get(c.aid);
+  return {cid:c?c.id:"",aid:a?a.aid:(c&&c.aid)||"",chi:c?nome(c):"",azienda:a?a.nome:(c&&c.az)||""};
+}
+async function noteTask(ta,auto){
+  const nota=(ta.value||"").trim(); if(nota.length<8){ if(!auto) toast("Scrivi o detta prima la nota"); return; }
+  const ctx=noteCtx(ta); let r;
+  if(!auto) toast("Cerco le cose da fare nella nota…");
+  try{ r=await CRM.api("POST","/api/note-task",{nota,ctx:{chi:ctx.chi,azienda:ctx.azienda}}); }catch(e){ if(!auto) toast(e.message||"Non riesco a leggere la nota"); return; }
+  const L=(r&&r.task)||[]; if(!L.length){ if(!auto) toast("Nella nota non ci sono cose da fare"); return; }
+  const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Task dalla nota");
+  m.innerHTML='<div class="box" style="max-width:560px;width:100%;align-items:stretch;text-align:left"><h2>Task dalla nota</h2><div class="mini muted">'+(ctx.chi||ctx.azienda?esc([ctx.chi,ctx.azienda].filter(Boolean).join(" · "))+' · ':'')+'togli la spunta a quelli che non vuoi, correggi e conferma.</div><div class="stack" id="ntL">'
+    +L.map((t,i)=>'<div class="ntrow"><input type="checkbox" checked data-nt="'+i+'" aria-label="Crea questo task"><input type="text" maxlength="300" data-ntt="'+i+'" value="'+esc(t.testo)+'"><input type="date" data-ntd="'+i+'" min="'+today()+'" value="'+esc(t.giorno||today())+'"><input type="time" data-nto="'+i+'" value="'+esc(t.ora||"")+'"></div>').join("")
+    +'</div><div class="toolbar" style="justify-content:flex-end"><button type="button" class="btn" id="ntNo">Non ora</button><button type="button" class="btn pri" id="ntOk">Crea i task</button></div></div>';
+  const close=()=>{ m.remove(); document.removeEventListener("keydown",esck); }; const esck=e=>{ if(e.key==="Escape") close(); };
+  m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#ntNo").addEventListener("click",close); document.addEventListener("keydown",esck);
+  m.querySelector("#ntOk").addEventListener("click",async ev=>{
+    ev.target.disabled=true; let n=0;
+    try{
+      for(let i=0;i<L.length;i++){
+        if(!m.querySelector('[data-nt="'+i+'"]').checked) continue;
+        const testo=m.querySelector('[data-ntt="'+i+'"]').value.trim(); if(!testo) continue;
+        const giorno=m.querySelector('[data-ntd="'+i+'"]').value||today(), ora=m.querySelector('[data-nto="'+i+'"]').value||"";
+        const doc={tipo:"richiama",testo:testo.slice(0,300),giorno,ora,momento:ora?(ora<"13:00"?"mattina":"pomeriggio"):"mattina",daNota:true};
+        if(ctx.cid) doc.cid=ctx.cid; if(ctx.aid) doc.aid=ctx.aid; if(!ctx.cid&&ctx.chi) doc.chi=ctx.chi;
+        await newTask(doc); n++;
+      }
+      close(); toast(n?(n===1?"Task creato":n+" task creati"):"Nessun task creato"); if(n) render(true);
+    }catch(e){ ev.target.disabled=false; failSave(e); }
+  });
+  document.body.appendChild(m); m.querySelector("#ntOk").focus();
 }
 function voceScan(){ if(!S.canWrite) return; for(const id of VOCE_IDS){ const ta=document.getElementById(id); if(ta) voceBtn(ta); } }
 try{ new MutationObserver(()=>voceScan()).observe(document.getElementById("app"),{childList:true,subtree:true}); }catch(e){}
@@ -2382,7 +2422,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2396,8 +2436,35 @@ function renderAdmin(sub){
   }
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>'+admNav(sub);
   if(sub==="obiettivi"||sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
+  if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
   h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
 }
+// ---------- Admin › Uso AI (OpenRouter) ----------
+function aiUsoLoad(mese){
+  S.aiu=S.aiu||{mese:today().slice(0,7)}; if(mese) S.aiu.mese=mese; const k=S.aiu.mese; S.aiu.loading=k;
+  CRM.api("GET","/api/admin/ai-uso?mese="+k).then(r=>{ if(S.aiu.loading!==k) return; S.aiu.data=r; S.aiu.err=""; if(route()==="admin/aiuso") render(true); })
+    .catch(e=>{ S.aiu.err=e.message||"Errore"; if(route()==="admin/aiuso") render(true); });
+}
+function aiUsoHTML(){
+  const A=S.aiu||{}; if(!A.data&&!A.err&&!A.loading) aiUsoLoad();
+  const $$=n=>"$ "+Number(n||0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:n&&n<1?4:2});
+  const D=A.data; let h='<div class="panel stack"><div class="sec-t"><h2>Uso AI · OpenRouter</h2><span class="muted mini">costo reale comunicato da OpenRouter per ogni richiesta (in dollari)</span></div>';
+  if(A.err) return h+'<div class="muted">'+esc(A.err)+'</div></div>';
+  if(!D) return h+'<div class="muted">Carico…</div></div>';
+  const mesi=[]; { const d=new Date(); for(let i=0;i<12;i++){ const x=new Date(d.getFullYear(),d.getMonth()-i,1); mesi.push(ymd(x).slice(0,7)); } }
+  const tot=D.giorni.reduce((a,r)=>({n:a.n+r.n,c:a.c+r.costo}),{n:0,c:0});
+  const uname=k=>k==null?"Sistema (prove, automatico)":(teamName("u"+k)||("utente "+k));
+  h+='<div class="toolbar"><select id="aiuM" style="width:auto">'+mesi.map(m=>'<option value="'+m+'"'+(m===D.mese?' selected':'')+'>'+esc(meseLab(m))+'</option>').join("")+'</select></div>';
+  h+='<div class="kpis">'+kpiBox("Oggi",$$(D.oggi.costo),D.oggi.n+" richieste",true)+kpiBox("Mese",$$(tot.c),tot.n+" richieste")+kpiBox("Media al giorno",$$(D.giorni.length?tot.c/D.giorni.length:0),"sui giorni con uso")+'</div></div>';
+  const tab=(tit,head,rows)=>'<div class="panel stack"><h2>'+esc(tit)+'</h2>'+(rows.length?'<div class="tscroll"><table class="rtab"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table></div>':'<div class="muted">Nessun uso.</div>')+'</div>';
+  const err=r=>r.errori?' <span class="muted mini">('+r.errori+' errori)</span>':'';
+  h+=tab("Per utente",["Utente","Richieste","Costo","Per funzione"],D.utenti.sort((a,b)=>b.costo-a.costo).map(r=>'<tr><td>'+esc(uname(r.k))+'</td><td>'+r.n+err(r)+'</td><td><b>'+$$(r.costo)+'</b></td><td class="mini">'+D.utFun.filter(x=>x.k===r.k).map(x=>esc(x.f)+': '+x.n+' · '+$$(x.costo)).join("<br>")+'</td></tr>'));
+  h+=tab("Per funzione",["Funzione","Richieste","Costo","Costo medio"],D.funzioni.sort((a,b)=>b.costo-a.costo).map(r=>'<tr><td>'+esc(r.k||"altro")+'</td><td>'+r.n+err(r)+'</td><td><b>'+$$(r.costo)+'</b></td><td>'+$$(r.n?r.costo/r.n:0)+'</td></tr>'));
+  h+=tab("Per giorno",["Giorno","Richieste","Costo"],D.giorni.map(r=>'<tr><td>'+esc(fmtD(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
+  h+=tab("Per mese",["Mese","Richieste","Costo"],D.mesi.map(r=>'<tr><td>'+esc(meseLab(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
+  return h;
+}
+function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); }); }
 function adminCoreHTML(sub){
   const w=S.config.get("settimana")||{};
   const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];

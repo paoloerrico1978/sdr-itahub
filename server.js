@@ -87,6 +87,8 @@ async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS attio_queue_pending ON attio_queue(status, run_after);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS ai_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, funzione TEXT, modello TEXT, costo NUMERIC NOT NULL DEFAULT 0, tok_in INT, tok_out INT, secondi NUMERIC, ok BOOLEAN NOT NULL DEFAULT true);
+    CREATE INDEX IF NOT EXISTS ai_uso_at ON ai_uso(at);
     CREATE TABLE IF NOT EXISTS import_log (id SERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, file TEXT, righe INT, esito JSONB, dettagli JSONB);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
@@ -581,21 +583,35 @@ const PREQUAL_MODEL = process.env.PREQUAL_MODEL || "claude-opus-5-5";
 const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-5";
 const OR_BASE = (process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1").replace(/\/$/, "");
 function aiErr(msg, status) { const e = new Error(msg); e.status = status; return e; }
-async function orPost(path, body) {
-  const r = await fetch(OR_BASE + path, { method: "POST", headers: { Authorization: "Bearer " + process.env.OPENROUTER_API_KEY, "Content-Type": "application/json", "HTTP-Referer": process.env.PUBLIC_URL || "https://sdr-itahub-production.up.railway.app", "X-Title": "Ponte" }, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+// registro d'uso: ogni richiesta a OpenRouter con utente, funzione e costo reale (usage.cost)
+function aiUid(u) { const n = parseInt(String(u == null ? "" : u).replace(/^u/, ""), 10); return Number.isFinite(n) ? n : null; }
+function logAi(meta, model, j, ok) {
+  const u = (j && j.usage) || {};
+  const cost = Number(u.cost != null ? u.cost : (u.total_cost != null ? u.total_cost : 0)) || 0;
+  pool.query("INSERT INTO ai_uso(user_id,funzione,modello,costo,tok_in,tok_out,secondi,ok) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+    [aiUid(meta && meta.uid), String((meta && meta.fn) || "altro").slice(0, 40), String((j && j.model) || model || "").slice(0, 80), cost,
+     parseInt(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens, 10) || null, parseInt(u.completion_tokens != null ? u.completion_tokens : u.output_tokens, 10) || null,
+     Number(u.seconds) || null, !!ok]).catch(e => console.warn("ai_uso", e.message));
+}
+async function orPost(path, body, meta) {
+  if (path === "/chat/completions") body = Object.assign({ usage: { include: true } }, body);
+  let r;
+  try { r = await fetch(OR_BASE + path, { method: "POST", headers: { Authorization: "Bearer " + process.env.OPENROUTER_API_KEY, "Content-Type": "application/json", "HTTP-Referer": process.env.PUBLIC_URL || "https://sdr-itahub-production.up.railway.app", "X-Title": "Ponte" }, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) }); }
+  catch (e) { logAi(meta, body.model, null, false); throw aiErr("OpenRouter non risponde: " + e.message, 502); }
   let j = {}; try { j = await r.json(); } catch (e) {}
+  logAi(meta, body.model, j, r.ok && !j.error);
   if (!r.ok || j.error) { const m = (j.error && (j.error.message || j.error)) || ("HTTP " + r.status); const e = aiErr(r.status === 401 ? "La chiave OPENROUTER_API_KEY non è valida" : r.status === 402 ? "Credito OpenRouter esaurito" : "OpenRouter: " + String(m).slice(0, 200), r.status === 401 || r.status === 402 ? 502 : r.status >= 500 ? 502 : 400); e.orStatus = r.status; throw e; }
   return j;
 }
 // OpenRouter: prima la Responses API con lo strumento openrouter:web_search, se rifiutata il plugin "web" su chat/completions
-async function askOpenRouter(system, user) {
+async function askOpenRouter(system, user, meta) {
   try {
-    const j = await orPost("/responses", { model: OPENROUTER_MODEL, instructions: system, input: user, max_output_tokens: 1500, tools: [{ type: "openrouter:web_search", parameters: { max_results: 5, max_uses: 2 } }] });
+    const j = await orPost("/responses", { model: OPENROUTER_MODEL, instructions: system, input: user, max_output_tokens: 1500, tools: [{ type: "openrouter:web_search", parameters: { max_results: 5, max_uses: 2 } }] }, meta);
     const out = (j.output || []).filter(o => o.type === "message"); const last = out[out.length - 1];
     const t = last && (last.content || []).filter(c => c.type === "output_text").map(c => c.text).join("");
     if (t) return { text: t, model: j.model || OPENROUTER_MODEL, cut: j.status === "incomplete" };
   } catch (e) { if (e.status === 502) throw e; console.warn("openrouter responses", e.message); }
-  const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 4000, messages: [{ role: "system", content: system }, { role: "user", content: user }], plugins: [{ id: "web", max_results: 5 }] });
+  const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 4000, messages: [{ role: "system", content: system }, { role: "user", content: user }], plugins: [{ id: "web", max_results: 5 }] }, meta);
   const ch = (j.choices || [])[0] || {}; const m = ch.message || {};
   const t = typeof m.content === "string" ? m.content : (m.content || []).map(c => c.text || "").join("");
   return { text: t || "", model: j.model || OPENROUTER_MODEL, cut: ch.finish_reason === "length" };
@@ -632,19 +648,66 @@ app.post("/api/voce", needUser, wrap(async (req, res) => {
   voceBusy.set(req.user.id, n + 1);
   try {
     let stt;
-    try { stt = await orPost("/audio/transcriptions", { model: STT_MODEL, input_audio: { data: audio, format: fmt }, language: "it" }); }
+    try { stt = await orPost("/audio/transcriptions", { model: STT_MODEL, input_audio: { data: audio, format: fmt }, language: "it" }, { uid: req.user.id, fn: "nota vocale" }); }
     catch (e) { return res.status(e.status || 502).json({ error: "Trascrizione non riuscita: " + e.message }); }
     const testo = String(stt.text || "").trim();
     if (!testo) return res.json({ testo: "", nota: "" });
     let nota = testo;
     try {
-      const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 600, messages: [{ role: "system", content: VOCE_SYSTEM }, { role: "user", content: "Trascrizione del vocale:\n" + testo.slice(0, 8000) }] });
+      const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 600, messages: [{ role: "system", content: VOCE_SYSTEM }, { role: "user", content: "Trascrizione del vocale:\n" + testo.slice(0, 8000) }] }, { uid: req.user.id, fn: "nota vocale" });
       const m = ((j.choices || [])[0] || {}).message || {};
       const t = typeof m.content === "string" ? m.content : (m.content || []).map(c => c.text || "").join("");
       if (t && t.trim()) nota = t.trim();
     } catch (e) { console.warn("voce riassunto", e.message); }
     res.json({ testo, nota });
   } finally { const k = (voceBusy.get(req.user.id) || 1) - 1; if (k > 0) voceBusy.set(req.user.id, k); else voceBusy.delete(req.user.id); }
+}));
+
+// ---------- Task dalle note: l'AI legge la nota e propone le cose da fare; l'SDR conferma prima che nascano ----------
+const NOTE_TASK_SYSTEM = `Sei l'assistente di un SDR (venditore al telefono) italiano. Ricevi una nota scritta dopo una chiamata.
+Estrai solo le azioni concrete che l'SDR deve fare dopo (richiamare, mandare email o listino, fissare la demo, cercare un altro referente...).
+Rispondi SOLO con JSON valido, senza altro testo: {"task":[{"testo":"...","giorno":"YYYY-MM-DD o vuoto","ora":"HH:MM o vuoto","tipo":"richiama|email|demo|altro"}]}
+- testo: breve e all'imperativo, max 80 caratteri, con il nome della persona se c'è (es. "Richiamare Mario Rossi per il preventivo").
+- giorno: calcola la data se la nota la indica anche in modo relativo (domani, giovedì, settimana prossima = lunedì prossimo, tra 15 giorni). Se non c'è, vuoto.
+- ora: solo se detta. Mattina senza ora = "", pomeriggio senza ora = "".
+- Niente azioni già fatte, niente inventate. Se non c'è niente da fare: {"task":[]}. Al massimo 4 task.`;
+function romaOggi() { const d = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Rome" })); return d; }
+app.post("/api/note-task", needUser, wrap(async (req, res) => {
+  if (!process.env.OPENROUTER_API_KEY) return res.status(503).json({ error: "Manca la chiave OPENROUTER_API_KEY su Railway" });
+  const nota = String((req.body || {}).nota || "").trim().slice(0, 4000);
+  if (nota.length < 8) return res.json({ task: [] });
+  const ctx = (req.body || {}).ctx || {};
+  const d = romaOggi(), GG = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+  const oggi = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const user = "Oggi è " + GG[d.getDay()] + " " + oggi + ", ore " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ".\n"
+    + (ctx.chi ? "Contatto: " + String(ctx.chi).slice(0, 120) + "\n" : "") + (ctx.azienda ? "Azienda: " + String(ctx.azienda).slice(0, 120) + "\n" : "")
+    + "Nota:\n" + nota;
+  const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 700, messages: [{ role: "system", content: NOTE_TASK_SYSTEM }, { role: "user", content: user }] }, { uid: req.user.id, fn: "task dalle note" });
+  const m = ((j.choices || [])[0] || {}).message || {};
+  const t = typeof m.content === "string" ? m.content : (m.content || []).map(c => c.text || "").join("");
+  let out = []; try { const x = JSON.parse((t.match(/\{[\s\S]*\}/) || ["{}"])[0]); out = Array.isArray(x.task) ? x.task : []; } catch (e) {}
+  out = out.slice(0, 4).map(x => ({
+    testo: String(x.testo || "").trim().slice(0, 160),
+    giorno: /^\d{4}-\d{2}-\d{2}$/.test(x.giorno || "") && x.giorno >= oggi ? x.giorno : "",
+    ora: /^\d{1,2}:\d{2}$/.test(x.ora || "") ? x.ora.padStart(5, "0") : "",
+    tipo: ["richiama", "email", "demo", "altro"].includes(x.tipo) ? x.tipo : "altro",
+  })).filter(x => x.testo);
+  res.json({ task: out });
+}));
+
+// ---------- Admin: uso e costo di OpenRouter ----------
+app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
+  const mese = /^\d{4}-\d{2}$/.test(String(req.query.mese || "")) ? String(req.query.mese) : null;
+  const M = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM')", D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
+  const meseOra = mese || (await pool.query(`SELECT ${M.replace("at ", "now() ")} AS m`)).rows[0].m;
+  const q = async (sel, where, args) => (await pool.query(`SELECT ${sel}, COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo, COUNT(*) FILTER (WHERE NOT ok)::int AS errori FROM ai_uso ${where} GROUP BY 1${sel.includes(" AS f") ? ",2" : ""} ORDER BY 1 DESC`, args)).rows;
+  const mesi = await q(M + " AS k", "WHERE at > now() - interval '370 days'", []);
+  const giorni = await q(D + " AS k", "WHERE " + M + "=$1", [meseOra]);
+  const utenti = await q("user_id AS k", "WHERE " + M + "=$1", [meseOra]);
+  const funzioni = await q("funzione AS k", "WHERE " + M + "=$1", [meseOra]);
+  const utFun = await q("user_id AS k, funzione AS f", "WHERE " + M + "=$1", [meseOra]);
+  const { rows: oggi } = await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo FROM ai_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`);
+  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0] });
 }));
 
 const prequalBusy = new Set();
@@ -672,7 +735,7 @@ async function runPrequal(aid, uid) {
   const info = await aziendaInfo(aid); if (!info) throw aiErr("Azienda non trovata", 404);
   const dati = Object.entries({ Azienda: info.nome, Settore: info.settore, Città: info.citta, Regione: info.regione, Dipendenti: info.dipendenti, "Sito web": info.sito, "LinkedIn": info.linkedin, "Ruoli dei contatti che abbiamo": info.ruoli.join("; "), "Campagne per cui la chiamiamo": info.campagne.join("; ") }).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + ": " + v).join("\n");
   const user = "Prepara la pre-qualifica di questa azienda.\n\n" + dati;
-  const r = prov === "openrouter" ? await askOpenRouter(PREQUAL_SYSTEM, user) : await askAnthropic(PREQUAL_SYSTEM, user);
+  const r = prov === "openrouter" ? await askOpenRouter(PREQUAL_SYSTEM, user, { uid, fn: "pre-qualifica" }) : await askAnthropic(PREQUAL_SYSTEM, user);
   // via OpenRouter le citazioni arrivano come link markdown: si tolgono
   const testo = String(r.text || "").replace(/\s*\[([^\]]*)\]\((https?:[^)]+)\)/g, "").replace(/\(\s*https?:\/\/[^)]+\)/g, "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "").replace(/\n{2,}/g, "\n").trim();
   if (!testo) throw aiErr("Risposta vuota, riprova", 502);
