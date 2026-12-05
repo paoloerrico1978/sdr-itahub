@@ -2278,7 +2278,8 @@ function editUser(u){
 
 // ---------- Account: cambio password ----------
 // ---------- App installabile ----------
-const STANDALONE=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const PONTE_APP=/PonteApp\//.test(navigator.userAgent);
+const STANDALONE=PONTE_APP||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 let installEv=null;
 if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});
 addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEv=e; const l=$("#instLink"); if(l) l.hidden=false; if(route()==="installa"&&S.loaded) renderInstalla(); });
@@ -2295,7 +2296,7 @@ function renderInstalla(){
     edge:['<b>Mac o PC con Edge</b>','Clicca i tre puntini <b>⋯</b> in alto a destra.','Scegli <b>App › Installa questo sito come app</b> e conferma.'],
     firefox:['<b>Firefox</b>','Firefox sul computer non installa le web app.','Apri Ponte con <b>Chrome</b> o <b>Safari</b> e segui i passaggi di quel browser.'],
     macsafari:['<b>Mac con Safari</b>','Nella barra dei menu in alto dello schermo clicca <b>File</b>.','Scegli <b>Aggiungi al Dock…</b> e poi <b>Aggiungi</b>. Serve Safari 17 o successivo (macOS Sonoma): se la voce non c\'è, usa Chrome.','L\'icona di Ponte compare nel Dock e si apre come un\'app.'],
-    android:['<b>Android con Chrome</b> (non Samsung Internet)','Menu ⋮ › <b>Aggiungi a schermata Home</b>, oppure il tasto qui sotto se compare.','Nella finestra scegli <b>Installa</b>, non “Crea scorciatoia”: la scorciatoia è solo un link che apre Chrome.','Ponte compare nel cassetto delle app (e in Impostazioni › App) e si apre in una finestra sua. Se avevi già una scorciatoia, toglila dalla schermata Home e rifai l\'installazione.','Per far squillare il telefono dal computer vai poi su 📱 Telefono.'],
+    android:['<b>Android: app Ponte</b>','Dal telefono scarica <a href="/app/ponte-chiamate.apk" download><b>l\'app Ponte</b></a> e aprila (se avevi Ponte Chiamate, si aggiorna sopra).','Se Android chiede, consenti l\'installazione da Chrome; sui Samsung spegni prima Impostazioni › Sicurezza e privacy › <b>Blocco automatico</b>, poi puoi riaccenderlo.','Apri <b>Ponte</b>, entra con email e password: l\'app collega da sola il registro chiamate (consenti il permesso) e manda a Ponte chiamate e durate.'],
     ios:['<b>iPhone o iPad con Safari</b>','Tocca il tasto Condividi (il quadrato con la freccia in su).','Scegli <b>Aggiungi alla schermata Home</b> e conferma “Ponte”. Le notifiche su iPhone funzionano solo dall\'app installata così.']
   };
   const order=[dev].concat(["desktop","macsafari","edge","android","ios"].filter(k=>k!==dev));
@@ -2404,6 +2405,7 @@ function renderAccount(){
   h+='<div><button class="btn pri" id="prSave">Salva profilo</button></div></div>';
   { let tema="dark"; try{ tema=localStorage.getItem("ponte_tema")==="light"?"light":"dark"; }catch(e){}
     h+='<div class="panel" style="margin-top:12px"><div class="lbl">Aspetto</div><label style="display:flex;gap:10px;align-items:center;margin-top:8px">Tema <select id="prTema"><option value="dark"'+(tema==="dark"?" selected":"")+'>Scuro (Positive)</option><option value="light"'+(tema==="light"?" selected":"")+'>Chiaro</option></select></label></div>'; }
+  if(PONTE_APP) h+='<div class="panel" style="margin-top:12px"><div class="lbl">Chiamate del telefono</div><div class="mini muted" style="margin:6px 0 10px">L\'app manda a Ponte le chiamate fatte da questo telefono, con la durata. Qui vedi lo stato degli invii e i permessi.</div><a class="btn" href="/app/chiamate">📞 Apri le impostazioni delle chiamate</a></div>';
   h+='<details class="more"><summary>Cambia password</summary><div class="stack" style="max-width:420px">';
   h+='<input type="password" id="pOld" placeholder="Password attuale" autocomplete="current-password">';
   h+='<input type="password" id="pNew" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';

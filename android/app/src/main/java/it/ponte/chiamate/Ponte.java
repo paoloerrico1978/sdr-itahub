@@ -34,12 +34,15 @@ final class Ponte {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("ponte", Context.MODE_PRIVATE); }
 
-    static JSONObject post(String path, JSONObject body, String token) throws Exception {
+    static JSONObject post(String path, JSONObject body, String token) throws Exception { return post(path, body, token, null); }
+
+    static JSONObject post(String path, JSONObject body, String token, String cookie) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(BASE + path).openConnection();
         h.setConnectTimeout(15000); h.setReadTimeout(30000);
         h.setRequestMethod("POST"); h.setDoOutput(true);
         h.setRequestProperty("Content-Type", "application/json");
         if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
+        if (cookie != null) h.setRequestProperty("Cookie", cookie);
         try (OutputStream o = h.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
         int code = h.getResponseCode();
         InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();
@@ -61,6 +64,15 @@ final class Ponte {
         b.put("username", user); b.put("password", pass); b.put("label", Build.MANUFACTURER + " " + Build.MODEL);
         JSONObject r = post("/api/calllog/pair", b, null);
         prefs(c).edit().putString("token", r.getString("token")).putString("name", r.optString("name", user))
+                .putLong("since", System.currentTimeMillis() - 7L * 86400000L).commit();
+        schedule(c);
+    }
+
+    /** Abbinamento con la sessione già aperta nell'app (cookie di Ponte). */
+    static void pairSession(Context c, String cookie) throws Exception {
+        JSONObject b = new JSONObject(); b.put("label", Build.MANUFACTURER + " " + Build.MODEL);
+        JSONObject r = post("/api/calllog/pair-session", b, null, cookie);
+        prefs(c).edit().putString("token", r.getString("token")).putString("name", r.optString("name", ""))
                 .putLong("since", System.currentTimeMillis() - 7L * 86400000L).commit();
         schedule(c);
     }

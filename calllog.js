@@ -57,6 +57,14 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     res.json({ ok: true, token, name: u.name });
   }));
 
+  // abbinamento dall'app Ponte: il telefono è già entrato in Ponte (cookie di sessione), niente seconda password
+  app.post("/api/calllog/pair-session", wrap(async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: "Entra in Ponte" });
+    const token = crypto.randomBytes(32).toString("hex");
+    await pool.query("INSERT INTO calllog_devices(user_id,token_hash,label) VALUES($1,$2,$3)", [req.user.id, sha(token), String((req.body || {}).label || "Telefono").slice(0, 80)]);
+    res.json({ ok: true, token, name: req.user.name });
+  }));
+
   // l'app manda qui gli errori (chiusure improvvise o errori gestiti), per poterli correggere
   app.post("/api/calllog/crash", wrap(async (req, res) => {
     const ip = req.ip; if (tooMany(ip)) return res.status(429).json({ error: "Troppi invii" });
