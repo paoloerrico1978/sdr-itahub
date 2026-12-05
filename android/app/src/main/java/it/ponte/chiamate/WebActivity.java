@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -21,7 +22,8 @@ import android.webkit.WebViewClient;
 public class WebActivity extends Activity {
     WebView web;
     ValueCallback<Uri[]> fileCb;
-    static final int FILE_REQ = 41;
+    static final int FILE_REQ = 41, MIC_REQ = 42;
+    PermissionRequest micReq;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle b) {
@@ -42,6 +44,18 @@ public class WebActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) { CookieManager.getInstance().flush(); autoPair(url); }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            /** Nota vocale: Ponte chiede il microfono; lo diamo solo a Ponte, chiedendo prima il permesso ad Android. */
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                runOnUiThread(() -> {
+                    boolean mine = r.getOrigin() != null && Ponte.BASE.endsWith(String.valueOf(r.getOrigin().getHost()));
+                    boolean audio = false; for (String x : r.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(x)) audio = true;
+                    if (!mine || !audio) { r.deny(); return; }
+                    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); return; }
+                    if (micReq != null) micReq.deny();
+                    micReq = r;
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MIC_REQ);
+                });
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
@@ -86,6 +100,13 @@ public class WebActivity extends Activity {
         requestPermissions(new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
     }
     @Override public void onRequestPermissionsResult(int rq, String[] p, int[] g) {
+        if (rq == MIC_REQ) {
+            if (micReq != null) {
+                if (g.length > 0 && g[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) micReq.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else micReq.deny();
+                micReq = null;
+            }
+            return;
+        }
         if (Ponte.canRead(this)) { android.widget.Toast.makeText(this, "Telefono associato", android.widget.Toast.LENGTH_SHORT).show(); new Thread(() -> Ponte.sync(this, "abbinamento")).start(); }
     }
 

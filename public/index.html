@@ -1,4 +1,5 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.voce-row{display:flex;gap:8px;margin-top:6px}.voce-row .btn.pri{animation:vocep 1.2s infinite}@keyframes vocep{50%{opacity:.7}}
+</style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
 <meta name="robots" content="noindex">
@@ -1303,6 +1304,47 @@ function adminReport(){
   S.repT.demo=[["Azienda","Presa il","SDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"]].concat(csv6);
   return {h,from,to};
 }
+
+// ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce dell'SDR, poi trascrizione + riassunto ----------
+const VOCE_IDS=["aNota","nota","dNota"], VOCE_MAX=120;
+function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
+  const d=buf.getChannelData(0), n=d.length, out=new DataView(new ArrayBuffer(44+n*2)), w=(o,t)=>{ for(let i=0;i<t.length;i++) out.setUint8(o+i,t.charCodeAt(i)); };
+  w(0,"RIFF"); out.setUint32(4,36+n*2,true); w(8,"WAVE"); w(12,"fmt "); out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,1,true);
+  out.setUint32(24,16000,true); out.setUint32(28,32000,true); out.setUint16(32,2,true); out.setUint16(34,16,true); w(36,"data"); out.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){ const x=Math.max(-1,Math.min(1,d[i])); out.setInt16(44+i*2,x<0?x*0x8000:x*0x7fff,true); }
+  const u=new Uint8Array(out.buffer); let bin=""; for(let i=0;i<u.length;i+=0x8000) bin+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(bin);
+}
+async function voceInvia(blob,ta,btn){
+  btn.disabled=true; btn.textContent="⏳ Trascrivo…";
+  try{
+    const ac=new (window.AudioContext||window.webkitAudioContext)(); const src=await ac.decodeAudioData(await blob.arrayBuffer()); try{ ac.close(); }catch(e){}
+    const off=new OfflineAudioContext(1,Math.ceil(src.duration*16000),16000); const bs=off.createBufferSource(); bs.buffer=src; bs.connect(off.destination); bs.start();
+    const r=await CRM.api("POST","/api/voce",{audio:voceWav(await off.startRendering()),format:"wav"});
+    if(!r.nota){ toast("Non ho sentito niente: riprova parlando vicino al microfono"); return; }
+    if(!document.body.contains(ta)){ try{ await navigator.clipboard.writeText(r.nota); toast("Nota copiata: la pagina è cambiata, incollala"); }catch(e){} return; }
+    ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+r.nota; ta.dispatchEvent(new Event("input",{bubbles:true})); ta.focus();
+    toast("Nota pronta: controllala e salva");
+  }catch(e){ toast((e&&e.message)||"Trascrizione non riuscita"); }
+  finally{ btn.disabled=false; btn.textContent="🎙 Detta la nota"; }
+}
+function voceBtn(ta){
+  if(!navigator.mediaDevices||!window.MediaRecorder||ta.dataset.voce) return; ta.dataset.voce="1";
+  const btn=document.createElement("button"); btn.type="button"; btn.className="btn mini voce"; btn.textContent="🎙 Detta la nota"; btn.title="Registra la tua voce (non il cliente): Ponte trascrive e prepara la nota";
+  let rec=null, tmr=null;
+  btn.addEventListener("click",async()=>{
+    if(rec){ rec.stop(); return; }
+    let st; try{ st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}); }catch(e){ toast("Microfono non disponibile: consenti l'accesso al microfono"); return; }
+    const parts=[]; rec=new MediaRecorder(st); const t0=Date.now();
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); };
+    rec.onstop=()=>{ clearInterval(tmr); st.getTracks().forEach(t=>t.stop()); const bl=new Blob(parts,{type:rec.mimeType||"audio/webm"}); rec=null; btn.classList.remove("pri"); if(Date.now()-t0<1200){ btn.textContent="🎙 Detta la nota"; toast("Troppo corto"); return; } voceInvia(bl,ta,btn); };
+    rec.start(); btn.classList.add("pri");
+    const tick=()=>{ const s=Math.floor((Date.now()-t0)/1000); btn.textContent="⏹ Fine ("+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+")"; if(s>=VOCE_MAX&&rec) rec.stop(); }; tick(); tmr=setInterval(tick,500);
+  });
+  const row=document.createElement("div"); row.className="voce-row"; row.appendChild(btn);
+  ta.parentNode.insertBefore(row,ta.nextSibling);
+}
+function voceScan(){ if(!S.canWrite) return; for(const id of VOCE_IDS){ const ta=document.getElementById(id); if(ta) voceBtn(ta); } }
+try{ new MutationObserver(()=>voceScan()).observe(document.getElementById("app"),{childList:true,subtree:true}); }catch(e){}
 
 // ---------- Risultati: goal sulle demo svolte, giorni lavorati (almeno N chiamate) e bonus ----------
 function goalCfg(){ const g=S.config.get("goal")||{}; return {demo:Number.isFinite(+g.demo)?+g.demo:20,per:g.per||{},minCall:Number.isFinite(+g.minCall)&&+g.minCall>0?+g.minCall:50,euroGiorno:+g.euroGiorno||0,euroExtra:+g.euroExtra||0}; }

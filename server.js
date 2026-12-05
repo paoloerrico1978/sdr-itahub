@@ -613,6 +613,40 @@ async function askAnthropic(system, user) {
   let first = last; while (first > 0 && blocks[first - 1].type === "text") first--;
   return { text: blocks.slice(first, last + 1).map(b => b.text).join(""), model: msg.model, cut: msg.stop_reason === "max_tokens" };
 }
+// ---------- Nota vocale: l'SDR detta com'è andata, Ponte trascrive e prepara la nota (solo la voce dell'SDR) ----------
+const STT_MODEL = process.env.OPENROUTER_STT_MODEL || "openai/whisper-large-v3";
+const VOCE_SYSTEM = `Sei l'assistente di un SDR (venditore al telefono) italiano. Ricevi la trascrizione di un suo vocale dettato subito dopo una chiamata.
+Scrivi la nota da salvare nel CRM, in italiano, testo semplice senza markdown, al massimo 5 righe:
+Riassunto: chi ha sentito e com'è andata, in una o due frasi.
+Prossimi passi: cosa fare e quando, se detto (altrimenti scrivi "nessuno").
+Aggiungi "Obiezioni:" solo se ne ha parlato. Non inventare nulla che non sia nella trascrizione.`;
+const voceBusy = new Map();
+app.post("/api/voce", needUser, wrap(async (req, res) => {
+  if (!process.env.OPENROUTER_API_KEY) return res.status(503).json({ error: "Manca la chiave OPENROUTER_API_KEY su Railway" });
+  const b = req.body || {};
+  const audio = String(b.audio || ""), fmt = ["wav", "webm", "ogg", "mp3", "m4a"].includes(b.format) ? b.format : "wav";
+  if (audio.length < 2000) return res.status(400).json({ error: "Registrazione troppo corta" });
+  if (audio.length > 12e6) return res.status(413).json({ error: "Registrazione troppo lunga: massimo 2 minuti" });
+  if (!/^[A-Za-z0-9+/=]+$/.test(audio.slice(0, 5000))) return res.status(400).json({ error: "Audio non valido" });
+  const n = voceBusy.get(req.user.id) || 0; if (n >= 2) return res.status(429).json({ error: "Aspetta che finisca la trascrizione in corso" });
+  voceBusy.set(req.user.id, n + 1);
+  try {
+    let stt;
+    try { stt = await orPost("/audio/transcriptions", { model: STT_MODEL, input_audio: { data: audio, format: fmt }, language: "it" }); }
+    catch (e) { return res.status(e.status || 502).json({ error: "Trascrizione non riuscita: " + e.message }); }
+    const testo = String(stt.text || "").trim();
+    if (!testo) return res.json({ testo: "", nota: "" });
+    let nota = testo;
+    try {
+      const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 600, messages: [{ role: "system", content: VOCE_SYSTEM }, { role: "user", content: "Trascrizione del vocale:\n" + testo.slice(0, 8000) }] });
+      const m = ((j.choices || [])[0] || {}).message || {};
+      const t = typeof m.content === "string" ? m.content : (m.content || []).map(c => c.text || "").join("");
+      if (t && t.trim()) nota = t.trim();
+    } catch (e) { console.warn("voce riassunto", e.message); }
+    res.json({ testo, nota });
+  } finally { const k = (voceBusy.get(req.user.id) || 1) - 1; if (k > 0) voceBusy.set(req.user.id, k); else voceBusy.delete(req.user.id); }
+}));
+
 const prequalBusy = new Set();
 async function aziendaInfo(aid) {
   const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
