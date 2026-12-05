@@ -58,14 +58,26 @@ public class WebActivity extends Activity {
     /** Appena entrato in Ponte, il telefono si abbina da solo per mandare chiamate e durate; poi chiede il permesso al registro. */
     void autoPair(String url) {
         if (pairing || url == null || url.contains("/login") || url.contains("/imposta-password")) return;
-        if (Ponte.prefs(this).getString("token", null) != null) { askPerm(); return; }
+        if (Ponte.prefs(this).getString("token", null) != null) return;
         final String ck = CookieManager.getInstance().getCookie(Ponte.BASE);
         if (ck == null || !ck.contains("sid=")) return;
         pairing = true;
         new Thread(() -> {
-            try { Ponte.pairSession(this, ck); runOnUiThread(this::askPerm); }
+            try { Ponte.pairSession(this, ck); }
             catch (Throwable e) { Ponte.problem(this, "abbinamento app", e); }
             finally { pairing = false; }
+        }).start();
+    }
+    /** Tasto "Associa questo telefono": abbina (se serve) e chiede il permesso. */
+    void associa() {
+        final String ck = CookieManager.getInstance().getCookie(Ponte.BASE);
+        new Thread(() -> {
+            try { if (Ponte.prefs(this).getString("token", null) == null && ck != null) Ponte.pairSession(this, ck); }
+            catch (Throwable e) { Ponte.problem(this, "associa", e); }
+            runOnUiThread(() -> {
+                if (Ponte.canRead(this)) android.widget.Toast.makeText(this, "Telefono associato", android.widget.Toast.LENGTH_SHORT).show();
+                else { asked = false; askPerm(); }
+            });
         }).start();
     }
     boolean asked = false;
@@ -74,12 +86,13 @@ public class WebActivity extends Activity {
         requestPermissions(new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
     }
     @Override public void onRequestPermissionsResult(int rq, String[] p, int[] g) {
-        if (Ponte.canRead(this)) new Thread(() -> Ponte.sync(this, "abbinamento")).start();
+        if (Ponte.canRead(this)) { android.widget.Toast.makeText(this, "Telefono associato", android.widget.Toast.LENGTH_SHORT).show(); new Thread(() -> Ponte.sync(this, "abbinamento")).start(); }
     }
 
     /** Ponte resta nell'app; telefono, WhatsApp, mail e siti esterni si aprono con l'app giusta. */
     boolean open(Uri u) {
         String sc = u.getScheme() == null ? "" : u.getScheme();
+        if ("/app/associa".equals(u.getPath()) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) { associa(); return true; }
         if ("/app/chiamate".equals(u.getPath()) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) { startActivity(new Intent(this, MainActivity.class)); return true; }
         if ((sc.equals("https") || sc.equals("http")) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) return false;
         try {
