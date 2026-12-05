@@ -574,7 +574,7 @@ async function orPost(path, body) {
 // OpenRouter: prima la Responses API con lo strumento openrouter:web_search, se rifiutata il plugin "web" su chat/completions
 async function askOpenRouter(system, user) {
   try {
-    const j = await orPost("/responses", { model: OPENROUTER_MODEL, instructions: system, input: user, max_output_tokens: 4000, tools: [{ type: "openrouter:web_search", parameters: { max_results: 5, max_uses: 3 } }] });
+    const j = await orPost("/responses", { model: OPENROUTER_MODEL, instructions: system, input: user, max_output_tokens: 1500, tools: [{ type: "openrouter:web_search", parameters: { max_results: 5, max_uses: 2 } }] });
     const out = (j.output || []).filter(o => o.type === "message"); const last = out[out.length - 1];
     const t = last && (last.content || []).filter(c => c.type === "output_text").map(c => c.text).join("");
     if (t) return { text: t, model: j.model || OPENROUTER_MODEL, cut: j.status === "incomplete" };
@@ -612,17 +612,11 @@ async function aziendaInfo(aid) {
   return { nome: az.az || "", settore: az.set || "", citta: az.cit || "", regione: az.reg || "", dipendenti: az.dip != null ? az.dip : "", sito: az.web || "", linkedin: az.lia || "", ruoli, campagne };
 }
 const PREQUAL_SYSTEM = `Sei un analista che prepara gli SDR (venditori al telefono) di un'azienda italiana prima di una chiamata a freddo.
-Scrivi una pre-qualifica in italiano di circa 10 righe brevi, testo semplice senza markdown né elenchi puntati con simboli, una informazione per riga, in questo ordine:
-1. Chi sono: cosa fa l'azienda in una frase.
-2. Dimensione e sede: dipendenti, città, sedi se note.
-3. Clienti e mercato: a chi vendono.
-4. Novità: un fatto recente utile (assunzioni, aperture, premi, investimenti), se lo trovi.
-5. Chi cercare: il ruolo giusto da chiamare e perché.
-6-7. Bisogni probabili legati alla campagna.
-8. Frase d'apertura: una frase concreta che l'SDR può dire al telefono.
-9. Obiezione probabile e risposta breve.
-10. Fit: Alto, Medio o Basso, con il motivo in poche parole.
-Inizia ogni riga con l'etichetta seguita da due punti (per esempio "Chi sono: ..."). Usa la ricerca web per verificare i fatti; se un dato non si trova scrivi "non trovato" invece di inventarlo. Niente fonti o link nel testo.`;
+Scrivi in italiano al massimo 4 righe brevi, testo semplice senza markdown, esattamente così:
+Chi sono: cosa fa l'azienda, dimensione e sede, in una o due frasi.
+Market fit: Alto, Medio o Basso, poi il motivo in una frase rispetto alle campagne per cui la chiamiamo.
+Aggiungi una terza riga "Chi cercare:" solo se dai dati emerge chiaramente il ruolo giusto. Nient'altro.
+Usa la ricerca web per verificare chi sono; se non trovi nulla scrivi "non trovato" invece di inventare. Niente fonti o link.`;
 async function runPrequal(aid, uid) {
   const prov = aiProvider(); if (!prov) throw aiErr("Manca la chiave OPENROUTER_API_KEY su Railway", 503);
   const info = await aziendaInfo(aid); if (!info) throw aiErr("Azienda non trovata", 404);
@@ -633,7 +627,7 @@ async function runPrequal(aid, uid) {
   const testo = String(r.text || "").replace(/\s*\[([^\]]*)\]\((https?:[^)]+)\)/g, "").replace(/\(\s*https?:\/\/[^)]+\)/g, "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "").replace(/\n{2,}/g, "\n").trim();
   if (!testo) throw aiErr("Risposta vuota, riprova", 502);
   const msg = { model: r.model, stop_reason: r.cut ? "max_tokens" : "end_turn" };
-  const prequal = { testo: testo.slice(0, 3000), at: new Date().toISOString(), by: uid, model: msg.model, troncata: msg.stop_reason === "max_tokens" || undefined };
+  const prequal = { testo: testo.split("\n").slice(0, 4).join("\n").slice(0, 900), at: new Date().toISOString(), by: uid, model: msg.model, troncata: msg.stop_reason === "max_tokens" || undefined };
   const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
   await pool.query(
     `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES('aziende',$1,$2,false,nextval('docs_seq'),now())
@@ -705,27 +699,37 @@ function tmList(j) {
 }
 const tmVat = v => { const d = String(v || "").replace(/\s/g, "").toUpperCase().replace(/^IT/, ""); return /^\d{11}$/.test(d) ? "IT" + d : ""; };
 const tmDomain = u => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./i, "").toLowerCase(); } catch (e) { return ""; } };
+async function tmEnrichAid(aid, pivaIn, uid, finanza) {
+  const info = await aziendaInfo(aid); if (!info) throw aiErr("Azienda non trovata", 404);
+  const prev = (await getDoc("aziende", aid)) || {};
+  const vat = tmVat(pivaIn) || tmVat(prev.tm && prev.tm.piva); const dom = tmDomain(info.sito);
+  if (!vat && !dom) throw aiErr("Scrivi la partita IVA: l'azienda non ha un sito web", 400);
+  const params = vat ? { vat_number: vat } : { [process.env.TARGETMAIL_DOMAIN_PARAM || "domain"]: dom };
+  if (finanza) params.include_financials = "true";
+  const raw = await tmGet("/enrich", params);
+  const tm = Object.assign(tmNorm(Array.isArray(raw) ? raw[0] : raw), { at: new Date().toISOString(), by: uid, da: vat ? "piva" : "sito" });
+  if (!tm.piva && vat) tm.piva = vat;
+  const upd = { tm }; if (!prev.fisso && tm.tel) upd.fisso = tm.tel;
+  const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
+  await pool.query(
+    `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES('aziende',$1,$2,false,nextval('docs_seq'),now())
+     ON CONFLICT (col,id) DO UPDATE SET data=docs.data || $3::jsonb, deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
+    [aid, JSON.stringify(Object.assign({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, upd)), JSON.stringify(upd)]);
+  console.log("arricchitore enrich", aid, Object.keys(tmFlat(raw)).join(","));
+  return { tm, fisso: upd.fisso || null };
+}
+// Dominio per Apollo: sito o email aziendale salvati dall'Arricchitore; se c'è solo la P.IVA, prima si arricchisce
+async function domainForApollo(aid, uid) {
+  const d = (await getDoc("aziende", aid)) || {}; let tm = d.tm || {};
+  const fromTm = t => tmDomain(t.web || "") || (t.email && !/@(gmail|libero|hotmail|yahoo|virgilio|alice|tiscali|pec|legalmail)\./i.test(t.email) ? String(t.email).split("@")[1].toLowerCase() : "");
+  if (fromTm(tm)) return fromTm(tm);
+  if (tm.piva && process.env.TARGETMAIL_API_KEY && !tm.web) { try { tm = (await tmEnrichAid(aid, tm.piva, uid)).tm; } catch (e) { console.warn("apollo/arricchitore", e.message); } }
+  return fromTm(tm);
+}
 app.post("/api/aziende/:aid/arricchisci", needUser, wrap(async (req, res) => {
   const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
-  const info = await aziendaInfo(aid); if (!info) return res.status(404).json({ error: "Azienda non trovata" });
-  const prev = (await getDoc("aziende", aid)) || {};
-  const vat = tmVat(req.body && req.body.piva) || tmVat(prev.tm && prev.tm.piva); const dom = tmDomain(info.sito);
-  if (!vat && !dom) return res.status(400).json({ error: "Scrivi la partita IVA: l'azienda non ha un sito web" });
-  const params = vat ? { vat_number: vat } : { [process.env.TARGETMAIL_DOMAIN_PARAM || "domain"]: dom };
-  if (req.body && req.body.finanza) params.include_financials = "true";
-  try {
-    const raw = await tmGet("/enrich", params);
-    const tm = Object.assign(tmNorm(Array.isArray(raw) ? raw[0] : raw), { at: new Date().toISOString(), by: "u" + req.user.id, da: vat ? "piva" : "sito" });
-    if (!tm.piva && vat) tm.piva = vat;
-    const upd = { tm }; if (!prev.fisso && tm.tel) upd.fisso = tm.tel;
-    const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
-    await pool.query(
-      `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES('aziende',$1,$2,false,nextval('docs_seq'),now())
-       ON CONFLICT (col,id) DO UPDATE SET data=docs.data || $3::jsonb, deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
-      [aid, JSON.stringify(Object.assign({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, upd)), JSON.stringify(upd)]);
-    console.log("targetmail enrich", aid, Object.keys(tmFlat(raw)).join(","));
-    res.json({ ok: true, tm, fisso: upd.fisso || null });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try { res.json(Object.assign({ ok: true }, await tmEnrichAid(aid, req.body && req.body.piva, "u" + req.user.id, req.body && req.body.finanza))); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
 // prova della pre-qualifica dal ponte (token bridge): prepara e salva la pre-qualifica di un'azienda
 app.post("/api/bridge/prequal-test", wrap(async (req, res) => {
@@ -1029,7 +1033,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
-require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc });
+require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 

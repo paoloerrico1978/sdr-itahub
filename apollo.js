@@ -11,7 +11,7 @@ function domainOf(v) {
 }
 const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|alice|tin|tiscali|icloud|me|msn|aol|fastwebnet|email|pec|legalmail|inwind|katamail)\./;
 
-module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc }) {
+module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo }) {
   const key = () => process.env.APOLLO_API_KEY || "";
   async function call(path, body) {
     const r = await fetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-cache", "x-api-key": key() }, body: JSON.stringify(body) });
@@ -68,8 +68,9 @@ module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc 
     const aid = String((req.body || {}).aid || "");
     const { items } = await companyItems(aid);
     if (!items.length) return res.status(404).json({ error: "Azienda non trovata" });
-    const domains = (req.body.domain ? [domainOf(req.body.domain)] : domainsOf(items)).filter(Boolean);
-    if (!domains.length) return res.status(400).json({ error: "Non trovo il sito dell'azienda: aggiungilo nei Dati azienda (Sito web) e riprova", needDomain: true });
+    let domains = (req.body.domain ? [domainOf(req.body.domain)] : domainsOf(items)).filter(Boolean);
+    if (!domains.length && domainForApollo) { const d = await domainForApollo(aid, "u" + req.user.id); if (d) domains = [d]; }
+    if (!domains.length) return res.status(400).json({ error: "Non trovo il sito dell'azienda: aggiungilo nei Dati azienda (Sito web) oppure scrivi la P.IVA nell'Arricchitore e riprova", needDomain: true });
     const page = Math.max(1, Math.min(20, parseInt((req.body || {}).page, 10) || 1));
     const j = await call("/mixed_people/api_search", { q_organization_domains_list: domains, page, per_page: 50 });
     const known = new Set(items.map(x => String(x.apollo || "")).filter(Boolean));
