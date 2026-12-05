@@ -82,6 +82,7 @@ textarea{min-height:90px;resize:vertical}
 @media (max-width:760px){.filters{grid-template-columns:1fr 1fr}.filters .q{grid-column:1/-1}}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
 .list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.isteps{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}.isteps li{flex:1;min-width:120px;padding:8px 10px;border-radius:10px;background:var(--line);font-size:13px;color:var(--muted)}.isteps li b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--card,#fff);margin-right:4px;font-size:12px}.isteps li.on{background:var(--acc,#2563eb);color:#fff}.isteps li.on b{color:var(--acc,#2563eb)}.isteps li.done{color:inherit}
 .item{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 14px;border-top:1px solid var(--line);text-decoration:none;color:inherit}
 .item:first-child{border-top:0}
 .item:hover{background:var(--bg)}
@@ -408,7 +409,7 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 
 function render(force){
   const r=route();
-  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r==="import"?"admin":r.startsWith("lavora")?"oggi":r;
+  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
   ["oggi","task","demo","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
@@ -419,6 +420,7 @@ function render(force){
   if(r==="admin"||r.startsWith("admin/")) return renderAdmin(r.slice(6));
   if(r==="importmap") return renderImportMap();
   if(r==="import") return renderImport();
+  if(r==="importcheck") return renderImportCheck();
   if(!S.contacts.length&&(r==='aziende'||r==='contatti'||r==='lista'||r.startsWith('a-')||r.startsWith('c-'))){ app.innerHTML='<div class="panel empty"><h2>Nessun contatto caricato</h2><p>'+(S.isOwner?'Vai in <a href="#admin/import">Admin › Importa contatti</a> e importa il file Apollo (xls, xlsx o csv).':'La lista non è ancora stata importata dall&#39;admin.')+'</p></div>'; return; }
   if(S.uid&&S.canWrite&&S.taskReady&&S.rollDay!==today()){ S.rollDay=today(); rolloverTasks(); }
   if(!force && typing()){ setTimeout(schedule,4000); return; }
@@ -2012,9 +2014,9 @@ function adminExtraHTML(sub){
   }
   if(sub==="import"){
 
-  h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
+  h+=impSteps(1)+'<div class="panel stack"><div class="sec-t"><h2>1. Scegli il file</h2><span class="muted mini">export Apollo o lista in xls, xlsx o csv</span></div>';
   h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.<br>Dopo aver scelto il file vedi l\'elenco delle aziende che contiene e decidi tu quali assegnare e a chi, prima di importare. Se il file ha una colonna <b>Assegnato a</b> con l\'email della persona, la uso come punto di partenza.</div>';
-  h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Continua</button></div><div id="impMsg" class="mini"></div></div>';
+  h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Avanti →</button></div><div id="impMsg" class="mini"></div></div>';
   if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';  if(!S.adm.imports&&!S.adm.impLoading){ S.adm.impLoading=true; CRM.api("GET","/api/imports").then(r=>{ S.adm.imports=r; S.adm.impLoading=false; if(route()==="admin/import") render(true); }).catch(()=>{ S.adm.impLoading=false; }); }
   h+=importLogHTML(S.adm.imports);
   }
@@ -2064,7 +2066,7 @@ function wireAdminExtra(){
       const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});
       if(!rows.length){ msg.textContent="Il file non contiene righe."; ig.disabled=false; return; }
-      startImportMap(f.name,rows); msg.textContent=""; location.hash="#importmap";
+      S.impRes=null; startImportMap(f.name,rows); msg.textContent=""; location.hash="#importmap";
     }catch(e){ msg.textContent="Non riesco a leggere il file: "+(e.message||"formato non valido"); }
     ig.disabled=false;
   });
@@ -2268,12 +2270,17 @@ function startImportMap(fname,rows){
   S.impMap={fname,rows,cols,map,saved:!!saved};
 }
 function impVals(col){ const R=S.impMap.rows; const out=[]; for(const r of R){ const v=String(r[col]==null?"":r[col]).trim(); if(v&&!out.includes(v)) out.push(v); if(out.length>=3) break; } return out; }
+// barra dei passi dell'import: 1 File, 2 Colonne, 3 Campagna e SDR, 4 Controllo
+function impSteps(n){
+  const L=["File","Colonne","Campagna e SDR","Controllo"];
+  return '<ol class="isteps" aria-label="Passi dell\'import">'+L.map((t,i)=>'<li class="'+(i+1<n?'done':i+1===n?'on':'')+'"'+(i+1===n?' aria-current="step"':'')+'><b>'+(i+1<n?'✓':(i+1))+'</b> '+t+'</li>').join("")+'</ol>';
+}
 function renderImportMap(){
   if(!S.isOwner){ location.hash="#oggi"; return; }
   const M=S.impMap; if(!M){ location.hash="#admin/import"; return; }
   const filled=c=>M.rows.filter(r=>String(r[c]==null?"":r[c]).trim()).length;
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
-  h+='<div><h1>Collega le colonne</h1><div class="muted">'+esc(M.fname)+' · '+M.rows.length+' righe · '+M.cols.length+' colonne. Per ogni campo di Ponte scegli la colonna del file. Ho già proposto quelle che riconosco'+(M.saved?' (e ricordato le tue scelte per questo tipo di file)':'')+'.</div></div>';
+  h+=impSteps(2)+'<div><h1>2. Collega le colonne</h1><div class="muted">'+esc(M.fname)+' · '+M.rows.length+' righe · '+M.cols.length+' colonne. Per ogni campo di Ponte scegli la colonna del file. Ho già proposto quelle che riconosco'+(M.saved?' (e ricordato le tue scelte per questo tipo di file)':'')+'.</div></div>';
   h+='<div class="panel" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Campo di Ponte</th><th>Colonna del file</th><th>Esempi</th></tr></thead><tbody>';
   for(const [key,label,req] of IMP_FIELDS){
     const col=M.map[key]||""; const ex=col?impVals(col):[];
@@ -2331,11 +2338,11 @@ function impConflitti(){
   return out;
 }
 function impConflittiHtml(C){
-  const row=t=>'<div class="row"><span>'+t+'</span></div>';
+  const row=t=>'<div style="padding:5px 0;border-top:1px solid var(--line)">'+t+'</div>';
   let h='<div class="panel stack" id="iConf" style="border-left:4px solid #d97706"><h2>Attenzione prima di importare</h2>';
   if(C.ambigue.length) return h+'<div><b>'+C.ambigue.length+' aziende hanno note o richiami nel file ma più SDR in Ponte</b>: scegli nella lista per chi sono (menu accanto all\'azienda), poi importa di nuovo.</div><div class="rows">'+C.ambigue.slice(0,50).map(x=>row(esc(x.g.name)+' · '+x.L.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", "))).join("")+'</div></div>';
   if(C.cambio.length) h+='<div><b>'+C.cambio.length+' aziende cambierebbero SDR</b> nella stessa campagna: il primo SDR le perde, con i suoi task aperti.</div><div class="rows">'+C.cambio.slice(0,50).map(x=>row(esc(x.g.name)+' · <span class="camp">'+esc(campName(x.camp))+'</span> '+esc(teamName(x.da))+' → <b>'+esc(teamName(x.g.owner))+'</b>')).join("")+'</div>';
-  if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avranno una campagna o un SDR in più</b>: si aggiungono, chi ce l\'ha oggi la tiene.</div><div class="rows">'+C.seconda.slice(0,50).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</div>';
+  if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avranno una campagna o un SDR in più</b>: si aggiungono, chi ce l\'ha oggi la tiene.</div><details'+(C.seconda.length<=5?' open':'')+'><summary class="mini">Vedi le aziende</summary>'+C.seconda.slice(0,300).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</details>';
   h+='<label class="chk"><input type="checkbox" id="iConfOk"> Ho controllato: va bene così</label><div class="mini muted">Se non è quello che volevi, torna alla lista e per queste aziende scegli "Lascia com\'è".</div></div>';
   return h;
 }
@@ -2359,7 +2366,28 @@ function renderImport(){
   const counts=new Map(); let free=0; for(const g of I.groups){ if(g.owner) counts.set(g.owner,(counts.get(g.owner)||0)+1); else free++; }
   const sdrs=(S.team||[]).filter(t=>t.active);
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
-  h+='<div><h1>Importa e assegna</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già nel CRM)</div></div>';
+  h+=impSteps(3)+'<div><h1>3. Campagna e SDR</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già in Ponte)</div></div>';
+  const P0=I.plan;
+  if(!I.adv){
+    h+='<div class="panel stack"><h2>Per tutto il file</h2><div class="mini muted">Scegli a chi va il file e per quale campagna. Tutto è facoltativo: se lasci vuoto, le aziende già in Ponte restano come sono e le nuove restano libere.</div>';
+    h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno</option>'+ownerOpts(false)+'</select></label>'
+      +'<label><span class="lbl">Campagna</span><select id="icamp"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></label>'
+      +'<label><span class="lbl">Giorno dei task</span><span class="dayrow"><input type="date" id="iday"><button type="button" class="btn mini" id="inoday" title="Nessuna data">Nessuna</button></span></label>'
+      +'<label><span class="lbl">Orario</span><select id="imom"><option value="">Nessuno</option><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
+    h+='<div class="mini muted">Con SDR e giorno, ogni azienda diventa un task "Chiamare …" per quell\'SDR in quel giorno.</div>';
+    h+='<div><button type="button" class="btn" id="iadv">Scelte diverse per alcune aziende…</button></div></div>';
+    h+='<div class="bulk"><a class="btn" href="#importmap">← Indietro</a><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="inext">Avanti: controllo →</button></div></div>';
+    app.innerHTML=h;
+    $("#ito").value=P0.to||""; $("#icamp").value=P0.camp||""; $("#iday").value=P0.day||""; $("#imom").value=P0.mom||"";
+    $("#ito").addEventListener("change",e=>P0.to=e.target.value); $("#icamp").addEventListener("change",e=>P0.camp=e.target.value);
+    $("#iday").addEventListener("change",e=>P0.day=e.target.value||""); $("#inoday").addEventListener("click",()=>{ P0.day=""; $("#iday").value=""; });
+    $("#imom").addEventListener("change",e=>P0.mom=e.target.value);
+    $("#iadv").addEventListener("click",()=>{ I.adv=true; renderImport(); });
+    $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin/import"; });
+    $("#inext").addEventListener("click",()=>{ I.whole=true; location.hash="#importcheck"; });
+    return;
+  }
+  h+='<div class="banner">Scelte per singole aziende: seleziona le aziende, scegli SDR e campagna e premi "Assegna le selezionate". <button type="button" class="btn mini" id="isimple">Torna a una scelta per tutto il file</button></div>';
   if(!impHasCompanyCol(I.rows)) h+='<div class="panel" style="border-left:4px solid #d97706"><b>Attenzione: nel file non trovo la colonna dell\'azienda.</b><div class="mini">Colonne lette: '+esc(Object.keys(I.rows[0]||{}).slice(0,25).join(", "))+'. Uso il dominio dell\'email come azienda; se il file ha la colonna con un altro nome, rinominala in «Company Name» e ricaricalo.</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
   for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(teamName(t.id))+': '+counts.get(t.id)+'</span>';
@@ -2389,7 +2417,7 @@ function renderImport(){
   }
   h+='</div>';
   if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
-  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">'+(P.to&&!I.groups.some(g=>g.owner)?'se confermi così, tutte vanno a <b>'+esc(teamName(P.to))+'</b> (scelto nel menu SDR)':'le altre restano libere')+'</span><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido">Conferma e importa</button></div>';
+  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">'+(P.to&&!I.groups.some(g=>g.owner)?'se confermi così, tutte vanno a <b>'+esc(teamName(P.to))+'</b> (scelto nel menu SDR)':'le altre restano libere')+'</span><span style="flex:1"></span><a class="btn" href="#importmap">← Indietro</a><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="inext">Avanti: controllo →</button></div>';
   h+='<div id="iMsg" class="mini"></div></div>';
   app.innerHTML=h;
   $("#ito").value=P.to||""; $("#icamp").value=P.camp; $("#iday").value=P.day; $("#imom").value=P.mom;
@@ -2411,24 +2439,53 @@ function renderImport(){
   $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>setPlan(byKey.get(k),people[i%people.length],P)); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
   const im=$("#imore"); if(im) im.addEventListener("click",()=>{ I.limit+=300; renderImport(); });
   $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin/import"; });
+  $("#inext").addEventListener("click",()=>{ I.whole=false; location.hash="#importcheck"; });
+  const isb=$("#isimple"); if(isb) isb.addEventListener("click",()=>{ I.adv=false; renderImport(); });
+}
+// passo 4: riepilogo in parole prima di toccare i dati, poi import e risultato
+function renderImportCheck(){
+  if(!S.isOwner){ location.hash="#oggi"; return; }
+  const I=S.imp; if(!I){ if(S.impRes) return impResult(S.impRes); location.hash="#admin/import"; return; }
+  const P=I.plan;
+  // una scelta per tutto il file: vale per ogni azienda (in modalità avanzata solo per quelle senza scelta)
+  if(I.whole){ for(const g of I.groups){ if(g.own0===undefined) g.own0=g.owner||""; setPlan(g,P.to||g.own0,P); } }
+  else if(P.to&&!I.groups.some(g=>g.owner)) for(const g of I.groups) setPlan(g,P.to,P);
+  const key=(em,n,c,az)=>[em,n,c,az].map(x=>String(x||"").trim().toLowerCase()).join("|");
+  const have=new Set(S.contacts.map(c=>key(c.em,c.n,c.c,c.az)));
+  let nuovi=0, gia=0, note=0, ric=0; const vistiF=new Set();
+  for(const r of I.rows){ const k=key(rget(r,["email","e-mail","mail"]),rget(r,["first name","nome"]),rget(r,["last name","cognome"]),impCompany(r)); if(have.has(k)||vistiF.has(k)) gia++; else { nuovi++; vistiF.add(k); }
+    if(rget(r,["note","notes","nota","azione futura","esito","next action"])) note++; if(rget(r,["data azione futura","data richiamo","next action date"])) ric++; }
+  const nNew=I.groups.filter(g=>!g.aid).length;
+  const per=new Map(); let libere=0; for(const g of I.groups){ if(!g.owner){ if(!g.aid) libere++; continue; } const k=g.owner+"|"+(g.camp||""); per.set(k,(per.get(k)||0)+1); }
+  const C=impConflitti();
+  let h='<div class="stack">'+impSteps(4)+'<div><h1>4. Controllo</h1><div class="muted">'+esc(I.fname)+' · niente è ancora cambiato in Ponte</div></div>';
+  h+='<div class="panel stack"><h2>Cosa succede se importi</h2><ul class="stack" style="margin:0;padding-left:18px">'
+    +'<li><b>'+nuovi+'</b> contatti nuovi'+(gia?', <b>'+gia+'</b> già presenti (non si raddoppiano)':'')+'</li>'
+    +'<li><b>'+I.groups.length+'</b> aziende: <b>'+nNew+'</b> nuove, <b>'+(I.groups.length-nNew)+'</b> già in Ponte</li>'
+    +(note?'<li><b>'+note+'</b> righe con note o azione futura'+(ric?', di cui <b>'+ric+'</b> con una data (diventano richiami con il loro task)':'')+'. Si aggiungono solo quelle che mancano.</li>':'')
+    +[...per].map(([k,n])=>{ const [u,c]=k.split("|"); return '<li><b>'+n+'</b> aziende a <b>'+esc(teamName(u))+'</b>'+(c?' su <span class="camp">'+esc(c)+'</span>':'')+'</li>'; }).join("")
+    +(libere?'<li><b>'+libere+'</b> aziende nuove restano libere (senza SDR)</li>':'')
+    +(!per.size?'<li>Nessuna assegnazione nuova: le aziende già in Ponte restano come sono</li>':'')
+    +'</ul></div>';
+  const block=C.ambigue.length>0, needOk=(C.cambio.length||C.seconda.length)>0;
+  if(block||needOk) h+=impConflittiHtml(C);
+  h+='<div class="bulk"><a class="btn" href="#import">← Indietro</a><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="ido"'+(block?' disabled':'')+'>Importa</button></div><div id="iMsg" class="mini"></div></div>';
+  app.innerHTML=h;
+  $("#icancel").addEventListener("click",()=>{ S.imp=null; location.hash="#admin/import"; });
   $("#ido").addEventListener("click",async()=>{
-    const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
-    // SDR scelto nel menu ma mai premuto "Assegna le selezionate": vale per tutte le aziende ancora senza SDR
-    if(I.plan.to&&!I.groups.some(g=>g.owner)){ const byK=new Map(I.groups.map(g=>[g.key,g])); for(const g of I.groups) setPlan(byK.get(g.key),I.plan.to,I.plan); }
-    const C=impConflitti();
-    if(C.ambigue.length||((C.cambio.length||C.seconda.length)&&!($("#iConfOk")&&$("#iConfOk").checked))){
-      const old=$("#iConf"); if(old) old.remove();
-      $("#iMsg").insertAdjacentHTML("beforebegin",impConflittiHtml(C)); $("#iMsg").textContent="Controlla il riquadro qui sopra, spunta la conferma e premi di nuovo.";
-      $("#iConf").scrollIntoView({block:"center"}); b.disabled=false; return;
-    }
+    const b=$("#ido");
+    if(needOk&&!($("#iConfOk")&&$("#iConfOk").checked)){ $("#iMsg").textContent="Spunta \"Ho controllato: va bene così\" nel riquadro Attenzione."; $("#iConf").scrollIntoView({block:"center"}); return; }
+    b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
     const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
-      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2,file:I.fname,confermaConflitti:!!(C.cambio.length||C.seconda.length)});
-      await CRM.sync(); S.imp=null;
-      toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+(r.storico?r.storico+" contatti con note/esito dal file, ":"")+(r.richiami?r.richiami+" richiami in agenda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
-      S.adm.imports=null; location.hash="#aziende";
+      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2,file:I.fname,confermaConflitti:needOk});
+      S.impRes=r; S.imp=null; S.adm.imports=null; impResult(r); CRM.sync();
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });
+}
+function impResult(r){
+      app.innerHTML='<div class="stack"><div class="panel stack"><h1>✅ Import fatto</h1><ul style="margin:0;padding-left:18px"><li><b>'+r.imported+'</b> contatti nuovi in <b>'+r.companies+'</b> aziende nuove</li><li><b>'+r.skipped+'</b> righe già presenti</li>'+(r.repaired?'<li><b>'+r.repaired+'</b> contatti sistemati con la loro azienda</li>':'')+'<li><b>'+r.storico+'</b> contatti con note o esito dal file, <b>'+r.richiami+'</b> richiami in agenda</li><li><b>'+r.assigned+'</b> aziende assegnate'+(r.tasks?', <b>'+r.tasks+'</b> task creati':'')+'</li></ul>'
+        +'<div class="pager"><a class="btn" href="#admin/import">Vedi gli import fatti</a><a class="btn pri" href="#aziende">Vai alle aziende</a></div></div></div>';
 }
 
 // ---------- nuova versione di Ponte: la pagina si ricarica da sola appena non stai scrivendo ----------
