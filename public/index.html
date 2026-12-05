@@ -1337,15 +1337,15 @@ function renderRisultati(){
   const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
   if(uid==="all"){
     const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
-    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal</th><th>Prese</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
-      +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goalLav+' <span class="muted mini">(mese '+r.goal+')</span>'+progBar(r.svolte.length,r.goalLav)+'</td><td>'+r.prese.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+'</td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
+    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
+      +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+' <span class="muted mini">· sui giorni lavorati finora: '+r.goalLav+'</span>'+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+'</td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
     if(S.isOwner) h+=goalSettingsHTML(sdrs);
     h+='</div>'; app.innerHTML=h; wireRis(); return;
   }
   const r=risultatiDi(uid,R.mese);
   const oggi=today(), cOggi=r.perDay.get(oggi)||0;
   h+='<div class="kpis">'
-    +kpiBox("Demo svolte",r.svolte.length+' / '+r.goalLav,"goal sui "+r.lavorati+" giorni lavorati (mese: "+r.goal+")",true)
+    +kpiBox("Demo svolte",r.svolte.length+' / '+r.goal,"goal del mese · sui "+r.lavorati+" giorni lavorati finora: "+r.goalLav,true)
     +kpiBox("Demo prese",r.prese.length,"nel mese")
     +kpiBox("Giorni lavorati",r.lavorati+' / '+r.previsti,"con almeno "+r.minCall+" chiamate")
     +kpiBox("Bonus maturato",r.ok?E(r.bonus):"—",r.ok?"goal raggiunto":"mancano "+Math.max(0,r.goalLav-r.svolte.length)+" demo svolte")+'</div>';
@@ -1370,11 +1370,11 @@ function kpiBox(l,v,s,hi){ return '<div class="kpi'+(hi?' hi':'')+'"><div class=
 function goalSettingsHTML(sdrs){
   const g=goalCfg();
   return '<div class="panel stack"><div class="sec-t"><h2>Goal e bonus</h2><span class="muted mini">il goal del mese si riproporziona sui giorni lavorati</span></div><div class="anag-ed">'
-    +'<label class="lbl">Goal demo svolte al mese (per tutti)<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
+    +'<label class="lbl">Goal demo svolte al mese (vale per tutti gli SDR)<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
     +'<label class="lbl">Chiamate per contare il giorno come lavorato<input type="number" min="1" id="gMin" value="'+g.minCall+'"></label>'
     +'<label class="lbl">Bonus per giorno lavorato, se il goal è raggiunto (€)<input type="number" min="0" id="gEG" value="'+g.euroGiorno+'"></label>'
     +'<label class="lbl">Bonus per ogni demo svolta oltre il goal (€)<input type="number" min="0" id="gEX" value="'+g.euroExtra+'"></label>'
-    +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = per tutti)<input type="number" min="0" data-gper="'+esc(t.id)+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
+    +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = '+g.demo+' come tutti)<input type="number" min="0" data-gper="'+esc(t.id)+'" placeholder="'+g.demo+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
     +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Esempio: goal 20 al mese con 20 giorni previsti = 1 demo svolta per giorno lavorato. Chi lavora 15 giorni (almeno '+g.minCall+' chiamate) deve fare 15 demo svolte; il bonus è 15 × bonus al giorno + l\'extra per ogni demo in più. I giorni previsti di ognuno vengono dal suo profilo.</div></div>';
 }
 function wireRis(){
