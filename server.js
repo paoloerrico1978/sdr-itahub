@@ -89,6 +89,7 @@ async function migrate() {
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS ai_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, funzione TEXT, modello TEXT, costo NUMERIC NOT NULL DEFAULT 0, tok_in INT, tok_out INT, secondi NUMERIC, ok BOOLEAN NOT NULL DEFAULT true);
     CREATE INDEX IF NOT EXISTS ai_uso_at ON ai_uso(at);
+    CREATE TABLE IF NOT EXISTS tm_ordini (quote_id TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
     CREATE TABLE IF NOT EXISTS import_log (id SERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, file TEXT, righe INT, esito JSONB, dettagli JSONB);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
@@ -903,6 +904,89 @@ async function getTmListe() {
   })().finally(() => { tmListeP = null; });
   return tmListeP;
 }
+// ---------- Arricchitore: acquisto di una lista (preventivo → link di acquisto → ordine → CSV) ----------
+// Servono il token di login TargetMail (TARGETMAIL_JWT) e l'id cliente (TARGETMAIL_USER_ID), solo lato server: l'id non arriva mai dal browser.
+const TM_PRODOTTI = { starter: "Starter (con telefono)", verified: "Business (con email)", intelligence: "Intelligence (email e dati aggiuntivi)" };
+async function tmOrd(method, path, body) {
+  const jwt = process.env.TARGETMAIL_JWT;
+  if (!jwt) throw aiErr("Acquisto liste non attivo: manca TARGETMAIL_JWT su Railway", 503);
+  const r = await fetch(TM_ROOT + path, { method, headers: { Authorization: "Bearer " + jwt, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) {
+    const m = j && (j.message || (j.error && (j.error.message || j.error)) || j.detail);
+    throw aiErr(r.status === 401 ? "Arricchitore: il token di login (TARGETMAIL_JWT) è scaduto o non valido, rimettilo su Railway" : r.status === 403 ? "Arricchitore: questo account non può vedere l'ordine" : "Arricchitore: " + (typeof m === "string" ? m : "errore " + r.status).slice(0, 200), r.status === 401 || r.status === 403 ? 502 : r.status >= 500 ? 502 : 400);
+  }
+  return j != null ? j : txt;
+}
+const tmQ = j => (j && (j.quote || j.data)) || j || {};
+function tmOrdRec(prev, q) {
+  const o = Object.assign({}, prev);
+  for (const k of ["id", "contactsCount", "subtotal", "unitPrice", "purchasedAt", "foreignPaymentId", "fileStatus", "fileName", "dataProductCode", "targetDescription"]) if (q[k] !== undefined) o[k] = q[k];
+  if (q.searchQuery) o.searchQuery = q.searchQuery;
+  o.pagato = !!(o.purchasedAt && o.foreignPaymentId); o.pronto = o.fileStatus === "completed" && !!o.fileName;
+  return o;
+}
+async function tmOrdSave(id, data, uid) {
+  await pool.query("INSERT INTO tm_ordini(quote_id,user_id,data) VALUES($1,$2,$3) ON CONFLICT (quote_id) DO UPDATE SET data=$3, updated_at=now()", [String(id), uid || null, JSON.stringify(data)]);
+}
+async function tmOrdGet(id) { const { rows } = await pool.query("SELECT data FROM tm_ordini WHERE quote_id=$1", [String(id)]); return rows[0] ? rows[0].data : null; }
+app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
+  const uidTm = parseInt(process.env.TARGETMAIL_USER_ID || "", 10);
+  if (!Number.isFinite(uidTm)) return res.status(503).json({ error: "Acquisto liste non attivo: manca TARGETMAIL_USER_ID su Railway" });
+  const b = req.body || {}, f = b.filters || {};
+  const ids = k => (Array.isArray(f[k]) ? f[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
+  const reg = ids("regionIds"), zone = ids("zoneIds"), cat = ids("categoryIds");
+  if (!reg.length && !zone.length) return res.status(400).json({ error: "Scegli almeno una regione" });
+  const prod = TM_PRODOTTI[b.prodotto] ? b.prodotto : "verified";
+  const and = [];
+  if (reg.length) and.push({ regionId: { $in: reg } });
+  if (zone.length) and.push({ zoneId: { $in: zone } });
+  if (cat.length) and.push({ categoryId: { $in: cat } });
+  const descr = String(b.descr || "").trim().slice(0, 200) || "Lista da Ponte";
+  try {
+    const q = tmQ(await tmOrd("POST", "/quotes", { userId: uidTm, searchQuery: { $or: [{ $and: and }] }, dataProductCode: prod, targetDescription: descr }));
+    if (!q.id) return res.status(502).json({ error: "L'Arricchitore non ha restituito il preventivo" });
+    const rec = tmOrdRec({ creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, descr, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null }, q);
+    await tmOrdSave(q.id, rec, req.user.id);
+    res.json({ ok: true, ordine: rec });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.get("/api/arricchitore/ordini", needAdmin, wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT data FROM tm_ordini ORDER BY at DESC LIMIT 100");
+  res.json({ ordini: rows.map(r => r.data), attivo: !!(process.env.TARGETMAIL_JWT && process.env.TARGETMAIL_USER_ID) });
+}));
+app.post("/api/arricchitore/ordini/:id/link", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato in Ponte" });
+  try {
+    const j = await tmOrd("GET", "/quotes/" + encodeURIComponent(id) + "/purchase-link");
+    const url = typeof j === "string" ? j.trim() : (j.url || j.link || j.purchaseUrl || j.purchaseLink || (j.data && (j.data.url || j.data.link)));
+    if (!/^https:\/\//.test(String(url || ""))) return res.status(502).json({ error: "Link di acquisto non valido" });
+    await tmOrdSave(id, Object.assign({}, prev, { linkAt: new Date().toISOString() }));
+    res.json({ ok: true, url });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.post("/api/arricchitore/ordini/:id/stato", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato in Ponte" });
+  try {
+    const rec = tmOrdRec(prev, tmQ(await tmOrd("GET", "/quotes/" + encodeURIComponent(id))));
+    rec.controllato = new Date().toISOString(); await tmOrdSave(id, rec);
+    res.json({ ok: true, ordine: rec });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.get("/api/arricchitore/ordini/:id/csv", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato in Ponte" });
+  if (!prev.pronto || !prev.fileName) return res.status(409).json({ error: "Il file non è ancora pronto: controlla l'ordine più tardi" });
+  const jwt = process.env.TARGETMAIL_JWT; if (!jwt) return res.status(503).json({ error: "Manca TARGETMAIL_JWT su Railway" });
+  const r = await fetch(TM_ROOT + "/quotes/" + encodeURIComponent(id) + "/download/" + encodeURIComponent(prev.fileName), { headers: { Authorization: "Bearer " + jwt }, signal: AbortSignal.timeout(120000) });
+  if (!r.ok) return res.status(r.status === 401 ? 502 : 400).json({ error: r.status === 401 ? "Token di login scaduto: rimettilo su Railway" : "Download non riuscito (" + r.status + ")" });
+  const buf = Buffer.from(await r.arrayBuffer());
+  await tmOrdSave(id, Object.assign({}, prev, { scaricato: new Date().toISOString() }));
+  res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.send(buf);
+}));
+app.post("/api/arricchitore/ordini/:id/importato", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato" });
+  await tmOrdSave(id, Object.assign({}, prev, { importato: new Date().toISOString(), importatoDa: "u" + req.user.id })); res.json({ ok: true });
+}));
 app.get("/api/arricchitore/liste", needAdmin, wrap(async (req, res) => {
   try { res.json(await getTmListe()); } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
 }));
