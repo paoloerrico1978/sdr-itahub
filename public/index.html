@@ -2279,7 +2279,7 @@ function renderInstalla(){
     edge:['<b>Mac o PC con Edge</b>','Clicca i tre puntini <b>⋯</b> in alto a destra.','Scegli <b>App › Installa questo sito come app</b> e conferma.'],
     firefox:['<b>Firefox</b>','Firefox sul computer non installa le web app.','Apri Ponte con <b>Chrome</b> o <b>Safari</b> e segui i passaggi di quel browser.'],
     macsafari:['<b>Mac con Safari</b>','Nella barra dei menu in alto dello schermo clicca <b>File</b>.','Scegli <b>Aggiungi al Dock…</b> e poi <b>Aggiungi</b>. Serve Safari 17 o successivo (macOS Sonoma): se la voce non c\'è, usa Chrome.','L\'icona di Ponte compare nel Dock e si apre come un\'app.'],
-    android:['<b>Android con Chrome</b>','Menu ⋮ › <b>Installa app</b> (o “Aggiungi a schermata Home”), oppure il tasto qui sotto se compare.','Apri Ponte dall\'icona; per far squillare il telefono dal computer vai poi su 📱 Telefono.'],
+    android:['<b>Android con Chrome</b> (non Samsung Internet)','Menu ⋮ › <b>Aggiungi a schermata Home</b>, oppure il tasto qui sotto se compare.','Nella finestra scegli <b>Installa</b>, non “Crea scorciatoia”: la scorciatoia è solo un link che apre Chrome.','Ponte compare nel cassetto delle app (e in Impostazioni › App) e si apre in una finestra sua. Se avevi già una scorciatoia, toglila dalla schermata Home e rifai l\'installazione.','Per far squillare il telefono dal computer vai poi su 📱 Telefono.'],
     ios:['<b>iPhone o iPad con Safari</b>','Tocca il tasto Condividi (il quadrato con la freccia in su).','Scegli <b>Aggiungi alla schermata Home</b> e conferma “Ponte”. Le notifiche su iPhone funzionano solo dall\'app installata così.']
   };
   const order=[dev].concat(["desktop","macsafari","edge","android","ios"].filter(k=>k!==dev));
