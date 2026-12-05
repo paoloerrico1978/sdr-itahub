@@ -870,7 +870,7 @@ function apolloBox(aid){
 }
 async function apolloSearch(aid,domain){
   const A=S.ap; Object.assign(A,{aid,busy:true,err:"",list:null,needDomain:false}); A.sel=new Set(); render(true);
-  try{ const r=await CRM.api("POST","/api/apollo/search",domain?{aid,domain}:{aid}); A.list=r; A.info=r.total+" persone su Apollo per "+r.domains.join(", ")+(r.total>r.people.length?" (mostro le prime "+r.people.length+")":""); }
+  try{ const r=await CRM.api("POST","/api/apollo/search",domain?{aid,domain}:{aid}); A.list=r; A.info=r.total+" persone di marketing, tech e HR su Apollo per "+r.domains.join(", ")+(r.scartati?" ("+r.scartati+" con altri ruoli non mostrate)":""); }
   catch(e){ A.err=e.message; A.needDomain=/sito/i.test(e.message); }
   A.busy=false; render(true);
 }
@@ -2074,7 +2074,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }

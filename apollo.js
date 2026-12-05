@@ -11,6 +11,9 @@ function domainOf(v) {
 }
 const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|alice|tin|tiscali|icloud|me|msn|aol|fastwebnet|email|pec|legalmail|inwind|katamail)\./;
 
+// Ruoli che servono agli SDR: marketing (con comunicazione), tech, HR. Gli altri non si portano in Ponte.
+const RUOLI_TITOLI = ["marketing", "brand", "digital", "communication", "comunicazione", "ecommerce", "growth", "cmo", "IT", "CTO", "CIO", "IT manager", "information technology", "sistemi informativi", "software", "developer", "technology", "data", "HR", "human resources", "risorse umane", "people", "talent", "recruiting", "personale", "CHRO"];
+const RUOLI_OK = /marketing|\bbrand|e-?commerce|\bdigital|\bcontent|social|advertis|growth|\bcmo\b|communicat|comunicaz|ufficio stampa|public relation|\bpr\b|\bit\b|\bict\b|sistemi informativi|informatic|\bcto\b|\bcio\b|\bciso\b|software|develop|sviluppat|programm|sistemista|\bsystem|network|\bdata\b|devops|cloud|cyber|security|infrastru|tecnolog|technolog|\bhr\b|human resource|risorse umane|\bpeople\b|talent|recruit|selezione del personale|personale|\bchro\b|hrbp|payroll|welfare|formazione|training|learning/i;
 module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo }) {
   const key = () => process.env.APOLLO_API_KEY || "";
   async function call(path, body) {
@@ -72,14 +75,17 @@ module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc,
     if (!domains.length && domainForApollo) { const d = await domainForApollo(aid, "u" + req.user.id); if (d) domains = [d]; }
     if (!domains.length) return res.status(400).json({ error: "Non trovo il sito dell'azienda: aggiungilo nei Dati azienda (Sito web) oppure scrivi la P.IVA nell'Arricchitore e riprova", needDomain: true });
     const page = Math.max(1, Math.min(20, parseInt((req.body || {}).page, 10) || 1));
-    const j = await call("/mixed_people/api_search", { q_organization_domains_list: domains, page, per_page: 50 });
+    // solo marketing (e comunicazione), tech e HR: si chiede ad Apollo per titolo e si filtra di nuovo qui
+    let j = await call("/mixed_people/api_search", { q_organization_domains_list: domains, person_titles: RUOLI_TITOLI, include_similar_titles: true, page, per_page: 50 });
+    if (!(j.people || []).length && page === 1) j = await call("/mixed_people/api_search", { q_organization_domains_list: domains, page, per_page: 100 });
+    const tutti = (j.people || []).length; j.people = (j.people || []).filter(p => RUOLI_OK.test(p.title || ""));
     const known = new Set(items.map(x => String(x.apollo || "")).filter(Boolean));
     const people = (j.people || []).map(p => ({
       id: p.id, n: p.first_name || "", c: p.last_name || p.last_name_obfuscated || "", t: p.title || "",
       email: !!(p.has_email || p.email), tel: !!(p.has_direct_phone === true || p.has_direct_phone === "Yes"),
       citta: [p.city, p.country].filter(Boolean).join(", ") || (p.has_city ? "" : ""), gia: known.has(String(p.id)),
     }));
-    res.json({ ok: true, domains, total: j.total_entries || (j.pagination && j.pagination.total_entries) || people.length, page, people });
+    res.json({ ok: true, domains, total: people.length, scartati: tutti - people.length, page, people, filtro: "marketing, tech e HR" });
   }));
 
   // 2) aggiunta: arricchisce solo le persone scelte (crediti Apollo) e le crea come contatti dell'azienda
