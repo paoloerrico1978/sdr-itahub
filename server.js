@@ -482,7 +482,7 @@ app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
     if (last && (last.data.items || []).length < 100) { const items = (last.data.items || []).concat([item]); await putDoc("contatti", last.id, { items, n: items.length }, client); }
     else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [item], n: 1 }, client);
     const piva = (String(b.piva || "").replace(/\s/g, "").toUpperCase().match(/^(IT)?\d{11}$/) || [""])[0];
-    if (fisso || piva) await putDoc("aziende", aid, Object.assign({ aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, fisso ? { fisso } : {}, piva ? { tm: { piva: piva.replace(/^(?!IT)/, "IT"), at: new Date().toISOString(), by: "u" + req.user.id, da: "ricerca" } } : {}), client);
+    if (fisso || piva) await putDoc("aziende", aid, Object.assign({ aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, fisso ? { fisso } : {}, piva ? { tm: Object.assign({}, ((tmCache.get(piva.replace(/^(?!IT)/, "IT")) || {}).tm) || {}, { piva: piva.replace(/^(?!IT)/, "IT"), at: new Date().toISOString(), by: "u" + req.user.id, da: "ricerca" }) } : {}), client);
     if (uid) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: s(b.campagna, 60) || "Generale" });
     await client.query("COMMIT");
     res.json({ ok: true, aid, cid: hasC ? item.id : null });
@@ -730,6 +730,18 @@ app.post("/api/aziende/:aid/arricchisci", needUser, wrap(async (req, res) => {
   const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
   try { res.json(Object.assign({ ok: true }, await tmEnrichAid(aid, req.body && req.body.piva, "u" + req.user.id, req.body && req.body.finanza))); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+// Arricchitore: dati completi di un'azienda da P.IVA (1 credito), tenuti 30 minuti per l'import che segue
+const tmCache = new Map();
+app.post("/api/arricchitore/dati", needAdmin, wrap(async (req, res) => {
+  const vat = tmVat(req.body && req.body.piva); if (!vat) return res.status(400).json({ error: "P.IVA non valida" });
+  const hit = tmCache.get(vat); if (hit && Date.now() - hit.t < 30 * 60000) return res.json({ ok: true, tm: hit.tm });
+  try {
+    const raw = await tmGet("/enrich", { vat_number: vat });
+    const tm = tmNorm(Array.isArray(raw) ? raw[0] : raw); tm.piva = vat;
+    const loc = [tm.cit, tm.prov, tm.reg].join(" "); tm.regione = SICILIA.test(loc) ? "Sicilia" : SARDEGNA.test(loc) ? "Sardegna" : "Altro";
+    tmCache.set(vat, { t: Date.now(), tm }); res.json({ ok: true, tm });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
 // prova della pre-qualifica dal ponte (token bridge): prepara e salva la pre-qualifica di un'azienda
 app.post("/api/bridge/prequal-test", wrap(async (req, res) => {

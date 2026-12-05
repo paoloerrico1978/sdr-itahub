@@ -2074,7 +2074,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["apollo","Apollo: nuove aziende","Cerca aziende su Apollo e aggiungile a Ponte"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2178,6 +2178,7 @@ function adminExtraHTML(sub){
   if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';  if(!S.adm.imports&&!S.adm.impLoading){ S.adm.impLoading=true; CRM.api("GET","/api/imports").then(r=>{ S.adm.imports=r; S.adm.impLoading=false; if(route()==="admin/import") render(true); }).catch(()=>{ S.adm.impLoading=false; }); }
   h+=importLogHTML(S.adm.imports);
   }
+  if(sub==="arricchitore") h+=arzHTML();
   if(sub==="apollo") h+=apzHTML();
   if(sub==="squadra") h+=squadraHTML();
   if(sub==="attio"){
@@ -2202,7 +2203,7 @@ function adminExtraHTML(sub){
 let xlsxLib=null;
 function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej(new Error("non riesco a caricare il lettore Excel, riprova"));}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
-  wireApz(); wireSquadra();
+  wireApz(); wireArz(); wireSquadra();
   app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
   const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
@@ -2706,6 +2707,63 @@ function wireSquadra(){
   app.querySelectorAll("[data-sqshared]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own="shared"; S.campFilter=""; S.fa.show=40; saveF(); location.hash="#aziende"; }));
   app.querySelectorAll("[data-sqvc]").forEach(b=>b.addEventListener("click",()=>vediCome(b.dataset.sqvc)));
   app.querySelectorAll("[data-sqaz]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own=a.dataset.sqaz; S.fa.show=40; saveF(); location.hash="#aziende"; }));
+}
+
+// ---------- Arricchitore: nuove aziende (admin) ----------
+// Una riga per azienda: "nome", "nome; comune" o la P.IVA. Ogni ricerca dà fino a 5 risultati; si spuntano e si importano.
+function arzState(){ return S.arz||(S.arz={txt:"",busy:false,err:"",groups:null,sel:new Set(),to:"",camp:"",added:{},prog:""}); }
+function arzHTML(){
+  const A=arzState();
+  if(S.tmOn===false) return '<div class="panel"><h2>Arricchitore: nuove aziende</h2><div class="banner">Non attivo: manca la chiave su Railway.</div></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>Arricchitore: nuove aziende</h2><span class="muted mini">ogni ricerca e ogni azienda importata costano circa 9 centesimi</span></div>';
+  h+='<div class="mini muted">Scrivi un\'azienda per riga: il nome, oppure nome e comune separati da punto e virgola, oppure direttamente la P.IVA. Poi spunta quelle giuste e importale: arrivano con P.IVA, ATECO, indirizzo, telefono (diventa il fisso), email e sito. I dipendenti li aggiungi dopo con Apollo, dalla scheda azienda.</div>';
+  h+='<textarea id="arzTxt" rows="5" placeholder="Forneria Totò; Sant\'Elpidio a Mare&#10;Hotel Panorama&#10;06762650965">'+esc(A.txt)+'</textarea>';
+  h+='<div><button class="btn pri" id="arzGo"'+(A.busy?' disabled':'')+'>'+(A.busy?esc(A.prog||'Cerco…'):'Cerca')+'</button></div>';
+  if(A.err) h+='<div class="banner">'+esc(A.err)+'</div>';
+  if(A.groups){
+    const tot=A.groups.reduce((n,g)=>n+g.res.length,0);
+    h+='<div class="adm-row"><select id="arzTo" style="width:auto"><option value="">Nessun SDR (libera)</option>'+ownerOpts(false).replace('value="'+esc(A.to)+'"','value="'+esc(A.to)+'" selected')+'</select><select id="arzCamp" style="width:auto"><option value="">Campagna: Generale</option>'+campagne().map(c=>'<option'+(A.camp===c?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select><button class="btn pri" id="arzAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Importa in Ponte ('+A.sel.size+')</button></div>';
+    for(const g of A.groups){
+      h+='<div class="stack" style="gap:6px"><div class="lbl">'+esc(g.q)+(g.err?' · <span style="color:var(--bad)">'+esc(g.err)+'</span>':' · '+g.res.length+' risultati')+'</div>';
+      if(g.res.length) h+='<div class="list">'+g.res.map(o=>{ const k=o.piva; const ad=A.added[k];
+        return '<label class="item" style="grid-template-columns:auto 1fr auto;cursor:pointer"><span>'+(o.gia?'':ad?'':'<input type="checkbox" data-arz="'+esc(k)+'"'+(A.sel.has(k)?' checked':'')+'>')+'</span><span><span class="nm">'+esc(o.nome||"P.IVA "+o.piva)+'</span><span class="sub" style="display:block">'+esc([o.cit,o.piva,o.web?o.web.replace(/^https?:\/\//,""):""].filter(Boolean).join(" · "))+'</span></span><span class="rt">'+(o.gia?'<a class="mini" href="#a-'+esc(o.gia)+'">già in Ponte ›</a>':ad?'<a class="mini" href="#a-'+esc(ad)+'">importata ›</a>':'')+'</span></label>'; }).join("")+'</div>';
+      h+='</div>';
+    }
+    if(!tot) h+='<div class="muted">Nessun risultato.</div>';
+  }
+  return h+'</div>';
+}
+function wireArz(){
+  if(!$("#arzGo")) return; const A=arzState();
+  $("#arzTxt").addEventListener("input",e=>A.txt=e.target.value);
+  $("#arzGo").addEventListener("click",async()=>{
+    const lines=A.txt.split("\n").map(x=>x.trim()).filter(Boolean).slice(0,30); if(!lines.length){ toast("Scrivi almeno un'azienda"); return; }
+    A.busy=true; A.err=""; A.groups=[]; A.sel=new Set(); render(true);
+    for(const [i,l] of lines.entries()){
+      A.prog="Cerco "+(i+1)+" di "+lines.length+"…"; render(true);
+      const piva=l.replace(/\s/g,"").toUpperCase().replace(/^IT/,"");
+      if(/^\d{11}$/.test(piva)){ A.groups.push({q:l,res:[{piva:"IT"+piva,nome:"",cit:""}]}); A.sel.add("IT"+piva); continue; }
+      const [nome,comune]=l.split(";").map(x=>(x||"").trim());
+      try{ const r=await CRM.api("GET","/api/arricchitore/search?nome="+encodeURIComponent(nome)+"&comune="+encodeURIComponent(comune||"")); const res=(r.risultati||[]).filter(o=>o.piva).map(o=>Object.assign(o,{piva:/^IT/i.test(o.piva)?o.piva.toUpperCase():"IT"+o.piva}));
+        A.groups.push({q:l,res}); const best=res.find(o=>!o.gia); if(best&&(res.length===1||(comune&&String(best.cit||"").toLowerCase()===comune.toLowerCase()))) A.sel.add(best.piva); }
+      catch(e){ A.groups.push({q:l,res:[],err:e.message}); }
+    }
+    A.busy=false; A.prog=""; render(true);
+  });
+  app.querySelectorAll("[data-arz]").forEach(c=>c.addEventListener("change",()=>{ if(c.checked) A.sel.add(c.dataset.arz); else A.sel.delete(c.dataset.arz); render(true); }));
+  const to=$("#arzTo"); if(to) to.addEventListener("change",()=>A.to=to.value);
+  const cp=$("#arzCamp"); if(cp) cp.addEventListener("change",()=>A.camp=cp.value);
+  const add=$("#arzAdd"); if(add) add.addEventListener("click",async()=>{
+    A.busy=true; let ok=0,ko=0,n=0; const tot=A.sel.size; const errs=[];
+    for(const piva of [...A.sel]){ n++; A.prog="Importo "+n+" di "+tot+"…"; add.textContent=A.prog;
+      const o=A.groups.flatMap(g=>g.res).find(x=>x.piva===piva)||{piva};
+      try{ const d=(await CRM.api("POST","/api/arricchitore/dati",{piva})).tm||{};
+        const tc=x=>{ x=String(x||""); return x&&x===x.toUpperCase()?x.toLowerCase().replace(/(^|[\s'(.-])([a-zà-ù])/g,(m,p1,p2)=>p1+p2.toUpperCase()).replace(/\b(S\.?r\.?l|S\.?p\.?a|S\.?n\.?c|S\.?a\.?s)\b\.?/gi,m=>m.toUpperCase()):x; };
+        const r=await CRM.api("POST","/api/aziende/new",{nome:tc(d.nome||o.nome),set:d.atecoDescr||"",cit:tc(d.cit||o.cit),reg:d.regione||"Altro",web:d.web||o.web||"",fisso:d.tel||"",piva,uid:A.to,campagna:A.camp});
+        A.added[piva]=r.aid; A.sel.delete(piva); ok++; }
+      catch(e){ ko++; errs.push((o.nome||piva)+": "+e.message); } }
+    A.busy=false; A.prog=""; await CRM.sync(); A.err=errs.join(" · ");
+    toast(ok+" aziende importate"+(ko?", "+ko+" non riuscite":"")); render(true); });
 }
 
 // ---------- Apollo: nuove aziende (admin) ----------
