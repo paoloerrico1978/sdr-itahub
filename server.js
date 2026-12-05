@@ -274,16 +274,17 @@ async function fixRiassegnate(key = "fix_riassegnate_20261204") {
   await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), fixed })]);
   console.log("aziende riassegnate sistemate: " + fixed.join(", "));
 }
-// assegnazione di un'azienda per una campagna (senza campagna: "Generale")
+// assegnazione di un'azienda: si AGGIUNGE la vista <campagna>:<SDR> (id assegna/<aid>@<campagna>:<uid>), non si toglie a nessuno.
+// Si toglie solo su richiesta: rimuovi=true con l'SDR, oppure "rendi libera" (uid vuoto) per tutta la campagna.
 async function assignMany(aids, uid, by, client, plan) {
   const campagna = String((plan && plan.campagna) || "Generale").slice(0, 60); const camp = slugC(campagna);
+  const rimuovi = !!(plan && plan.rimuovi); const p = Object.assign({}, plan || {}); delete p.rimuovi;
+  const del = (q, v) => client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND NOT deleted AND " + q, v);
   for (const aid of aids) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
-    if (uid) {
-      await putDoc("assegna", aid + "@" + camp, Object.assign({ uid, at: new Date().toISOString(), by }, plan || {}, { aid, camp, campagna }), client);
-      await moveCompanyWork(aid, uid, client, camp);
-    }
-    else await client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND id=$1 AND NOT deleted", [aid + "@" + camp]);
+    if (uid && rimuovi) await del("id=$1", [aid + "@" + camp + ":" + uid]);
+    else if (uid) await putDoc("assegna", aid + "@" + camp + ":" + uid, Object.assign({ uid, at: new Date().toISOString(), by }, p, { aid, camp: camp + ":" + uid, campagna }), client);
+    else await del("(id=$1 OR id LIKE $2)", [aid + "@" + camp, aid + "@" + camp + ":%"]);
   }
 }
 async function validUid(uid) {
@@ -299,7 +300,7 @@ app.post("/api/assign", needAdmin, wrap(async (req, res) => {
   if (!(await validUid(uid))) return res.status(400).json({ error: "Utente non valido" });
   const client = await pool.connect();
   const campagna = String((req.body && req.body.campagna) || "Generale").slice(0, 60);
-  try { await client.query("BEGIN"); await assignMany(aids, uid, "u" + req.user.id, client, { campagna }); await client.query("COMMIT"); }
+  try { await client.query("BEGIN"); await assignMany(aids, uid, "u" + req.user.id, client, { campagna, rimuovi: !!(req.body && req.body.rimuovi) }); await client.query("COMMIT"); }
   catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   res.json({ ok: true, n: aids.length });
 }));
@@ -682,11 +683,10 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const conf = [];
     for (const [aid, uid] of assignByAid) {
       const L = byA.get(aid); if (!L || !uid) continue;
-      const camp = slugC((planByAid.get(aid) || {}).campagna || impCamp || (L.length === 1 ? L[0].n : "Generale"));
-      const same = L.find(x => x.k === camp);
-      if (!same || same.uid !== uid) conf.push(nameByAid.get(aid) || (existing.find(c => c.aid === aid) || {}).az || aid);
+      const camp = slugC((planByAid.get(aid) || {}).campagna || impCamp || (new Set(L.map(x => x.n)).size === 1 ? L[0].n : "Generale")) + ":" + uid;
+      if (!L.some(x => x.k === camp)) conf.push(nameByAid.get(aid) || (existing.find(c => c.aid === aid) || {}).az || aid);
     }
-    if (conf.length) return res.status(409).json({ error: "L'import cambierebbe SDR o campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
+    if (conf.length) return res.status(409).json({ error: "L'import aggiungerebbe un SDR o una campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
   }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
   const newTasks = []; let taskCount = 0;
@@ -722,7 +722,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     }
     // campagna dell'azienda in questo import: quella scelta, altrimenti quella del file, altrimenti l'unica che l'azienda ha già
     const exCamps = new Map(); for (const r of (await client.query("SELECT id, data->>'campagna' n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%'")).rows) { const [a, k] = r.id.split("@"); if (!exCamps.has(a)) exCamps.set(a, []); exCamps.get(a).push({ k, n: r.n || k }); }
-    const campNameImp = aid => (planByAid.get(aid) || {}).campagna || impCamp || ((exCamps.get(aid) || []).length === 1 ? exCamps.get(aid)[0].n : "Generale");
+    const campNameImp = aid => (planByAid.get(aid) || {}).campagna || impCamp || (new Set((exCamps.get(aid) || []).map(x => x.n)).size === 1 ? exCamps.get(aid)[0].n : "Generale");
     const campImp = aid => slugC(campNameImp(aid));
     const byUid = new Map(); for (const [aid, uid] of assignByAid) { if (planByAid.has(aid)) continue; if (!byUid.has(uid)) byUid.set(uid, []); byUid.get(uid).push(aid); }
     for (const [uid, aids] of byUid) for (const aid of aids) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: campNameImp(aid) });
@@ -732,14 +732,16 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       // senza SDR scelto: tiene l'assegnazione che l'azienda ha già (o la lascia libera) e salva solo il piano
       let uid = assignByAid.get(aid) || null;
       const pcampagna = plan.campagna || impCamp || "Generale", pcamp = slugC(pcampagna);
-      if (!uid) { const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid + "@" + pcamp]); uid = (ar[0] && ar[0].data.uid) || null; }
-      await putDoc("assegna", aid + "@" + pcamp, Object.assign({ uid, at: now, by }, plan, { aid, camp: pcamp, campagna: pcampagna }), client);
-      if (uid) await moveCompanyWork(aid, uid, client, pcamp);
-      if (!uid || !plan.giorno) continue;
-      const { rows: chk } = await client.query("SELECT data->>'esito' AS e FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [aid + "@" + pcamp]);
-      if (chk[0] && chk[0].e === "chiusa") continue; // azienda chiusa per questa campagna: non si ripropone
-      const tid = "imp_" + aid + "_" + plan.giorno.replace(/-/g, "") + (pcamp === "generale" ? "" : "_" + pcamp);
-      const { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
+      if (!uid) { const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id LIKE $1 AND NOT deleted ORDER BY id LIMIT 1", [aid + "@" + pcamp + ":%"]); uid = (ar[0] && ar[0].data.uid) || null; }
+      if (!uid) continue; // senza SDR non c'è una vista da creare
+      const slot = pcamp + ":" + uid;
+      await putDoc("assegna", aid + "@" + slot, Object.assign({ uid, at: now, by }, plan, { aid, camp: slot, campagna: pcampagna }), client);
+      if (!plan.giorno) continue;
+      const { rows: chk } = await client.query("SELECT data->>'esito' AS e FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [aid + "@" + slot]);
+      if (chk[0] && chk[0].e === "chiusa") continue; // azienda chiusa per questo SDR e campagna: non si ripropone
+      let tid = "imp_" + aid + "_" + plan.giorno.replace(/-/g, "") + (pcamp === "generale" ? "" : "_" + pcamp);
+      let { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
+      if (tr[0] && tr[0].data.by !== uid) { tid += "_" + uid; tr = (await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid])).rows; }
       const prev = tr[0] ? tr[0].data : null;
       if (prev && prev.fatto) continue;
       const task = { tipo: "azienda", noAttio: true, testo: "Chiamare " + nameByAid.get(aid), giorno: plan.giorno, ora: "", momento: plan.momento, campagna: pcamp === "generale" ? "" : pcampagna, fatto: false, by: uid, assegnatoDa: by, creato: (prev && prev.creato) || now, aid, import: true };
@@ -747,13 +749,13 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       if (!prev) newTasks.push({ tid, task, uid });
     }
     // Storico dal file: "Note" diventa una nota del contatto, "Azione futura" il suo esito, "Data azione futura" il richiamo (con task per l'SDR)
-    const uidOfAid = async aid => { if (assignByAid.has(aid)) return assignByAid.get(aid); const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid + "@" + campImp(aid)]); return (ar[0] && ar[0].data.uid) || null; };
+    const uidOfAid = async aid => { if (assignByAid.has(aid)) return assignByAid.get(aid); const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid + "@" + campImp(aid)]); if (ar[0]) return ar[0].data.uid || null; const { rows: a2 } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id LIKE $1 AND NOT deleted ORDER BY id LIMIT 1", [aid + "@" + campImp(aid) + ":%"]); return (a2[0] && a2[0].data.uid) || null; };
     for (const { c, h } of histList) {
       const az = h.azione.toLowerCase();
       const esito = /richiam|ricontatt|call ?back/.test(az) ? "ric" : /referente|non è lui|wrong person/.test(az) ? "nref" : /numero errato|errato|wrong number/.test(az) ? "err" : /privat/.test(az) ? "priv" : /linkedin|linked in/.test(az) ? "li" : /non interess|not interest/.test(az) ? "no" : /demo/.test(az) ? "demo" : /target/.test(az) ? "nt" : /non risponde|no answer|squilla/.test(az) ? "ric" : /interess/.test(az) ? "int" : "";
       const noTarget = /target/.test(az);
       const when = parseImportDate(h.data);
-      const hc = campImp(c.aid), hcName = campNameImp(c.aid);
+      const hcamp = campImp(c.aid), hcName = campNameImp(c.aid), huid = (await uidOfAid(c.aid)) || by, hc = hcamp + ":" + huid;
       const { rows: sr } = await client.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [c.id + "@" + hc]);
       const prevS = sr[0] ? sr[0].data : {};
       const storico = (prevS.storico || []).slice();
@@ -776,12 +778,14 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       }
       // Azione futura con una data: task sul contatto (all'SDR dell'azienda, o a chi importa se è libera); non per gli esiti chiusi
       if (when.giorno && (h.azione || h.nota) && !["no", "nt", "nref", "err", "priv"].includes(esito)) {
-        const uid = (await uidOfAid(c.aid)) || by;
-        const tid = (esito === "ric" ? "impric_" : "impaz_") + c.id + "_" + when.giorno.replace(/-/g, "") + (hc === "generale" ? "" : "_" + hc);
-        const { rows: tr } = await client.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]); if (tr[0]) continue;
+        const uid = huid;
+        let tid = (esito === "ric" ? "impric_" : "impaz_") + c.id + "_" + when.giorno.replace(/-/g, "") + (hcamp === "generale" ? "" : "_" + hcamp);
+        let { rows: tr } = await client.query("SELECT data->>'by' b FROM docs WHERE col='task' AND id=$1", [tid]);
+        if (tr[0] && tr[0].b !== uid) { tid += "_" + uid; tr = (await client.query("SELECT data->>'by' b FROM docs WHERE col='task' AND id=$1", [tid])).rows; }
+        if (tr[0]) continue;
         const nomeC = [c.n, c.c].filter(Boolean).join(" ") || c.em || "contatto";
         const testo = esito === "ric" || !h.azione ? "Richiamare " + nomeC : h.azione.slice(0, 120) + " · " + nomeC;
-        await putDoc("task", tid, { tipo: esito === "ric" || !h.azione ? "richiama" : "", testo: (testo + (c.az ? " · " + c.az : "")).slice(0, 300), nota: h.nota ? h.nota.slice(0, 1000) : "", giorno: when.giorno, ora: when.ora, momento: when.ora && when.ora >= "13:00" ? "pomeriggio" : "mattina", campagna: hc === "generale" ? "" : hcName, fatto: false, by: uid, assegnatoDa: by, creato: now, aid: c.aid, cid: c.id, noAttio: true, import: true }, client);
+        await putDoc("task", tid, { tipo: esito === "ric" || !h.azione ? "richiama" : "", testo: (testo + (c.az ? " · " + c.az : "")).slice(0, 300), nota: h.nota ? h.nota.slice(0, 1000) : "", giorno: when.giorno, ora: when.ora, momento: when.ora && when.ora >= "13:00" ? "pomeriggio" : "mattina", campagna: hcamp === "generale" ? "" : hcName, fatto: false, by: uid, assegnatoDa: by, creato: now, aid: c.aid, cid: c.id, noAttio: true, import: true }, client);
         ricN++;
       }
     }
@@ -1039,6 +1043,35 @@ async function fixMultiCampagna(key = "fix_multi_campagna_20261204") {
   console.log("multi-campagna: " + JSON.stringify(n));
 }
 
+// Multi-SDR (2026-12-05, richiesta utente): più SDR anche sulla stessa campagna. Le viste passano da <id>@<campagna> a
+// <id>@<campagna>:<uid>, con l'SDR assegnato oggi a quella campagna (o, se non c'è, chi ha lavorato la scheda). Backup prima.
+async function fixMultiSdr(key = "fix_multi_sdr_20261205") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const client = await pool.connect(); const n = { assegna: 0, stato: 0, aziende: 0, senzaSdr: 0 };
+  try {
+    await client.query("BEGIN");
+    await client.query("CREATE TABLE IF NOT EXISTS docs_backup_msdr_20261205 AS SELECT * FROM docs WHERE col IN ('assegna','stato','aziende')");
+    const del = (col, id) => client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND id=$2", [col, id]);
+    const uidOf = new Map();
+    for (const r of (await client.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%' AND id NOT LIKE '%:%'")).rows) {
+      const uid = r.data.uid; if (!uid) { await del("assegna", r.id); continue; }
+      uidOf.set(r.id, uid);
+      await putDoc("assegna", r.id + ":" + uid, Object.assign({}, r.data, { camp: r.id.split("@")[1] + ":" + uid }), client); await del("assegna", r.id); n.assegna++;
+    }
+    for (const col of ["stato", "aziende"]) {
+      for (const r of (await client.query("SELECT id,data FROM docs WHERE col=$1 AND NOT deleted AND id LIKE '%@%' AND id NOT LIKE '%:%'", [col])).rows) {
+        const [base, camp] = r.id.split("@"); const aid = col === "aziende" ? base : r.data.aid;
+        const uid = uidOf.get(aid + "@" + camp) || r.data.by || ([...(r.data.storico || [])].reverse().find(e => e.by && e.by !== "fix") || {}).by;
+        if (!uid || !/^u\d+$/.test(uid)) { n.senzaSdr++; continue; }
+        await putDoc(col, r.id + ":" + uid, Object.assign({}, r.data, { camp: camp + ":" + uid }), client); await del(col, r.id); n[col]++;
+      }
+    }
+    await client.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify(Object.assign({ at: new Date().toISOString() }, n))]);
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  console.log("multi-sdr: " + JSON.stringify(n));
+}
+
 // una tantum: ripara gli accenti rovinati già salvati (contatti, aziende, task, demo, assegnazioni, stato)
 async function fixAccenti(key = "fix_accenti_20261204") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
@@ -1063,7 +1096,7 @@ async function fixBucket(key = "fix_bucket_aziende_20261204") {
   console.log("fix bucket: " + rows.length + " schede");
 }
 
-migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMultiCampagna()).then(() => fixAccenti()).then(async () => { // backup prima del reimport delle liste Filippo/Denise (2026-12-05)
+migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMultiCampagna()).then(() => fixAccenti()).then(() => fixMultiSdr()).then(async () => { // backup prima del reimport delle liste Filippo/Denise (2026-12-05)
   if ((await pool.query("SELECT 1 FROM meta WHERE key='backup_pre_reimport_20261205'")).rows[0]) return;
   await pool.query("CREATE TABLE IF NOT EXISTS docs_backup_20261205 AS SELECT * FROM docs");
   await pool.query("INSERT INTO meta(key,value) VALUES('backup_pre_reimport_20261205',$1)", [JSON.stringify({ at: new Date().toISOString() })]);

@@ -178,7 +178,7 @@ async function onWrite({ col, id, prev, next, user }) {
     for (const ev of after.slice(before.length)) {
       if (ev.tipo === "click") continue; // il clic sul numero è solo un'attività in Ponte, non va su Attio
       // id per campagna: "c0012@campagna" → contatto c0012; la campagna finisce nella nota
-      const base = String(id).split("@")[0], camp = String(id).split("@")[1] || "";
+      const base = String(id).split("@")[0], camp = (String(id).split("@")[1] || "").split(":")[0];
       const ev2 = (!ev.campagna && camp && camp !== "generale") ? Object.assign({}, ev, { campagna: next.campagna || camp }) : ev;
       if (col === "stato") await enqueue("contact_event", { cid: base, ev: ev2, user: u });
       else await enqueue("company_event", { aid: base, ev: ev2, user: u });
