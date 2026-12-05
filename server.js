@@ -550,6 +550,81 @@ function parseImportDate(v) {
   if (/^\d{5}(\.\d+)?$/.test(t)) { const d = new Date(Math.round((parseFloat(t) - 25569) * 864e5)); const iso = d.toISOString(); return { giorno: iso.slice(0, 10), ora: iso.slice(11, 16) === "00:00" ? "" : iso.slice(11, 16) }; }
   return { giorno: "", ora: "" };
 }
+// ---------- pre-qualifica AI delle aziende ----------
+// Breve scheda (circa 10 righe) su chi è l'azienda e come approcciarla, scritta da Claude con una ricerca sul web.
+// Si salva sul doc condiviso aziende/<aid> (campo prequal), così la vedono tutte le campagne e gli SDR.
+let anthropic = null;
+function aiClient() {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!anthropic) { const Anthropic = require("@anthropic-ai/sdk"); anthropic = new (Anthropic.default || Anthropic)(); }
+  return anthropic;
+}
+const PREQUAL_MODEL = process.env.PREQUAL_MODEL || "claude-opus-5-5";
+const prequalBusy = new Set();
+async function aziendaInfo(aid) {
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+  let az = null; const ruoli = [];
+  for (const r of rows) for (const c of (r.data.items || [])) if (c.aid === aid) {
+    if (!az || (az.segnaposto && !c.segnaposto)) az = c;
+    if (c.t && !c.segnaposto && ruoli.length < 15) ruoli.push(c.t);
+  }
+  if (!az) return null;
+  const { rows: ca } = await pool.query("SELECT DISTINCT data->>'campagna' AS c FROM docs WHERE col='assegna' AND NOT deleted AND (id=$1 OR id LIKE $2)", [aid, aid + "@%"]);
+  const descr = (await getDoc("config", "campagne_descr")) || {};
+  const campagne = ca.map(r => r.c).filter(Boolean).map(c => descr[c] ? c + " (" + descr[c] + ")" : c);
+  return { nome: az.az || "", settore: az.set || "", citta: az.cit || "", regione: az.reg || "", dipendenti: az.dip != null ? az.dip : "", sito: az.web || "", linkedin: az.lia || "", ruoli, campagne };
+}
+const PREQUAL_SYSTEM = `Sei un analista che prepara gli SDR (venditori al telefono) di un'azienda italiana prima di una chiamata a freddo.
+Scrivi una pre-qualifica in italiano di circa 10 righe brevi, testo semplice senza markdown né elenchi puntati con simboli, una informazione per riga, in questo ordine:
+1. Chi sono: cosa fa l'azienda in una frase.
+2. Dimensione e sede: dipendenti, città, sedi se note.
+3. Clienti e mercato: a chi vendono.
+4. Novità: un fatto recente utile (assunzioni, aperture, premi, investimenti), se lo trovi.
+5. Chi cercare: il ruolo giusto da chiamare e perché.
+6-7. Bisogni probabili legati alla campagna.
+8. Frase d'apertura: una frase concreta che l'SDR può dire al telefono.
+9. Obiezione probabile e risposta breve.
+10. Fit: Alto, Medio o Basso, con il motivo in poche parole.
+Inizia ogni riga con l'etichetta seguita da due punti (per esempio "Chi sono: ..."). Usa la ricerca web per verificare i fatti; se un dato non si trova scrivi "non trovato" invece di inventarlo. Niente fonti o link nel testo.`;
+async function runPrequal(aid, uid) {
+  const ai = aiClient(); if (!ai) { const e = new Error("Manca la chiave ANTHROPIC_API_KEY su Railway"); e.status = 503; throw e; }
+  const info = await aziendaInfo(aid); if (!info) { const e = new Error("Azienda non trovata"); e.status = 404; throw e; }
+  const dati = Object.entries({ Azienda: info.nome, Settore: info.settore, Città: info.citta, Regione: info.regione, Dipendenti: info.dipendenti, "Sito web": info.sito, "LinkedIn": info.linkedin, "Ruoli dei contatti che abbiamo": info.ruoli.join("; "), "Campagne per cui la chiamiamo": info.campagne.join("; ") }).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + ": " + v).join("\n");
+  const messages = [{ role: "user", content: "Prepara la pre-qualifica di questa azienda.\n\n" + dati }];
+  let msg;
+  for (let i = 0; i < 4; i++) {
+    msg = await ai.messages.create({ model: PREQUAL_MODEL, max_tokens: 4000, system: PREQUAL_SYSTEM, output_config: { effort: "low" }, tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 3 }], messages });
+    if (msg.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: msg.content });
+  }
+  if (msg.stop_reason === "refusal") { const e = new Error("Claude non ha scritto la pre-qualifica per questa azienda"); e.status = 502; throw e; }
+  // il testo finale è l'ultimo gruppo di blocchi di testo, dopo le ricerche
+  const blocks = msg.content; let last = blocks.length - 1; while (last >= 0 && blocks[last].type !== "text") last--;
+  let first = last; while (first > 0 && blocks[first - 1].type === "text") first--;
+  const testo = blocks.slice(first, last + 1).map(b => b.text).join("").replace(/\*\*/g, "").replace(/\n{2,}/g, "\n").trim();
+  if (!testo) { const e = new Error("Risposta vuota, riprova"); e.status = 502; throw e; }
+  const prequal = { testo: testo.slice(0, 3000), at: new Date().toISOString(), by: uid, model: msg.model, troncata: msg.stop_reason === "max_tokens" || undefined };
+  const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
+  await pool.query(
+    `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES('aziende',$1,$2,false,nextval('docs_seq'),now())
+     ON CONFLICT (col,id) DO UPDATE SET data=docs.data || jsonb_build_object('prequal', EXCLUDED.data->'prequal'), deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
+    [aid, JSON.stringify({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, prequal })]);
+  return prequal;
+}
+app.post("/api/aziende/:aid/prequal", needUser, wrap(async (req, res) => {
+  const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
+  if (prequalBusy.has(aid)) return res.status(409).json({ error: "Pre-qualifica già in preparazione" });
+  prequalBusy.add(aid);
+  try { res.json({ ok: true, prequal: await runPrequal(aid, "u" + req.user.id) }); }
+  catch (e) {
+    console.warn("prequal", aid, e.status || "", e.message);
+    if (e.headers) return res.status(502).json({ error: e.status === 401 ? "La chiave ANTHROPIC_API_KEY non è valida" : "Servizio AI non disponibile ora, riprova tra poco" }); // errore dell'API Anthropic
+    res.status(e.status || 500).json({ error: e.message });
+  }
+  finally { prequalBusy.delete(aid); }
+}));
+app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!process.env.ANTHROPIC_API_KEY }));
+
 app.get("/api/imports", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT l.id,l.at,l.file,l.righe,l.esito,l.dettagli,u.name FROM import_log l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 50");
   res.json(rows);

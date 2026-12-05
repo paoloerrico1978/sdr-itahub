@@ -204,6 +204,8 @@ a.phone{color:var(--fg);text-decoration:none}
 .plan-i{display:grid;grid-template-columns:52px 1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:10px;text-decoration:none;color:inherit}
 .oggiq{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.oggiq input{flex:1;min-width:220px}
 .plan-i[hidden],.plan-h[hidden]{display:none}
+.pq{white-space:normal;line-height:1.45}.pq div{padding:2px 0;border-bottom:1px solid var(--line-soft)}.pq div:last-child{border-bottom:0}.pq b{font-weight:600}
+.pq-l{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fit{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px;background:var(--line-soft)}.fit.a{background:#dcfce7;color:#166534}.fit.m{background:#fef9c3;color:#854d0e}.fit.b{background:#fee2e2;color:#991b1b}
 .plan-i:hover{background:var(--line-soft)}.plan-i .tm{font-variant-numeric:tabular-nums;font-weight:700;color:var(--muted)}
 .plan-i .tm.fix{color:var(--accent)}.plan-i.done{opacity:.55}.plan-i.done .tx{text-decoration:line-through}
 .plan-i.now{background:var(--accent-soft)}.plan-i .tx{min-width:0;overflow-wrap:anywhere}
@@ -875,6 +877,7 @@ function renderAzienda(arg){
   h+=campPanel(aid);
   h+='<div class="adm-row"><span class="lbl">'+(campOf(aid)!=="generale"||(S.assignAll.get(aid)||[]).length>1?'Per '+esc(campName(campOf(aid)))+', assegnata a':'Assegnata a')+'</span>'+(S.isOwner&&!(S.assignAll.get(aid)||[]).length?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
+  h+=prequalBox(aid);
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   if(S.canWrite&&!LCH[k]){
     h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2><span style="display:flex;gap:6px">'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'<button class="btn mini" id="apGo">🔎 Cerca su Apollo</button></span></div>';
@@ -1295,6 +1298,36 @@ function dayPlan(uid){
   const doneItems=done.map(([id,t])=>({id,t,done:true,m:t.fattoAt?(new Date(t.fattoAt).getHours()*60+new Date(t.fattoAt).getMinutes()):null}));
   return {items:out,done:doneItems,cap:slots.length,nowM,step};
 }
+// ---------- pre-qualifica AI ----------
+function pqOf(aid){ const d=aid&&S.astatoRaw.get(aid); return d&&d.prequal&&d.prequal.testo?d.prequal:null; }
+function pqLine(p,lab){ const r=new RegExp("^\\s*(?:\\d+[.)]\\s*)?"+lab+"\\s*:\\s*(.+)$","im"); const m=p&&p.testo.match(r); return m?m[1].trim():""; }
+function pqFit(p){ const f=pqLine(p,"Fit"); const m=f.match(/^(alto|medio|basso)/i); return m?m[1].toLowerCase():""; }
+function fitTag(aid){ const f=pqFit(pqOf(aid)); return f?'<span class="fit '+f[0]+'" title="Pre-qualifica AI">Fit '+f+'</span>':''; }
+function pqHtml(p){ return '<div class="pq">'+p.testo.split("\n").filter(x=>x.trim()).map(x=>{ const m=x.match(/^\s*(?:\d+[.)]\s*)?([^:]{2,40}):\s*(.*)$/); return '<div>'+(m?'<b>'+esc(m[1])+':</b> '+esc(m[2]):esc(x))+'</div>'; }).join("")+'</div>'; }
+function prequalBox(aid){
+  const p=pqOf(aid), busy=S.pqBusy&&S.pqBusy.has(aid);
+  let h='<div class="panel stack"><div class="sec-t"><h2>✨ Pre-qualifica AI'+fitTag(aid)+'</h2>';
+  if(S.pqOn===false) return h+'</div><div class="mini muted">Non attiva: un admin deve aggiungere la chiave ANTHROPIC_API_KEY su Railway.</div></div>';
+  h+=(S.canWrite?'<button class="btn mini'+(p?'':' pri')+'" data-pq="'+esc(aid)+'"'+(busy?' disabled':'')+'>'+(busy?'Sto preparando…':p?'↻ Rigenera':'✨ Prepara la pre-qualifica')+'</button>':'')+'</div>';
+  if(busy&&!p) return h+'<div class="mini muted">Claude sta cercando informazioni sull\'azienda, ci vuole circa mezzo minuto.</div></div>';
+  if(!p) return h+'<div class="mini muted">Dieci righe su chi è l\'azienda, chi cercare e come aprire la telefonata, preparate da Claude con una ricerca sul web. Da verificare in chiamata.</div></div>';
+  return h+pqHtml(p)+'<div class="mini muted">Preparata il '+esc(fmtDT(p.at))+(p.by?' · '+esc(teamName(p.by)):'')+' · scritta da Claude, da verificare in chiamata</div></div>';
+}
+async function runPq(aid,quiet){
+  S.pqBusy=S.pqBusy||new Set(); if(S.pqBusy.has(aid)) return false; S.pqBusy.add(aid); if(!quiet) render(true);
+  try{ const r=await CRM.api("POST","/api/aziende/"+encodeURIComponent(aid)+"/prequal",{}); const d=Object.assign({},S.astatoRaw.get(aid)||{aid}); d.prequal=r.prequal; S.astatoRaw.set(aid,d); if(!quiet) toast("Pre-qualifica pronta"); return true; }
+  catch(e){ if(!quiet) toast((e&&e.message)||"Pre-qualifica non riuscita"); else throw e; return false; }
+  finally{ S.pqBusy.delete(aid); render(true); }
+}
+async function runPqPlan(aids){
+  if(S.pqRun) return; S.pqRun={n:0,tot:aids.length}; render(true);
+  try{ for(const aid of aids){ try{ await runPq(aid,true); S.pqRun.n++; }catch(e){ toast((e&&e.message)||"Pre-qualifica non riuscita"); break; } render(true); } toast(S.pqRun.n+" pre-qualifiche pronte"); }
+  finally{ S.pqRun=null; render(true); }
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("[data-pq]"); if(b){ e.preventDefault(); runPq(b.dataset.pq); return; }
+  const pl=e.target.closest&&e.target.closest("#pqPlan"); if(pl){ e.preventDefault(); runPqPlan(JSON.parse(pl.dataset.aids||"[]")); }
+});
 function planPanel(uid){
   uid=uid||S.uid; const me=uid===S.uid;
   const P=dayPlan(uid); const day=today();
@@ -1304,6 +1337,9 @@ function planPanel(uid){
   let h='<div class="panel stack"><div class="toolbar"><h2>'+(me?'Il mio piano di oggi':'Piano di '+esc(teamName(uid)))+'</h2><span class="muted mini">'+PLAN.per+' chiamate l\'ora · '+nDone+' fatte · '+nOpen+' da fare</span>'+(nOpen&&me?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare</a>':'')+'</div>';
   if(!nOpen&&!nDone) return h+'<div class="muted">'+(me?'Nessuna chiamata in programma. Prepara il piano qui sopra.':'Nessuna chiamata in programma oggi.')+'</div></div>';
   if(me&&need>0&&S.canWrite&&P.cap>0) h+='<div class="banner">Per stare a '+PLAN.per+' chiamate l\'ora fino alle '+PLAN.slots[1][1]+' ne mancano '+need+'. <button class="btn mini" id="fillPlan">Aggiungi '+need+' aziende</button></div>';
+  { const miss=[...new Set(P.items.map(x=>x.t.aid).filter(a=>a&&S.az.has(a)&&!pqOf(a)))].slice(0,25);
+    if(S.pqRun) h+='<div class="banner">✨ Sto preparando le pre-qualifiche: '+S.pqRun.n+' di '+S.pqRun.tot+'. Puoi continuare a lavorare.</div>';
+    else if(miss.length&&S.pqOn&&S.canWrite) h+='<div class="banner">✨ '+miss.length+' aziende del piano non hanno la pre-qualifica AI. <button class="btn mini" id="pqPlan" data-aids="'+esc(JSON.stringify(miss))+'">Preparale ora</button></div>'; }
   if(over) h+='<div class="banner">'+over+' chiamate non stanno nella giornata: restano in coda in fondo.</div>';
   const byH=new Map();
   for(const x of P.items){ const k=x.m==null?"oltre":m2hm(Math.floor(x.m/60)*60); if(!byH.has(k)) byH.set(k,[]); byH.get(k).push(x); }
@@ -1312,7 +1348,7 @@ function planPanel(uid){
     const lab=k==="oltre"?"Oltre l'orario":k+"–"+m2hm(hm2m(k)+60);
     h+='<div class="plan-h"><b>'+lab+'</b><span class="muted mini">'+arr.length+' chiamate</span><div class="bar"><i class="c-int" style="width:'+Math.min(100,arr.length/PLAN.per*100)+'%"></i></div></div><div>';
     for(const x of arr){ const t=x.t; const isNow=k!=="oltre"&&hm2m(k)===curH;
-      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" data-s="'+esc(planSearch(t))+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
+      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" data-s="'+esc(planSearch(t))+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+(t.aid?fitTag(t.aid)+(()=>{ const l=pqLine(pqOf(t.aid),"Chi sono"); return l?'<span class="pq-l">✨ '+esc(l)+'</span>':''; })():'')+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
     h+='</div>';
   }
   if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" data-s="'+esc(planSearch(x.t))+'" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
@@ -1951,6 +1987,7 @@ function adminCoreHTML(sub){
   if(sub==="campagne"){
   h+='<div class="panel stack"><div class="sec-t"><h2>Campagne</h2><span class="muted mini">compaiono nella scelta della campagna di ogni task</span></div><div class="chips">'+campagne().map(c=>'<span class="chip" style="cursor:default">'+esc(c)+' <button class="btn mini" data-delc="'+esc(c)+'" aria-label="Rimuovi '+esc(c)+'" style="padding:2px 8px;margin-left:4px">×</button></span>').join("")+'</div>';
   h+='<div class="adm-row"><input type="text" id="newCamp" maxlength="40" placeholder="Nome nuova campagna"><button class="btn pri" id="campAdd">Aggiungi campagna</button></div></div>';
+  { const dsc=S.config.get("campagne_descr")||{}; h+='<div class="panel stack"><div class="sec-t"><h2>Cosa proponiamo in ogni campagna</h2><span class="muted mini">serve alla pre-qualifica AI per capire bisogni e frase d\'apertura</span></div>'+campagne().map(c=>'<label class="lbl">'+esc(c)+'<textarea data-cdesc="'+esc(c)+'" maxlength="400" rows="2" placeholder="Es. firme email aziendali per marketing e comunicazione">'+esc(dsc[c]||"")+'</textarea></label>').join("")+'<div><button class="btn pri" id="cdescSave">Salva descrizioni</button></div></div>'; }
   }
   return h;
 }
@@ -1967,6 +2004,7 @@ function wireAdminCore(){
   const saveCamps=async list=>{ try{ await cfg("campagne").set({list}); S.config.set("campagne",{list}); toast("Campagne aggiornate"); render(true); }catch(e){ failSave(e); } };
   if($("#campAdd")) $("#campAdd").addEventListener("click",()=>{ const v=$("#newCamp").value.trim(); if(!v) return; const l=campagne(); if(l.includes(v)){ toast("Campagna già presente"); return; } saveCamps(l.concat([v])); });
   app.querySelectorAll("[data-delc]").forEach(bt=>bt.addEventListener("click",()=>saveCamps(campagne().filter(c=>c!==bt.dataset.delc))));
+  if($("#cdescSave")) $("#cdescSave").addEventListener("click",async()=>{ const d={}; app.querySelectorAll("[data-cdesc]").forEach(t=>{ const v=t.value.trim(); if(v) d[t.dataset.cdesc]=v.slice(0,400); }); try{ await cfg("campagne_descr").set(d); S.config.set("campagne_descr",d); toast("Descrizioni salvate"); }catch(e){ failSave(e); } });
 }
 
 // ---------- Admin: utenti, import, Attio ----------
@@ -2672,7 +2710,7 @@ async function boot(){
   if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
   S.db=db;
   if(user){
-    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; render(true); }).catch(()=>{}); $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
