@@ -271,7 +271,7 @@ h1{font-size:28px;line-height:1.15} h2{font-size:18px;line-height:1.25} h3{font-
 @media (max-width:640px){.panel{padding:var(--sp-4)}}
 .list,.kpi,details.more{border-radius:var(--r)}
 details.more{background:var(--surface);box-shadow:var(--shadow-1);padding:0 var(--sp-5)}
-details.more>summary{min-height:52px;display:flex;align-items:center;gap:8px;padding:0}
+details.more>summary{min-height:52px;display:flex;align-items:center;gap:8px;padding:0}details.sqd>summary .sp{flex:1}
 details.more>summary::-webkit-details-marker{display:none}
 details.more>.stack{padding-bottom:var(--sp-5)}
 .banner{border-radius:var(--r-ctl);font-size:14px}
@@ -1765,6 +1765,7 @@ function oggiFilter(){
   app.querySelectorAll(".plan-i").forEach(el=>{ const ok=!words.length||words.every(w=>(el.dataset.s||"").includes(w)); el.hidden=!ok; if(ok) n++; });
   app.querySelectorAll(".plan-h").forEach(h=>{ const box=h.nextElementSibling; const any=box&&[...box.querySelectorAll(".plan-i")].some(x=>!x.hidden); h.hidden=!!words.length&&!any; if(box) box.hidden=!!words.length&&!any; });
   const d=app.querySelector(".panel details"); if(d&&words.length) d.open=true;
+  app.querySelectorAll("details.sqd").forEach(x=>{ x.open=words.length?[...x.querySelectorAll(".plan-i")].some(i=>!i.hidden):!!(S.oggiOpen&&S.oggiOpen.has(x.dataset.sqd)); });
   const r=$("#oggiQn"); if(r) r.textContent=words.length?(n?n+(n===1?" risultato":" risultati"):"nessun risultato nel piano di oggi"):"";
 }
 function planWho(t){
@@ -2321,8 +2322,9 @@ function renderOggi(){
   if(ow==="all"){
     const ids=[...new Set((S.team||[]).filter(t=>t.active).map(t=>t.id).concat([...allTasks().values()].filter(t=>!t.fatto&&t.giorno<=today()).map(t=>t.by).filter(Boolean)))];
     const rows=ids.map(u=>({u,P:dayPlan(u)})).filter(x=>x.P.items.length||x.P.done.length).sort((a,b)=>teamName(a.u).localeCompare(teamName(b.u),"it"));
-    plans='<div class="panel stack"><h2>La squadra oggi</h2>'+(rows.length?'<div class="list">'+rows.map(x=>'<div class="item"><b>'+esc(teamName(x.u))+'</b><span class="mini">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></div>').join("")+'</div>':'<div class="muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>'
-      +rows.map(x=>planPanel(x.u)).join("");
+    // ogni SDR chiuso di default (liste troppo lunghe): si apre con un clic, si ricorda chi hai aperto
+    S.oggiOpen=S.oggiOpen||new Set();
+    plans='<div class="stack"><h2 style="margin:0">La squadra oggi</h2>'+(rows.length?rows.map(x=>'<details class="more sqd" data-sqd="'+esc(x.u)+'"'+(S.oggiOpen.has(x.u)?' open':'')+'><summary><b>'+esc(teamName(x.u))+'</b><span class="sp"></span><span class="mini muted">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></summary><div class="stack">'+planPanel(x.u)+'</div></details>').join(""):'<div class="panel muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>';
   } else plans=planPanel(ow==="me"?S.uid:ow);
   if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+plans;
   h+='<div class="pager">'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+'<a class="btn" href="#task">Tutti i task</a></div>';
@@ -2332,6 +2334,7 @@ function renderOggi(){
   const mk=$("#mkList"); if(mk) mk.addEventListener("click",()=>{ mk.disabled=true; buildList(false); });
   const fx=$("#fixList"); if(fx) fx.addEventListener("click",()=>{ fx.disabled=true; buildList(true); });
   const fp=$("#fillPlan"); if(fp) fp.addEventListener("click",()=>{ fp.disabled=true; const P=dayPlan(); buildList(true,Math.max(0,P.cap-P.items.length)); });
+  app.querySelectorAll("details.sqd").forEach(d=>d.addEventListener("toggle",()=>{ if(S.oggiQ&&S.oggiQ.trim()) return; const u=d.dataset.sqd; if(d.open) S.oggiOpen.add(u); else S.oggiOpen.delete(u); }));
   const ows=$("#oggiWho"); if(ows){ ows.value=ow; ows.addEventListener("change",()=>{ S.oggiWho=ows.value; renderOggi(); }); }
   const oq=$("#oggiQ"); if(oq){ oq.addEventListener("input",()=>{ S.oggiQ=oq.value; oggiFilter(); }); oggiFilter(); }
   wireTasks(null);
