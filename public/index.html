@@ -324,8 +324,12 @@ nav.tabs a:not(.on):hover{color:var(--fg)}
 .tbl td{padding:10px 6px}
 .modal .box{border-radius:16px;box-shadow:0 20px 60px rgba(20,24,40,.25)}
 .toast{border-radius:var(--r-ctl);font-size:14px}
+.av{display:inline-grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;overflow:hidden;flex:none}.av img{width:100%;height:100%;object-fit:cover}
+#me.mechip{display:inline-flex;align-items:center;gap:8px;min-height:var(--h-sm);padding:2px 12px 2px 3px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);font-size:var(--fs-sm);font-weight:600;color:var(--fg)}#me.mechip:hover{border-color:var(--accent)}#me .rl{color:var(--muted);font-weight:500}
+.prof{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:start}@media (max-width:640px){.prof{grid-template-columns:1fr}}
+.gmesi{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}.gmesi label{display:flex;flex-direction:column;gap:6px}
 /* testata: i controlli vanno a capo, niente scorrimento orizzontale */
-.me{flex-wrap:wrap;gap:6px}
+.me{flex-wrap:wrap;gap:6px;margin-left:auto;justify-content:flex-end}#me{order:9}#logout{order:10}
 header.top .btn.mini{min-height:var(--h-sm)}
 @media (max-width:640px){header.top .in{gap:8px;padding-block:8px;min-height:0}.me{width:100%;order:2}.me .btn.mini{padding:0 10px!important}#phoneLink,.me .btn.mini{font-size:12px}nav.tabs{order:3}.pager .btn{flex:0 1 auto}}
 </style>
@@ -693,7 +697,7 @@ function filtC(){
 function renderContatti(){
   const F=S.fc;
   if(!$("#cview")){
-    let h='<div class="stack" id="cview"><div class="toolbar"><h1>Contatti</h1><span class="muted" id="cnt"></span></div>';
+    let h='<div class="stack" id="cview"><div class="toolbar"><h1>Contatti</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.canWrite?'<button class="btn pri" id="newCBtn">+ Nuovo contatto</button>':'')+'</div>';
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca nome, azienda, città, ruolo…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorati (tutti)</option><option value="ricOggi">Richiami in scadenza</option>'+ESITI_C.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.contacts)+'</select>';
@@ -2368,16 +2372,34 @@ function renderTelefono(){
   app.querySelectorAll("[data-rmdev]").forEach(b=>b.addEventListener("click",async()=>{ try{ await CRM.api("POST","/api/phone/unsubscribe",{id:b.dataset.rmdev}); await phoneStatus(); renderTelefono(); }catch(e){ toast(e.message); } }));
   if(!S.phone._polling){ S.phone._polling=true; const iv=setInterval(async()=>{ if(route()!=="telefono"){ clearInterval(iv); S.phone._polling=false; return; } const n=S.phone.devices.length; await phoneStatus(); if(S.phone.devices.length!==n) renderTelefono(); },5000); }
 }
+function initials(n){ return String(n||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"?"; }
+function avatar(p,name,size){ size=size||28; return '<span class="av" style="width:'+size+'px;height:'+size+'px;font-size:'+Math.round(size*.4)+'px">'+(p&&p.foto?'<img src="'+esc(p.foto)+'" alt="">':esc(initials(name)))+'</span>'; }
+function meChip(){ const me=S.me||{}, el=$("#me"); if(!el) return; el.className="mechip"; el.innerHTML=avatar(me.profilo,me.name||me.username,26)+'<span>'+esc((me.name||me.username||"").split(" ")[0])+(me.role!=="sdr"?' <span class="rl">· '+(me.role==="superadmin"?"super admin":"admin")+'</span>':'')+'</span>'; el.title="Il tuo profilo"; }
+const MESI=["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
+function feriali(y,m){ let n=0; const d=new Date(y,m,1); while(d.getMonth()===m){ const g=d.getDay(); if(g&&g!==6) n++; d.setDate(d.getDate()+1); } return n; }
+function giorniMese(p,k){ const g=p&&p.giorni; if(g&&g[k]!=null) return g[k]; const [y,m]=k.split("-").map(Number); return feriali(y,m-1); }
 function renderAccount(){
-  const me=S.me||{};
-  let h='<div class="stack"><div><h1>Il tuo account</h1><div class="muted">'+esc(me.name||"")+' · <b>'+esc(me.username||"")+'</b> · '+esc(ROLE_L[me.role]||me.role)+'</div></div>';
-  h+='<div class="panel stack" style="max-width:420px"><h2>Cambia password</h2>';
-  h+='<input type="password" id="pOld" class="pin" placeholder="Password attuale" autocomplete="current-password">';
-  h+='<input type="password" id="pNew" class="pin" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
-  h+='<input type="password" id="pNew2" class="pin" placeholder="Ripeti la nuova password" autocomplete="new-password">';
-  h+='<div><button class="btn pri" id="pSave">Cambia password</button></div></div></div>';
+  const me=S.me||{}, p=me.profilo||{}; const P=S.profDraft||(S.profDraft={});
+  const now=new Date(); const mesi=[]; for(let i=0;i<6;i++){ const d=new Date(now.getFullYear(),now.getMonth()+i,1); mesi.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")); }
+  let h='<div class="stack"><h1>Il tuo profilo</h1>';
+  h+='<div class="panel stack"><div class="prof"><div style="display:flex;flex-direction:column;align-items:center;gap:8px">'+avatar(P.foto!==undefined?{foto:P.foto}:p,P.name!=null?P.name:me.name,96)+'<label class="btn mini" style="cursor:pointer">Cambia foto<input type="file" id="prFoto" accept="image/*" hidden></label>'+((P.foto!==undefined?P.foto:p.foto)?'<button class="btn mini" id="prFotoX">Togli foto</button>':'')+'</div>';
+  h+='<div class="anag-ed"><label class="lbl">Nome e cognome<input id="prName" maxlength="80" value="'+esc(P.name!=null?P.name:(me.name||""))+'"></label><label class="lbl">Email di accesso<input value="'+esc(me.username||"")+'" disabled></label><label class="lbl">Ruolo nel team<input id="prRuolo" maxlength="60" placeholder="Es. SDR Sicilia" value="'+esc(P.ruolo!=null?P.ruolo:(p.ruolo||""))+'"></label><label class="lbl">Telefono<input id="prTel" maxlength="30" inputmode="tel" value="'+esc(P.tel!=null?P.tel:(p.tel||""))+'"></label></div></div>';
+  h+='<div><div class="lbl" style="margin-bottom:8px">Giorni lavorativi nei prossimi mesi</div><div class="mini muted" style="margin-bottom:8px">Già compilati con i giorni da lunedì a venerdì: togli ferie, permessi e festivi. Servono per obiettivi e bonus.</div><div class="gmesi">'+mesi.map(k=>{ const [y,m]=k.split("-").map(Number); return '<label class="lbl">'+MESI[m-1]+' '+y+'<input type="number" min="0" max="31" data-gm="'+k+'" value="'+esc(String(P.giorni&&P.giorni[k]!=null?P.giorni[k]:giorniMese(p,k)))+'"></label>'; }).join("")+'</div></div>';
+  h+='<div><button class="btn pri" id="prSave">Salva profilo</button></div></div>';
+  h+='<details class="more"><summary>Cambia password</summary><div class="stack" style="max-width:420px">';
+  h+='<input type="password" id="pOld" placeholder="Password attuale" autocomplete="current-password">';
+  h+='<input type="password" id="pNew" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
+  h+='<input type="password" id="pNew2" placeholder="Ripeti la nuova password" autocomplete="new-password">';
+  h+='<div><button class="btn pri" id="pSave">Cambia password</button></div></div></details></div>';
   app.innerHTML=h;
-  app.querySelectorAll(".pin").forEach(i=>i.style.cssText="background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%");
+  const keep=()=>{ P.name=$("#prName").value; P.ruolo=$("#prRuolo").value; P.tel=$("#prTel").value; P.giorni=P.giorni||{}; app.querySelectorAll("[data-gm]").forEach(i=>P.giorni[i.dataset.gm]=i.value); };
+  $("#prFoto").addEventListener("change",e=>{ const f=e.target.files[0]; if(!f) return; const img=new Image(); img.onload=()=>{ const c=document.createElement("canvas"); const z=192; c.width=c.height=z; const k=Math.min(img.width,img.height); c.getContext("2d").drawImage(img,(img.width-k)/2,(img.height-k)/2,k,k,0,0,z,z); keep(); P.foto=c.toDataURL("image/jpeg",.82); URL.revokeObjectURL(img.src); render(true); }; img.src=URL.createObjectURL(f); });
+  const fx=$("#prFotoX"); if(fx) fx.addEventListener("click",()=>{ keep(); P.foto=""; render(true); });
+  $("#prSave").addEventListener("click",async ev=>{ keep(); ev.target.disabled=true;
+    const giorni=Object.assign({},p.giorni||{}); for(const [k,v] of Object.entries(P.giorni||{})) giorni[k]=parseInt(v,10)||0;
+    const body={name:P.name,ruolo:P.ruolo,tel:P.tel,giorni}; if(P.foto!==undefined) body.foto=P.foto;
+    try{ const r=await CRM.api("POST","/api/me/profilo",body); me.name=P.name.trim(); me.profilo=r.profilo; S.names[me.id]=me.name.split(" ")[0]; S.profDraft={}; meChip(); toast("Profilo salvato"); render(true); }
+    catch(e){ toast(e.message); ev.target.disabled=false; } });
   $("#pSave").addEventListener("click",async()=>{
     const o=$("#pOld").value,n=$("#pNew").value,n2=$("#pNew2").value;
     if(n!==n2){ toast("Le due password nuove non coincidono"); return; }
@@ -2880,6 +2902,33 @@ function openNewAz(){
   setTimeout(()=>{ const f=m.querySelector("[data-na]"); if(f) f.focus(); },30);
 }
 document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("#newAzBtn")) openNewAz(); });
+// Nuovo contatto da qualunque punto: si sceglie l'azienda (o se ne crea una) e si scrivono i dati
+function openNewC(){
+  document.querySelectorAll(".modal.newc").forEach(m=>m.remove());
+  const m=document.createElement("div"); m.className="modal newc"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Nuovo contatto");
+  const C=[["n","Nome"],["c","Cognome"],["t","Ruolo"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]];
+  m.innerHTML='<div class="box" style="max-width:640px;max-height:90vh;overflow:auto;text-align:left;align-items:stretch"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Nuovo contatto</h2><button class="btn mini" id="ncX2" aria-label="Chiudi">✕</button></div>'
+    +'<label class="lbl">Azienda *<input id="ncAz" list="ncAzL" placeholder="Scrivi il nome e scegli dalla lista" autocomplete="off"></label><datalist id="ncAzL">'+S.azList.slice().sort((a,b)=>a.nome.localeCompare(b.nome,"it")).map(a=>'<option value="'+esc(a.nome)+'">'+esc([a.cit,a.set].filter(Boolean).join(" · "))+'</option>').join("")+'</datalist>'
+    +'<div class="mini muted" id="ncAzInfo">Non c\'è? <a href="#" id="ncNewAz">Crea prima la nuova azienda</a>.</div>'
+    +'<div class="anag-ed">'+C.map(([k,l])=>'<label class="lbl">'+l+'<input data-nc2="'+k+'" maxlength="200"'+(k==="tel"?' inputmode="tel"':k==="em"?' inputmode="email"':'')+'></label>').join("")+'</div>'
+    +'<div class="pager"><button class="btn pri" id="ncSave2">Aggiungi contatto</button><button class="btn" id="ncCancel2">Annulla</button></div></div>';
+  document.body.appendChild(m);
+  const close=()=>{ m.remove(); document.removeEventListener("keydown",esck); }; const esck=e=>{ if(e.key==="Escape") close(); };
+  document.addEventListener("keydown",esck); m.addEventListener("click",e=>{ if(e.target===m) close(); });
+  m.querySelector("#ncX2").addEventListener("click",close); m.querySelector("#ncCancel2").addEventListener("click",close);
+  m.querySelector("#ncNewAz").addEventListener("click",e=>{ e.preventDefault(); close(); openNewAz(); });
+  const azOf=()=>{ const v=m.querySelector("#ncAz").value.trim().toLowerCase(); return v?S.azList.find(a=>a.nome.toLowerCase()===v):null; };
+  m.querySelector("#ncAz").addEventListener("input",()=>{ const a=azOf(); m.querySelector("#ncAzInfo").innerHTML=a?'✓ '+esc([a.nome,a.cit].filter(Boolean).join(" · "))+' · '+a.contacts.length+' contatti':'Non c\'è? <a href="#" id="ncNewAz">Crea prima la nuova azienda</a>.'; const l=m.querySelector("#ncNewAz"); if(l) l.addEventListener("click",e=>{ e.preventDefault(); close(); openNewAz(); }); });
+  m.querySelector("#ncSave2").addEventListener("click",async ev=>{
+    const a=azOf(); if(!a){ toast("Scegli l'azienda dalla lista"); return; }
+    const body={aid:a.aid}; m.querySelectorAll("[data-nc2]").forEach(i=>body[i.dataset.nc2]=i.value);
+    ev.target.disabled=true;
+    try{ const r=await CRM.api("POST","/api/contacts",body); await CRM.sync(); close(); toast("Contatto aggiunto: "+nome(r.contact)); location.hash="#c-"+r.contact.id; }
+    catch(e){ toast(e.message); ev.target.disabled=false; }
+  });
+  setTimeout(()=>m.querySelector("#ncAz").focus(),30);
+}
+document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("#newCBtn")) openNewC(); });
 
 // ---------- boot ----------
 function rebuild(all){
@@ -2900,7 +2949,7 @@ async function boot(){
   if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
   S.db=db;
   if(user){
-    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; S.tmOn=!!r.arricchitore; render(true); }).catch(()=>{}); $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; S.tmOn=!!r.arricchitore; render(true); }).catch(()=>{}); meChip(); }catch(e){}
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}

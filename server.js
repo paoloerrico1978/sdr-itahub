@@ -92,6 +92,7 @@ async function migrate() {
     ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_expires TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS profilo JSONB;
   `);
   // Primo avvio: crea l'admin dalle variabili d'ambiente
   const { rows } = await pool.query("SELECT count(*)::int AS n FROM users");
@@ -230,7 +231,22 @@ app.post("/api/logout", wrap(async (req, res) => {
   res.setHeader("Set-Cookie", `sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${PROD ? "; Secure" : ""}`);
   res.json({ ok: true });
 }));
-app.get("/api/me", needUser, (req, res) => res.json({ id: "u" + req.user.id, username: req.user.username, name: req.user.name, role: req.user.role }));
+app.get("/api/me", needUser, wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT profilo FROM users WHERE id=$1", [req.user.id]);
+  res.json({ id: "u" + req.user.id, username: req.user.username, name: req.user.name, role: req.user.role, profilo: (rows[0] && rows[0].profilo) || {} });
+}));
+// Profilo personale: nome, foto (immagine piccola già ridotta dal browser), giorni lavorativi per mese
+app.post("/api/me/profilo", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const { rows } = await pool.query("SELECT profilo FROM users WHERE id=$1", [req.user.id]);
+  const p = Object.assign({}, (rows[0] && rows[0].profilo) || {});
+  if (b.foto !== undefined) { const f = String(b.foto || ""); if (f && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 200000)) return res.status(400).json({ error: "Foto non valida o troppo grande" }); p.foto = f || undefined; }
+  if (b.giorni && typeof b.giorni === "object") { const g = {}; for (const [k, v] of Object.entries(b.giorni)) if (/^\d{4}-\d{2}$/.test(k)) { const n = parseInt(v, 10); if (Number.isFinite(n) && n >= 0 && n <= 31) g[k] = n; } p.giorni = g; }
+  if (b.ruolo !== undefined) p.ruolo = String(b.ruolo || "").slice(0, 60) || undefined;
+  if (b.tel !== undefined) p.tel = String(b.tel || "").slice(0, 30) || undefined;
+  await pool.query("UPDATE users SET profilo=$1 WHERE id=$2", [JSON.stringify(p), req.user.id]);
+  if (b.name !== undefined) { const n = String(b.name || "").trim().slice(0, 80); if (n.length < 2) return res.status(400).json({ error: "Scrivi il tuo nome" }); await pool.query("UPDATE users SET name=$1 WHERE id=$2", [n, req.user.id]); }
+  res.json({ ok: true, profilo: p });
+}));
 app.post("/api/me/password", needUser, wrap(async (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
   if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ error: "La nuova password deve avere almeno 8 caratteri" });

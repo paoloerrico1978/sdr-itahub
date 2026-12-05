@@ -86,7 +86,7 @@
 
   let me = null, people = null;
   const user = {
-    async me() { if (!me) me = await api("GET", "/api/me"); return { id: me.id, name: me.name, role: me.role, username: me.username }; },
+    async me(fresh) { if (!me || fresh) me = await api("GET", "/api/me"); return { id: me.id, name: me.name, role: me.role, username: me.username, profilo: me.profilo || {} }; },
     async profiles(ids) { if (!people) people = await api("GET", "/api/people"); const o = {}; for (const id of ids) if (people[id]) o[id] = { name: people[id] }; return o; },
     async can() { return true; },
     async isOwner() { await user.me(); return me.role === "admin" || me.role === "superadmin"; },
