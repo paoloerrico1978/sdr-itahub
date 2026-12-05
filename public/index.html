@@ -518,7 +518,7 @@ function filtAz(){
     if(F.st){ if(F.st==="lav"){ if(k==="nuovo") return false; } else if(k!==F.st) return false; }
     if(F.reg && (a.reg||"Altro")!==F.reg) return false;
     if(F.tel && !a.contacts.some(c=>c.tel)) return false;
-    if(F.own){ const L=S.assignAll.get(a.aid)||[]; if(F.own==="mine"){ if(!L.some(x=>x.uid===S.uid)) return false; } else if(F.own==="free"){ if(L.length) return false; } else if(!L.some(x=>x.uid===F.own)) return false; }
+    if(F.own){ const L=S.assignAll.get(a.aid)||[]; if(F.own==="mine"){ if(!L.some(x=>x.uid===S.uid)) return false; } else if(F.own==="free"){ if(L.length) return false; } else if(F.own==="shared"){ if(L.length<2) return false; } else if(!L.some(x=>x.uid===F.own)) return false; }
     if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(nome).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
@@ -540,7 +540,7 @@ function renderAziende(){
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option><option value="in">In lavorazione</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
-    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
+    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.isOwner?'<option value="shared">Condivise (più SDR o campagne)</option>':'')+''+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
     if(S.isOwner) h+='<select id="campF" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campKeys().map(k=>'<option value="'+esc(k)+'"'+(S.campFilter===k?' selected':'')+'>'+esc(campName(k))+'</option>').join("")+'</select>';
     h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
     if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
@@ -2443,7 +2443,8 @@ function vediComeUI(){
 function squadraHTML(){
   const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
   const rows=new Map(); const row=u=>rows.get(u)||(rows.set(u,{az:0,nuove:0,lav:0,chiuse:0,tOpen:0,tLate:0,cOggi:0,c7:0,demo:0}),rows.get(u));
-  for(const a of S.azList){ const u=ownerOf(a.aid)||"_"; const r=row(u); r.az++; const k=stA(a.aid); if(k==="nuovo") r.nuove++; else if(LCH[k]) r.chiuse++; else r.lav++; }
+  // ogni azienda conta per ogni SDR che ce l'ha (anche su più campagne la si conta una volta per persona)
+  for(const a of S.azList){ const L=S.assignAll.get(a.aid)||[]; const us=L.length?[...new Set(L.map(x=>x.uid))]:["_"]; const k=stA(a.aid); for(const u of us){ const r=row(u); r.az++; if(k==="nuovo") r.nuove++; else if(LCH[k]) r.chiuse++; else r.lav++; } }
   for(const [id,tk] of allTasks()){ if(tk.fatto) continue; const r=row(tk.by||"_"); r.tOpen++; if(tk.giorno<t) r.tLate++; }
   for(const ev of allEvents()){ if(!isCall(ev)) continue; const r=row(ev.by||"_"); const d=dayOf(ev.at); if(d===t) r.cOggi++; if(d>=wk) r.c7++; if(ev.esito==="demo"||ev.esito==="app") r.demo++; }
   const users=[...rows.keys()].sort((a,b)=>a==="_"?1:b==="_"?-1:teamName(a).localeCompare(teamName(b)));
@@ -2451,10 +2452,22 @@ function squadraHTML(){
   h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Persona</th><th class="r">Aziende</th><th class="r">Da lavorare</th><th class="r">In lavorazione</th><th class="r">Chiuse</th><th class="r">Task aperti</th><th class="r">In ritardo</th><th class="r">Chiamate oggi</th><th class="r">7 giorni</th><th class="r">Demo</th><th></th></tr></thead><tbody>';
   for(const u of users){ const r=rows.get(u);
     h+='<tr><td>'+(u==="_"?'<span class="muted">Non assegnate</span>':esc(teamName(u)))+'</td><td class="r">'+(u==="_"?r.az:'<a href="#aziende" data-sqaz="'+esc(u)+'">'+r.az+'</a>')+'</td><td class="r">'+r.nuove+'</td><td class="r">'+r.lav+'</td><td class="r">'+r.chiuse+'</td><td class="r">'+r.tOpen+'</td><td class="r"'+(r.tLate?' style="color:var(--bad);font-weight:600"':'')+'>'+r.tLate+'</td><td class="r">'+r.cOggi+'</td><td class="r">'+r.c7+'</td><td class="r">'+r.demo+'</td><td class="r">'+(u==="_"||u===S.uid?'':'<button class="btn mini" data-sqvc="'+esc(u)+'">👁 Vedi come</button>')+'</td></tr>'; }
-  h+='</tbody></table></div><div class="mini muted">“Vedi come” apre Ponte con la dashboard, il piano di Oggi, i task e le aziende di quella persona, in sola lettura. Per tornare: “Torna alla mia vista” in alto.</div></div>';
+  h+='</tbody></table></div><div class="mini muted">Un\'azienda con più SDR conta per ognuno. “Vedi come” apre Ponte con la dashboard, il piano di Oggi, i task e le aziende di quella persona, in sola lettura. Per tornare: “Torna alla mia vista” in alto.</div></div>';
+  // campagne × SDR e aziende condivise
+  const camps=new Map(), sdrSet=new Set(); let piuSdr=0, piuCamp=0, cond=0;
+  for(const a of S.azList){ const L=S.assignAll.get(a.aid)||[]; if(L.length>1) cond++; if(new Set(L.map(x=>x.uid)).size>1) piuSdr++; if(new Set(L.map(x=>slugOf(x.camp))).size>1) piuCamp++;
+    for(const x of L){ const c=slugOf(x.camp); sdrSet.add(x.uid); if(!camps.has(c)) camps.set(c,new Map()); const m=camps.get(c); m.set(x.uid,(m.get(x.uid)||0)+1); } }
+  const sdrs=[...sdrSet].sort((a,b)=>teamName(a).localeCompare(teamName(b))); const ck=[...camps.keys()].sort();
+  h+='<div class="panel stack"><div class="sec-t"><h2>Campagne e SDR</h2><span class="muted mini">quante aziende ha ogni SDR in ogni campagna</span></div>';
+  h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Campagna</th>'+sdrs.map(u=>'<th class="r">'+esc(teamName(u))+'</th>').join("")+'</tr></thead><tbody>';
+  for(const c of ck){ const m=camps.get(c); h+='<tr><td>'+esc(campName(c))+'</td>'+sdrs.map(u=>'<td class="r">'+(m.get(u)?'<a href="#aziende" data-sqcamp="'+esc(c)+'" data-squ="'+esc(u)+'">'+m.get(u)+'</a>':'<span class="muted">—</span>')+'</td>').join("")+'</tr>'; }
+  h+='</tbody></table></div>';
+  h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Aziende condivise</span><b>'+(cond?'<a href="#aziende" data-sqshared="1">'+cond+'</a>':0)+'</b><span class="mini muted">più di un SDR o di una campagna</span></div><div class="kpi"><span class="lbl">Con più SDR</span><b>'+piuSdr+'</b></div><div class="kpi"><span class="lbl">Con più campagne</span><b>'+piuCamp+'</b></div></div></div>';
   return h;
 }
 function wireSquadra(){
+  app.querySelectorAll("[data-sqcamp]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own=a.dataset.squ; S.campFilter=a.dataset.sqcamp; S.ctxCamp={}; derive(); S.fa.show=40; saveF(); location.hash="#aziende"; }));
+  app.querySelectorAll("[data-sqshared]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own="shared"; S.campFilter=""; S.fa.show=40; saveF(); location.hash="#aziende"; }));
   app.querySelectorAll("[data-sqvc]").forEach(b=>b.addEventListener("click",()=>vediCome(b.dataset.sqvc)));
   app.querySelectorAll("[data-sqaz]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); S.fa.own=a.dataset.sqaz; S.fa.show=40; saveF(); location.hash="#aziende"; }));
 }
