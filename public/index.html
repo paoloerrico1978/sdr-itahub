@@ -1,4 +1,5 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.voce-row{display:flex;gap:8px;margin-top:6px}.voce-row .btn.pri{animation:vocep 1.2s infinite}@keyframes vocep{50%{opacity:.7}}
+.ico-tel{vertical-align:-.15em;flex:none}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -406,6 +407,7 @@ function saveF(){ try{ localStorage.setItem("crm-f2",JSON.stringify({fa:S.fa,fc:
 
 const $=s=>document.querySelector(s);
 const app=$("#app");
+const TEL_ICO='<svg class="ico-tel" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
 function esc(v){ return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function safeUrl(u){ u=String(u||""); if(/^http:\/\//i.test(u)) u="https://"+u.slice(7); return /^https:\/\//i.test(u)?u:""; }
 function toast(m){ const t=$("#toast"); t.textContent=m; t.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,2400); }
@@ -783,7 +785,7 @@ function contactItem(c,inCompany){
   if(k==="ric"&&s.richiamo) right+='<span>richiamo '+esc(fmtD(s.richiamo))+'</span>';
   else if(s&&s.ultimo) right+='<span>'+esc(fmtDT(s.ultimo))+'</span>';
   const l1=inCompany?[c.t,c.sen].filter(Boolean).join(" · "):[c.t,c.az].filter(Boolean).join(" · ");
-  const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">📞 '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
+  const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
   return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
 }
 
@@ -910,7 +912,7 @@ function apolloBox(aid){
     const L=A.list.people;
     h+='<div class="mini muted">'+esc(A.info)+'</div>';
     if(!L.length) h+='<div class="muted">Nessuna persona trovata su Apollo per '+esc(A.list.domains.join(", "))+'.</div>';
-    else { h+='<div class="list">'+L.map(p=>'<label class="item" style="cursor:pointer"><span class="nm"><input type="checkbox" data-apid="'+esc(p.id)+'"'+(A.sel.has(p.id)?' checked':'')+(p.gia?' disabled':'')+'> '+esc((p.n+" "+p.c).trim())+'</span><span class="rt">'+(p.gia?'<span class="pill">già in Ponte</span>':'')+(p.email?'<span>✉ email</span>':'')+(p.tel?'<span>📞 tel</span>':'')+'</span><span class="sub">'+esc(p.t||"—")+'</span></label>').join("")+'</div>';
+    else { h+='<div class="list">'+L.map(p=>'<label class="item" style="cursor:pointer"><span class="nm"><input type="checkbox" data-apid="'+esc(p.id)+'"'+(A.sel.has(p.id)?' checked':'')+(p.gia?' disabled':'')+'> '+esc((p.n+" "+p.c).trim())+'</span><span class="rt">'+(p.gia?'<span class="pill">già in Ponte</span>':'')+(p.email?'<span>✉ email</span>':'')+(p.tel?'<span>'+TEL_ICO+' tel</span>':'')+'</span><span class="sub">'+esc(p.t||"—")+'</span></label>').join("")+'</div>';
       h+='<div class="pager"><button class="btn pri" id="apAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Aggiungi selezionati ('+A.sel.size+')</button><button class="btn" id="apClose">Chiudi</button></div><div class="mini muted">Aggiungendo, Apollo scala i crediti di arricchimento per ogni persona scelta (nome completo, email, LinkedIn). I numeri di telefono di Apollo non vengono presi.</div>'; }
   }
   return h+'</div>';
@@ -953,7 +955,7 @@ function roBanner(){ return S.canWrite?'':'<div class="banner">Hai accesso in so
 function fissoBox(aid,s){
   const f=s.fisso||"";
   if(S.fEdit===aid||!f) return S.canWrite?'<div class="adm-row"><span class="lbl">Fisso aziendale</span><input type="text" id="nFisso" inputmode="tel" maxlength="40" placeholder="Es. 091 123 4567" value="'+esc(f)+'" style="width:auto;min-width:180px"><button class="btn mini pri" id="fSave">Salva</button>'+(f?'<button class="btn mini" id="fX">Annulla</button>':'')+'</div>':(f?'<div class="adm-row"><span class="lbl">Fisso aziendale</span>'+esc(f)+'</div>':'');
-  return '<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">📞 Chiama il fisso</a><a class="phone" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+esc(f)+'</a>'+(S.canWrite?'<button class="btn mini" id="fEdit">Modifica</button>':'')+'</div>';
+  return '<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+TEL_ICO+' Chiama il fisso</a><a class="phone" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+esc(f)+'</a>'+(S.canWrite?'<button class="btn mini" id="fEdit">Modifica</button>':'')+'</div>';
 }
 function wireFisso(aid){
   const e=$("#fEdit"); if(e) e.addEventListener("click",()=>{ S.fEdit=aid; render(true); });
@@ -1075,7 +1077,7 @@ function renderContatto(id){
   h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a>'+fitTag(c.aid)+'</div><h1>'+esc(nome(c))+'</h1><div class="facts">'+[c.t,c.sen].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join("")+(c.li?'<span><a href="'+esc(safeUrl(c.li))+'" target="_blank" rel="noopener">LinkedIn</a></span>':'')+(c.em?'<span><a href="mailto:'+esc(c.em)+'">'+esc(c.em)+'</a></span>':'')+'</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">'+pillC(k)+demoChk(c)+demoBtn()+'</div></div>';
   { const pl=pqLine(pqOf(c.aid),"Chi sono"); if(pl) h+='<div class="pqmini mini"><b>'+esc(c.az||"L'azienda")+':</b> '+esc(pl)+'</div>'; }
   if(c.tel){
-    h+='<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><a class="phone" href="'+esc(telHref(c.tel))+'">'+esc(c.tel)+'</a><button class="btn mini" id="qrBtn">QR</button><button class="btn mini" id="copy">Copia</button></div>';
+    h+='<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama</a><a class="phone" href="'+esc(telHref(c.tel))+'">'+esc(c.tel)+'</a><button class="btn mini" id="qrBtn">QR</button><button class="btn mini" id="copy">Copia</button></div>';
   } else h+='<div class="banner">Nessun cellulare in lista. Prova il centralino dalla <a href="#a-'+esc(c.aid)+'">scheda azienda</a> o cerca il numero su LinkedIn.</div>';
   if(s.soppresso) h+='<div class="banner">Contatto soppresso'+(s.soppressoAt?' il '+esc(fmtDT(s.soppressoAt)):'')+': non viene più proposto. <button class="btn mini" id="restoreC">Ripristina</button></div>';
   if(noCampTxt(c.id)) h+='<div class="mini">Non interessato a: '+noCampTxt(c.id)+'</div>';
@@ -1410,7 +1412,7 @@ function renderRisultati(){
     +'<div><div class="lbl">Ritmo del mese</div><b>'+N(r.lavorati?r.svolte.length/r.lavorati:0)+'</b> <span class="muted">svolte per giorno lavorato</span></div></div></div>';
   const rec=[...r.dm].filter(d=>d.stato==="annullata"||d.stato==="saltata"||d.stato==="riprogrammare").sort((a,b)=>(b.statoAt||"").localeCompare(a.statoAt||""));
   h+='<div class="panel stack"><div class="sec-t"><h2>Da recuperare</h2><span class="muted mini">annullate, no show e da riprogrammare: rifissale con Calic</span></div>'
-    +(rec.length?'<div class="list">'+rec.slice(0,50).map(d=>'<div class="item" style="grid-template-columns:1fr auto auto;align-items:center"><span><span class="nm">'+esc(d.azienda||d.nome)+'</span><span class="sub" style="display:block">'+demoPill(d)+(d.meeting?' era il '+esc(fmtD(d.meeting)):'')+(d.contatto&&d.contatto.nome?' · '+esc(d.contatto.nome):'')+(d.contatto&&d.contatto.tel?' · <a href="'+esc(telHref(d.contatto.tel))+'">📞 '+esc(d.contatto.tel)+'</a>':'')+'</span></span>'+(d.aid?'<a class="btn mini" href="#a-'+esc(d.aid)+'">Scheda</a>':'')+'<a class="btn mini pri" href="'+esc(DEMO_URL)+'" target="_blank" rel="noopener" data-rifissa="'+esc(d.deal_id||"")+'">Rifissa</a></div>').join("")+'</div>':'<div class="muted">Niente da recuperare 👍</div>')+'</div>';
+    +(rec.length?'<div class="list">'+rec.slice(0,50).map(d=>'<div class="item" style="grid-template-columns:1fr auto auto;align-items:center"><span><span class="nm">'+esc(d.azienda||d.nome)+'</span><span class="sub" style="display:block">'+demoPill(d)+(d.meeting?' era il '+esc(fmtD(d.meeting)):'')+(d.contatto&&d.contatto.nome?' · '+esc(d.contatto.nome):'')+(d.contatto&&d.contatto.tel?' · <a href="'+esc(telHref(d.contatto.tel))+'">'+TEL_ICO+' '+esc(d.contatto.tel)+'</a>':'')+'</span></span>'+(d.aid?'<a class="btn mini" href="#a-'+esc(d.aid)+'">Scheda</a>':'')+'<a class="btn mini pri" href="'+esc(DEMO_URL)+'" target="_blank" rel="noopener" data-rifissa="'+esc(d.deal_id||"")+'">Rifissa</a></div>').join("")+'</div>':'<div class="muted">Niente da recuperare 👍</div>')+'</div>';
   // tutte le demo toccate nel mese, con stato e date
   const tocca=d=>[d.creata&&dayOf(d.creata),d.meeting,d.meetingPrec,d.statoAt&&dayOf(d.statoAt)].concat((d.storia||[]).map(x=>x.at&&dayOf(x.at))).some(k=>k&&k.slice(0,7)===R.mese);
   const dmm=r.dm.filter(tocca).sort((a,b)=>(b.statoAt||b.creata||"").localeCompare(a.statoAt||a.creata||""));
@@ -1752,14 +1754,14 @@ function taskCtxHTML(t,c,a){
   if(c){
     const em=c.em||c.email||"";
     rows.push('<div class="tctx"><div><div class="lbl">Contatto</div><a href="#c-'+esc(c.id)+'"><b>'+esc(nome(c))+'</b></a> '+(typeof ruoliTag==="function"?ruoliTag(c):'')+'<div class="mini muted">'+esc([c.t,c.az].filter(Boolean).join(" · "))+'</div></div><div class="facts">'
-      +(c.tel?'<a class="btn pri" href="'+esc(telHref(c.tel))+'">📞 '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')
+      +(c.tel?'<a class="btn pri" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')
       +(em?mailLink(em,subj):'')+(c.li?'<a class="btn mini" href="'+esc(c.li)+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div></div>');
   }
-  if(t.tel||t.em||t.chi) rows.push('<div class="tctx"><div><div class="lbl">Dal task</div><b>'+esc(t.chi||"")+'</b></div><div class="facts">'+(t.tel?'<a class="btn pri" href="'+esc(telHref(t.tel))+'">📞 '+esc(t.tel)+'</a>':'')+(t.em?mailLink(t.em,subj):'')+'</div></div>');
+  if(t.tel||t.em||t.chi) rows.push('<div class="tctx"><div><div class="lbl">Dal task</div><b>'+esc(t.chi||"")+'</b></div><div class="facts">'+(t.tel?'<a class="btn pri" href="'+esc(telHref(t.tel))+'">'+TEL_ICO+' '+esc(t.tel)+'</a>':'')+(t.em?mailLink(t.em,subj):'')+'</div></div>');
   if(a){
     const st=(S.astato&&S.astato.get(t.aid))||{};
     rows.push('<div class="tctx"><div><div class="lbl">Azienda</div><a href="#a-'+esc(t.aid)+'"><b>'+esc(a.nome)+'</b></a><div class="mini muted">'+esc([a.set,a.cit].filter(Boolean).join(" · "))+'</div></div><div class="facts">'
-      +(st.fisso?'<a class="btn" href="'+esc(telHref(st.fisso))+'">📞 Fisso '+esc(st.fisso)+'</a>':'')+(a.web?'<a class="btn mini" href="'+esc(/^https?:/.test(a.web)?a.web:"https://"+a.web)+'" target="_blank" rel="noopener">Sito</a>':'')+'</div></div>'
+      +(st.fisso?'<a class="btn" href="'+esc(telHref(st.fisso))+'">'+TEL_ICO+' Fisso '+esc(st.fisso)+'</a>':'')+(a.web?'<a class="btn mini" href="'+esc(/^https?:/.test(a.web)?a.web:"https://"+a.web)+'" target="_blank" rel="noopener">Sito</a>':'')+'</div></div>'
       +(typeof pqMini==="function"?pqMini(t.aid):''));
   }
   if(!a&&t.att&&(t.att.company_name||t.att.person_email)){
@@ -1787,7 +1789,7 @@ function renderTaskCard(id){
   if(ro) h+='<div class="banner">Sola lettura'+(S.realOwner?': sei in “Vedi come”. Esci da “Vedi come” per modificare.':'.')+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><span class="lbl">Task'+(t.fatto?' · fatto':'')+'</span></div><h1 style="margin:0">'+esc(t.testo||"Task")+'</h1><div>'+whoTag(t.by)+'</div>';
   h+='<div class="facts mini muted">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span> ':'')+'per <b>'+esc(t.by===S.uid?"te":who(t.by))+'</b>'+(t.assegnatoDa?' · assegnato da '+esc(who(t.assegnatoDa)):'')+(t.creato?' · creato il '+esc(fmtDT(t.creato)):'')+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div>';
-  if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">📞 '+esc(t.tel)+'</a>':'')+'</div>';
+  if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">'+TEL_ICO+' '+esc(t.tel)+'</a>':'')+'</div>';
   h+=taskInfo(t)+'</div>';
   h+=taskCtxHTML(t,c,a);
   const dis=ro?' disabled':'';
@@ -1877,7 +1879,7 @@ function wireCPick(inp,tel,em,prev,onFill){
 function taskInfo(t){
   const bits=[];
   if(t.chi) bits.push('👤 '+esc(t.chi));
-  if(t.tel) bits.push('<a href="'+esc(telHref(t.tel))+'">📞 '+esc(t.tel)+'</a>');
+  if(t.tel) bits.push('<a href="'+esc(telHref(t.tel))+'">'+TEL_ICO+' '+esc(t.tel)+'</a>');
   if(t.em) bits.push('<a href="'+esc(mailHref(t.em,""))+'" target="_blank" rel="noopener">✉ '+esc(t.em)+'</a>');
   let h=bits.length?'<div class="tinfo">'+bits.join("")+'</div>':"";
   if(t.nota) h+='<p class="tnota mini muted">📝 '+esc(String(t.nota).replace(/\s*\n\s*/g," "))+'</p>';
@@ -2096,7 +2098,7 @@ function renderLavora(tid){
   for(const c of visible){
     const s=S.stato.get(c.id)||{}; const blocked=camp&&noCampOf(c.id)[camp];
     h+='<div class="dc'+(isPrio(c)?' prio':'')+(c.id===st.cid?' on':'')+(blocked||isSopp(c.id)?' dim':'')+'" data-cid="'+esc(c.id)+'"><div class="dcn"><b>'+esc(nome(c))+'</b> '+ruoliTag(c)+(c.nuovo?' <span class="tipo t-contatto">nuovo</span>':'')+'<div class="mini muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div><div class="mini">'+pillC(stC(c.id))+(s.tentativi?' <span class="muted">'+s.tentativi+' chiamate</span>':'')+' '+noCampTxt(c.id)+'</div></div>'
-      +(c.tel?'<a class="btn pri dcall" href="'+esc(telHref(c.tel))+'" data-call="'+esc(c.id)+'">📞 '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')+'</div>';
+      +(c.tel?'<a class="btn pri dcall" href="'+esc(telHref(c.tel))+'" data-call="'+esc(c.id)+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')+'</div>';
   }
   h+='</div>';
   h+='<div class="pager"><button class="btn mini" id="dNewT">'+(st.showNew?'Chiudi nuovo contatto':'+ Nuovo contatto')+'</button>'+(sel?'<button class="btn mini'+(st.sopConfirm?' bad':'')+'" id="dSop">'+(st.sopConfirm?'Confermi? Sopprimi '+esc(nome(sel)):'🚫 Sopprimi contatto')+'</button>':'')+(sel&&sel.tel?'<button class="btn mini" id="dQR">QR per il cellulare</button>':'')+demoBtn()+'</div>';
@@ -2308,7 +2310,7 @@ function demoDetail(d){
   const c=d.contatto||{}; const can=S.canWrite&&(S.isOwner||!d.sdr||d.sdr===S.uid);
   const when=d.meetingAt?new Date(d.meetingAt).toLocaleString("it-IT",{timeZone:"Europe/Rome",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):(d.meeting?fmtD(d.meeting):"");
   let h='<div class="ddbox"><div class="ddgrid"><div><div class="lbl">Demo</div><div><b>'+esc(when||"data da definire")+'</b>'+(d.meetingPrec?' <span class="muted mini">(prima era il '+esc(fmtD(d.meetingPrec))+')</span>':'')+'</div><div class="mini muted">'+esc([(d.prodotti||[]).join(", "),d.source,d.stage,d.outcome].filter(Boolean).join(" · "))+'</div><div class="mini">AE '+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</div></div>';
-  h+='<div><div class="lbl">Contatto</div><div><b>'+esc(c.nome||"—")+'</b>'+(d.cid&&S.byId.has(d.cid)?' · <a href="#c-'+esc(d.cid)+'">scheda</a>':'')+'</div>'+(c.tel?'<div><a href="'+esc(telHref(c.tel))+'"'+(d.cid?' data-call="'+esc(d.cid)+'"':'')+'>📞 '+esc(c.tel)+'</a></div>':'')+(c.email?'<div><a href="mailto:'+esc(c.email)+'">✉ '+esc(c.email)+'</a></div>':'')+'</div></div>';
+  h+='<div><div class="lbl">Contatto</div><div><b>'+esc(c.nome||"—")+'</b>'+(d.cid&&S.byId.has(d.cid)?' · <a href="#c-'+esc(d.cid)+'">scheda</a>':'')+'</div>'+(c.tel?'<div><a href="'+esc(telHref(c.tel))+'"'+(d.cid?' data-call="'+esc(d.cid)+'"':'')+'>'+TEL_ICO+' '+esc(c.tel)+'</a></div>':'')+(c.email?'<div><a href="mailto:'+esc(c.email)+'">✉ '+esc(c.email)+'</a></div>':'')+'</div></div>';
   const notes=d.note||[];
   h+='<div class="lbl" style="margin-top:10px">Note da Calic e Attio</div>'+(notes.length?'<div class="notes">'+notes.map(n=>'<div class="note-r"><div class="nh"><b>'+esc(n.at?fmtDT(n.at):"")+'</b><span>'+esc(n.title||"")+'</span></div><div class="nt">'+esc(n.content||"")+'</div></div>').join("")+'</div>':'<div class="muted mini">Nessuna nota ancora: arrivano col prossimo giro di sync.</div>');
   const es=(d.esitiSdr||[]).slice().reverse();
@@ -2692,7 +2694,7 @@ function renderAccount(){
   h+='<div><button class="btn pri" id="prSave">Salva profilo</button></div></div>';
   { let tema=temaOra();
     h+='<div class="panel" style="margin-top:12px"><div class="lbl">Aspetto</div><label style="display:flex;gap:10px;align-items:center;margin-top:8px">Tema <select id="prTema"><option value="light"'+(tema==="light"?" selected":"")+'>Chiaro</option><option value="dark"'+(tema==="dark"?" selected":"")+'>Scuro</option></select></label></div>'; }
-  if(PONTE_APP) h+=(S.me&&S.me.role==="superadmin")?'<div class="panel" style="margin-top:12px"><div class="lbl">Chiamate del telefono</div><div class="mini muted" style="margin:6px 0 10px">L\'app manda a Ponte le chiamate fatte da questo telefono, con la durata. Qui vedi lo stato degli invii e i permessi.</div><a class="btn" href="/app/chiamate">📞 Apri le impostazioni delle chiamate</a></div>':'<div class="panel" style="margin-top:12px"><a class="btn" href="/app/associa">📱 Associa questo telefono</a></div>';
+  if(PONTE_APP) h+=(S.me&&S.me.role==="superadmin")?'<div class="panel" style="margin-top:12px"><div class="lbl">Chiamate del telefono</div><div class="mini muted" style="margin:6px 0 10px">L\'app manda a Ponte le chiamate fatte da questo telefono, con la durata. Qui vedi lo stato degli invii e i permessi.</div><a class="btn" href="/app/chiamate">'+TEL_ICO+' Apri le impostazioni delle chiamate</a></div>':'<div class="panel" style="margin-top:12px"><a class="btn" href="/app/associa">📱 Associa questo telefono</a></div>';
   h+='<details class="more"><summary>Cambia password</summary><div class="stack" style="max-width:420px">';
   h+='<input type="password" id="pOld" placeholder="Password attuale" autocomplete="current-password">';
   h+='<input type="password" id="pNew" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
@@ -3261,7 +3263,7 @@ function openPad(){
   document.querySelectorAll(".modal.pad").forEach(m=>m.remove());
   const m=document.createElement("div"); m.className="modal pad"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Tastierino");
   const keys=["1","2","3","4","5","6","7","8","9","+","0","⌫"];
-  m.innerHTML='<div class="box" style="max-width:288px;padding:18px 24px;align-items:stretch"><div class="mh" style="display:flex;justify-content:space-between;align-items:center"><h2>Tastierino</h2><button class="btn mini" id="padX" aria-label="Chiudi">✕</button></div><input id="padNum" inputmode="tel" placeholder="Numero da chiamare" style="font-size:22px;text-align:center;letter-spacing:1px"><div id="padHit" class="mini muted" style="min-height:18px;text-align:center"></div><div style="display:grid;grid-template-columns:repeat(3,72px);grid-auto-rows:72px;gap:12px;justify-content:center;margin:6px 0">'+keys.map(k=>'<button type="button" class="btn" data-pk="'+k+'" style="font-size:28px;width:72px;height:72px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:12px">'+k+'</button>').join("")+'</div><a class="btn pri callbtn" id="padCall" href="#" style="text-align:center;margin-top:6px;width:100%;height:56px;font-size:18px">📞 Chiama</a></div>';
+  m.innerHTML='<div class="box" style="max-width:288px;padding:18px 24px;align-items:stretch"><div class="mh" style="display:flex;justify-content:space-between;align-items:center"><h2>Tastierino</h2><button class="btn mini" id="padX" aria-label="Chiudi">✕</button></div><input id="padNum" inputmode="tel" placeholder="Numero da chiamare" style="font-size:22px;text-align:center;letter-spacing:1px"><div id="padHit" class="mini muted" style="min-height:18px;text-align:center"></div><div style="display:grid;grid-template-columns:repeat(3,72px);grid-auto-rows:72px;gap:12px;justify-content:center;margin:6px 0">'+keys.map(k=>'<button type="button" class="btn" data-pk="'+k+'" style="font-size:28px;width:72px;height:72px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:12px">'+k+'</button>').join("")+'</div><a class="btn pri callbtn" id="padCall" href="#" style="text-align:center;margin-top:6px;width:100%;height:56px;font-size:18px">'+TEL_ICO+' Chiama</a></div>';
   document.body.appendChild(m);
   const inp=m.querySelector("#padNum"), hit=m.querySelector("#padHit"), call=m.querySelector("#padCall");
   const upd=()=>{ const v=inp.value.replace(/[^\d+ ]/g,""); if(v!==inp.value) inp.value=v; const n=v.replace(/\s/g,"");
