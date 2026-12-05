@@ -351,11 +351,12 @@ nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
 a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-decoration:underline;color:var(--accent)}
 .tctx{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft)}.tctx:first-of-type{border-top:0}.tctx a b{color:var(--fg)}
 .whotag{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 2px;margin-right:8px;border-radius:999px;background:var(--brand);color:#fff;font-size:12px;font-weight:700;line-height:22px;vertical-align:middle}.whotag i{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.25);font-size:10px}.whotag.me{background:var(--accent)}
+.tscroll{overflow:auto}.rtab{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}.rtab th,.rtab td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);white-space:nowrap;vertical-align:middle}.rtab th{color:var(--muted);font-weight:600;font-size:12px}.rtab .pubbar{margin-top:4px}
 </style>
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#risultati" id="t-risultati">Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><button type="button" id="temaBtn" class="btn mini" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro" style="padding:5px 10px">🌙</button><button type="button" id="padBtn" class="btn mini" title="Tastierino: chiama un numero libero" aria-label="Tastierino" style="padding:5px 10px">⌨️<span class="padlab"> Tastierino</span></button><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none"><span id="phoneSt">📱</span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
@@ -560,6 +561,7 @@ function render(force){
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
   if(r==="aziende") return renderAziende();
   if(r==="contatti"||r==="lista") return renderContatti();
+  if(r==="risultati") return renderRisultati();
   if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
@@ -1302,6 +1304,92 @@ function adminReport(){
   return {h,from,to};
 }
 
+// ---------- Risultati: goal sulle demo svolte, giorni lavorati (almeno N chiamate) e bonus ----------
+function goalCfg(){ const g=S.config.get("goal")||{}; return {demo:Number.isFinite(+g.demo)?+g.demo:20,per:g.per||{},minCall:Number.isFinite(+g.minCall)&&+g.minCall>0?+g.minCall:50,euroGiorno:+g.euroGiorno||0,euroExtra:+g.euroExtra||0}; }
+function goalOf(uid){ const g=goalCfg(); return Number.isFinite(+g.per[uid])&&g.per[uid]!==""?+g.per[uid]:g.demo; }
+function demoRecuperata(d,inM){ const st=d.storia||[]; for(let i=1;i<st.length;i++){ if(/saltata|annullata|riprogrammare/.test(st[i-1].stato)&&/attiva|fatta/.test(st[i].stato)&&inM(dayOf(st[i].at))) return true; } return false; }
+function risultatiDi(uid,mese){
+  const g=goalCfg(); const inM=d=>!!d&&d.slice(0,7)===mese;
+  const dm=[...(S.demo||new Map()).values()].filter(d=>d.sdr===uid);
+  const prese=dm.filter(d=>d.creata&&inM(dayOf(d.creata)));
+  const svolte=dm.filter(d=>d.stato==="fatta"&&inM(d.meeting||dayOf(d.statoAt||d.creata)));
+  const annullate=dm.filter(d=>d.stato==="annullata"&&inM(dayOf(d.statoAt||d.creata)));
+  const rifissare=dm.filter(d=>(d.stato==="saltata"||d.stato==="riprogrammare")&&inM(dayOf(d.statoAt||d.creata)));
+  const recuperate=dm.filter(d=>demoRecuperata(d,inM));
+  const inProg=dm.filter(d=>d.stato==="attiva"||d.stato==="verificare");
+  const perDay=new Map();
+  for(const ev of allEvents()){ if(ev.by!==uid||!isCall(ev)) continue; const day=dayOf(ev.at); if(!inM(day)) continue; perDay.set(day,(perDay.get(day)||0)+1); }
+  const lavorati=[...perDay.values()].filter(n=>n>=g.minCall).length;
+  const tm=(S.team||[]).find(x=>x.id===uid)||{}; const previsti=giorniMese({giorni:tm.giorni},mese)||1;
+  const goal=goalOf(uid), alGiorno=goal/previsti, goalLav=Math.ceil(alGiorno*lavorati-1e-9);
+  const ok=svolte.length>=goalLav&&lavorati>0;
+  const bonus=ok?g.euroGiorno*lavorati+g.euroExtra*Math.max(0,svolte.length-goalLav):0;
+  return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall};
+}
+function meseLab(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}); }
+function renderRisultati(){
+  const R=S.ris||(S.ris={mese:today().slice(0,7),uid:""});
+  const sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
+  const uid=S.isOwner?(R.uid||"all"):S.uid;
+  const mesi=[]; { const d=new Date(); for(let i=0;i<6;i++){ const x=new Date(d.getFullYear(),d.getMonth()-i,1); mesi.push(ymd(x).slice(0,7)); } }
+  let h='<div class="stack"><div class="toolbar"><h1>Risultati</h1><span class="sp"></span><select id="risM" style="width:auto">'+mesi.map(m=>'<option value="'+m+'"'+(m===R.mese?' selected':'')+'>'+esc(meseLab(m))+'</option>').join("")+'</select>'
+    +(S.isOwner?'<select id="risU" style="width:auto"><option value="all">Tutti gli SDR</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select>':'')+'</div>';
+  const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
+  if(uid==="all"){
+    const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
+    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal</th><th>Prese</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
+      +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goalLav+' <span class="muted mini">(mese '+r.goal+')</span>'+progBar(r.svolte.length,r.goalLav)+'</td><td>'+r.prese.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+'</td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
+    if(S.isOwner) h+=goalSettingsHTML(sdrs);
+    h+='</div>'; app.innerHTML=h; wireRis(); return;
+  }
+  const r=risultatiDi(uid,R.mese);
+  const oggi=today(), cOggi=r.perDay.get(oggi)||0;
+  h+='<div class="kpis">'
+    +kpiBox("Demo svolte",r.svolte.length+' / '+r.goalLav,"goal sui "+r.lavorati+" giorni lavorati (mese: "+r.goal+")",true)
+    +kpiBox("Demo prese",r.prese.length,"nel mese")
+    +kpiBox("Giorni lavorati",r.lavorati+' / '+r.previsti,"con almeno "+r.minCall+" chiamate")
+    +kpiBox("Bonus maturato",r.ok?E(r.bonus):"—",r.ok?"goal raggiunto":"mancano "+Math.max(0,r.goalLav-r.svolte.length)+" demo svolte")+'</div>';
+  if(R.mese===oggi.slice(0,7)) h+='<div class="panel stack"><h2>Oggi</h2><div class="pubcov">'
+    +'<div><div class="lbl">Chiamate</div><b>'+cOggi+'</b> <span class="muted">/ '+r.minCall+'</span>'+progBar(cOggi,r.minCall)+'</div>'
+    +'<div><div class="lbl">Demo svolte al giorno (goal)</div><b>'+N(r.alGiorno)+'</b></div>'
+    +'<div><div class="lbl">Ritmo del mese</div><b>'+N(r.lavorati?r.svolte.length/r.lavorati:0)+'</b> <span class="muted">svolte per giorno lavorato</span></div></div></div>';
+  const rec=[...r.dm].filter(d=>d.stato==="annullata"||d.stato==="saltata"||d.stato==="riprogrammare").sort((a,b)=>(b.statoAt||"").localeCompare(a.statoAt||""));
+  h+='<div class="panel stack"><div class="sec-t"><h2>Da recuperare</h2><span class="muted mini">annullate, no show e da riprogrammare: rifissale con Calic</span></div>'
+    +(rec.length?'<div class="list">'+rec.slice(0,50).map(d=>'<div class="item" style="grid-template-columns:1fr auto auto;align-items:center"><span><span class="nm">'+esc(d.azienda||d.nome)+'</span><span class="sub" style="display:block">'+demoPill(d)+(d.meeting?' era il '+esc(fmtD(d.meeting)):'')+(d.contatto&&d.contatto.nome?' · '+esc(d.contatto.nome):'')+(d.contatto&&d.contatto.tel?' · <a href="'+esc(telHref(d.contatto.tel))+'">📞 '+esc(d.contatto.tel)+'</a>':'')+'</span></span>'+(d.aid?'<a class="btn mini" href="#a-'+esc(d.aid)+'">Scheda</a>':'')+'<a class="btn mini pri" href="'+esc(DEMO_URL)+'" target="_blank" rel="noopener" data-rifissa="'+esc(d.deal_id||"")+'">Rifissa</a></div>').join("")+'</div>':'<div class="muted">Niente da recuperare 👍</div>')+'</div>';
+  // giorno per giorno
+  const [y,m]=R.mese.split("-").map(Number); const days=[]; for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d.setDate(d.getDate()+1)){ const k=ymd(d); if(k>oggi) break; days.push(k); }
+  const byDay=(arr,f)=>{ const mp=new Map(); for(const d of arr){ const k=f(d); if(k) mp.set(k,(mp.get(k)||0)+1); } return mp; };
+  const pD=byDay(r.prese,d=>dayOf(d.creata)), sD=byDay(r.svolte,d=>d.meeting||dayOf(d.statoAt||d.creata));
+  let cum=0;
+  h+='<div class="panel stack"><h2>Giorno per giorno</h2><div class="tscroll"><table class="rtab"><thead><tr><th>Giorno</th><th>Chiamate</th><th>Lavorato</th><th>Demo prese</th><th>Demo svolte</th><th>Svolte nel mese / goal</th></tr></thead><tbody>'
+    +days.map(k=>{ const c=r.perDay.get(k)||0, lav=c>=r.minCall; cum+=sD.get(k)||0; return '<tr><td>'+esc(fmtD(k))+'</td><td>'+c+'</td><td>'+(lav?'✓':'<span class="muted">—</span>')+'</td><td>'+(pD.get(k)||0)+'</td><td>'+(sD.get(k)||0)+'</td><td>'+cum+' / '+r.goal+'</td></tr>'; }).reverse().join("")+'</tbody></table></div></div>';
+  h+='</div>'; app.innerHTML=h; wireRis();
+}
+function progBar(n,tot){ const p=tot?Math.min(100,100*n/tot):0; return '<span class="pubbar" style="max-width:160px"><i style="width:'+p+'%;background:'+(p>=100?'var(--good)':'var(--brand)')+'"></i></span>'; }
+function kpiBox(l,v,s,hi){ return '<div class="kpi'+(hi?' hi':'')+'"><div class="lbl">'+esc(l)+'</div><div class="n">'+esc(String(v))+'</div><div class="mini">'+esc(s||"")+'</div></div>'; }
+function goalSettingsHTML(sdrs){
+  const g=goalCfg();
+  return '<div class="panel stack"><div class="sec-t"><h2>Goal e bonus</h2><span class="muted mini">il goal del mese si riproporziona sui giorni lavorati</span></div><div class="anag-ed">'
+    +'<label class="lbl">Goal demo svolte al mese (per tutti)<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
+    +'<label class="lbl">Chiamate per contare il giorno come lavorato<input type="number" min="1" id="gMin" value="'+g.minCall+'"></label>'
+    +'<label class="lbl">Bonus per giorno lavorato, se il goal è raggiunto (€)<input type="number" min="0" id="gEG" value="'+g.euroGiorno+'"></label>'
+    +'<label class="lbl">Bonus per ogni demo svolta oltre il goal (€)<input type="number" min="0" id="gEX" value="'+g.euroExtra+'"></label>'
+    +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = per tutti)<input type="number" min="0" data-gper="'+esc(t.id)+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
+    +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Esempio: goal 20 al mese con 20 giorni previsti = 1 demo svolta per giorno lavorato. Chi lavora 15 giorni (almeno '+g.minCall+' chiamate) deve fare 15 demo svolte; il bonus è 15 × bonus al giorno + l\'extra per ogni demo in più. I giorni previsti di ognuno vengono dal suo profilo.</div></div>';
+}
+function wireRis(){
+  const R=S.ris;
+  const m=$("#risM"); if(m) m.addEventListener("change",()=>{ R.mese=m.value; renderRisultati(); });
+  const u=$("#risU"); if(u) u.addEventListener("change",()=>{ R.uid=u.value; renderRisultati(); });
+  app.querySelectorAll("[data-risu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.risu; renderRisultati(); }));
+  app.querySelectorAll("[data-rifissa]").forEach(a=>a.addEventListener("click",()=>{ const d=S.demo&&S.demo.get("d_"+a.dataset.rifissa); if(!d) return; const txt=[d.contatto&&d.contatto.nome,d.azienda,d.contatto&&d.contatto.email,d.contatto&&d.contatto.tel,(d.prodotti||[])[0]?"Prodotto: "+d.prodotti[0]:""].filter(Boolean).join("\n"); try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati copiati: incollali in Calic")).catch(()=>{}); }catch(e){} }));
+  const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
+    const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
+    const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
+    const doc={demo:num("gDemo",20),minCall:Math.max(1,num("gMin",50)),euroGiorno:num("gEG",0),euroExtra:num("gEX",0),per,at:new Date().toISOString(),by:S.uid};
+    try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); renderRisultati(); }catch(e){ failSave(e); }
+  });
+}
 function renderReport(){
   const day=S.repDay||today();
   const r=buildReport(day);

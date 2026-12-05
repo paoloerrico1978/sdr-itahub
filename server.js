@@ -264,8 +264,8 @@ app.get("/api/people", needUser, wrap(async (req, res) => {
 
 // Squadra: nomi e ruoli di tutti (per filtri e assegnazioni)
 app.get("/api/team", needUser, wrap(async (req, res) => {
-  const { rows } = await pool.query("SELECT id,name,username,role,active FROM users ORDER BY name");
-  res.json(rows.map(r => ({ id: "u" + r.id, name: r.name, username: r.username, role: r.role, active: r.active })));
+  const { rows } = await pool.query("SELECT id,name,username,role,active,profilo->'giorni' AS giorni FROM users ORDER BY name");
+  res.json(rows.map(r => ({ id: "u" + r.id, name: r.name, username: r.username, role: r.role, active: r.active, giorni: r.giorni || null })));
 }));
 
 // Assegna (o libera, con uid null) un gruppo di aziende

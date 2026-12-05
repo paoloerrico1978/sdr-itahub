@@ -186,10 +186,10 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       await putDoc("demo", id, doc); nd++;
       if (d.company_id && aid) await saveLink("company", aid, d.company_id);
       // No show o da riprogrammare: task per l'SDR che l'aveva presa (uno per esito)
-      if ((doc.stato === "saltata" || doc.stato === "riprogrammare") && sdr) {
+      if ((doc.stato === "saltata" || doc.stato === "riprogrammare" || doc.stato === "annullata") && sdr) {
         const tid = "noshow_" + id + "_" + String(doc.meeting || "").replace(/-/g, "");
         const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
-        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: (doc.stato === "saltata" ? "No show: riprogrammare la demo · " : "Demo da riprogrammare · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++; }
+        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: (doc.stato === "saltata" ? "No show: riprogrammare la demo · " : doc.stato === "annullata" ? "Demo annullata: prova a recuperarla · " : "Demo da riprogrammare · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++; }
       }
     }
     const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id));
