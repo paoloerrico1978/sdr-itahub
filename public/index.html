@@ -348,6 +348,7 @@ nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
 .pubcov{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.pubcov b{font-size:20px}
 .pubbar{display:block;height:6px;border-radius:99px;background:var(--line-soft);overflow:hidden;margin-top:6px}.pubbar i{display:block;height:100%;background:var(--brand)}
 .pubtab{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}.pubtab>div{display:grid;grid-template-columns:minmax(0,1.2fr) 2fr auto;gap:10px;align-items:center;font-size:var(--fs-sm)}.pubtab .pubbar{margin:0}
+a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-decoration:underline;color:var(--accent)}
 </style>
 
 <header class="top"><div class="in">
@@ -518,7 +519,7 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 
 function render(force){
   const r=route();
-  const tab = r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
+  const tab = r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
   ["oggi","task","demo","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
@@ -541,6 +542,7 @@ function render(force){
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
   if(r==="task") return renderTaskPage();
+  if(r.startsWith("t-")) return renderTaskCard(r.slice(2));
   if(r==="lavora"||r.startsWith("lavora/")) return renderLavora(r.slice(7));
   return renderDash();
 }
@@ -1525,7 +1527,7 @@ function taskRow(id,t,showC){
   const day=today(); const late=!t.fatto&&t.giorno<day;
   const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+({mattina:"in mattinata",pomeriggio:"nel pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.daIeri&&t.giornoOrig&&!t.fatto?" · rimesso in gioco (era del "+fmtD(t.giornoOrig)+")":"");
   const link=taskLink(t);
-  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
+  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+'<a href="#t-'+esc(id)+'" class="tlink" title="Apri la scheda del task">'+esc(t.testo)+'</a>'+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
     +taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
     +'<div class="meta">'+(/^imp(ric|az)_/.test(id)?'dal file importato'+(t.by!==S.uid?' · per '+esc(who(t.by)):''):t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
@@ -1562,6 +1564,68 @@ function wireTaskEdit(){
     catch(e){ failSave(e); }
   });
   f.querySelectorAll("input").forEach(el=>el.addEventListener("keydown",e=>{ if(e.key==="Enter") $("#teSave").click(); if(e.key==="Escape") $("#teX").click(); }));
+}
+// ---------- Scheda task: si apre da Task, tutti i campi modificabili (assegnatario solo admin) ----------
+function renderTaskCard(id){
+  const t=allTasks().get(id);
+  if(!t){ app.innerHTML='<div class="stack"><div class="toolbar"><a class="btn" href="#task">← Task</a></div><div class="panel muted">Task non trovato (forse chiuso da più di 7 giorni).</div></div>'; return; }
+  resolveNames([t.by,t.assegnatoDa].filter(Boolean));
+  const ro=!S.canWrite; const D=S.tcDraft&&S.tcDraft.id===id?S.tcDraft:(S.tcDraft={id});
+  const v=(k,def)=>D[k]!=null?D[k]:def;
+  const c=t.cid?S.byId.get(t.cid):null, a=t.aid?S.az.get(t.aid):null;
+  const tipo=v("tipo",tipoOf(t)), mom=v("momento",t.ora?"":(t.momento||"mattina"));
+  let h='<div class="stack"><div class="toolbar"><a class="btn" href="#task">← Task</a><span class="sp"></span>'+(!t.fatto&&t.giorno<=today()?'<a class="btn pri" href="'+esc(planHref(id))+'">Lavora ▶</a>':'')+'</div>';
+  if(ro) h+='<div class="banner">Sola lettura'+(S.realOwner?': sei in “Vedi come”. Esci da “Vedi come” per modificare.':'.')+'</div>';
+  h+='<div class="panel stack"><div class="sec-t"><span class="lbl">Task'+(t.fatto?' · fatto':'')+'</span></div><h1 style="margin:0">'+esc(t.testo||"Task")+'</h1>';
+  h+='<div class="facts mini muted">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span> ':'')+'per <b>'+esc(t.by===S.uid?"te":who(t.by))+'</b>'+(t.assegnatoDa?' · assegnato da '+esc(who(t.assegnatoDa)):'')+(t.creato?' · creato il '+esc(fmtDT(t.creato)):'')+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div>';
+  if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">📞 '+esc(t.tel)+'</a>':'')+'</div>';
+  h+=taskInfo(t)+'</div>';
+  const dis=ro?' disabled':'';
+  h+='<div class="panel stack"><h2>Modifica</h2><div class="anag-ed">'
+    +'<label class="lbl" style="grid-column:1/-1">Motivazione<input id="tcTxt" maxlength="300" value="'+esc(v("testo",t.testo||""))+'"'+dis+'></label>'
+    +'<label class="lbl">Tipo<select id="tcTipo"'+dis+'>'+TIPI.map(([k,l])=>'<option value="'+k+'"'+(k===tipo?' selected':'')+'>'+esc(l)+'</option>').join("")+'</select></label>'
+    +'<label class="lbl">Campagna<select id="tcCamp"'+dis+'><option value="">Nessuna</option>'+campagne().map(x=>'<option'+(x===v("campagna",t.campagna||"")?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select></label>'
+    +'<label class="lbl">Giorno<input type="date" id="tcDay" value="'+esc(v("giorno",t.giorno||today()))+'"'+dis+'></label>'
+    +'<label class="lbl">Ora (facoltativa)<input type="time" id="tcOra" value="'+esc(v("ora",t.ora||""))+'"'+dis+'></label>'
+    +'<label class="lbl">Senza ora<select id="tcMom"'+dis+'><option value="mattina"'+(mom==="mattina"?' selected':'')+'>In mattinata</option><option value="pomeriggio"'+(mom==="pomeriggio"?' selected':'')+'>Nel pomeriggio</option><option value=""'+(mom===""?' selected':'')+'>In giornata</option></select></label>'
+    +(S.isOwner?'<label class="lbl">Assegnato a<select id="tcBy"'+dis+'>'+ownerOpts(false).replace('value="'+esc(v("by",t.by||""))+'"','value="'+esc(v("by",t.by||""))+'" selected')+'</select></label>':'')
+    +'<label class="lbl">Contatto<input id="tcChi" list="tcCList" maxlength="160" value="'+esc(v("chi",t.chi||(c?cLabel(c):"")))+'" placeholder="Scrivi o scegli dalla lista"'+dis+'></label><datalist id="tcCList"></datalist>'
+    +'<label class="lbl">Numero<input id="tcTel" maxlength="40" inputmode="tel" value="'+esc(v("tel",t.tel||""))+'"'+dis+'></label>'
+    +'<label class="lbl">Email<input id="tcEm" maxlength="120" inputmode="email" value="'+esc(v("em",t.em||""))+'"'+dis+'></label>'
+    +'</div><div class="tprev" id="tcPrev"></div>';
+  if(!ro) h+='<div class="adm-row"><button class="btn pri" id="tcSave">Salva</button><button class="btn" id="tcDone">'+(t.fatto?'Riapri il task':'✓ Segna come fatto')+'</button></div>';
+  h+='</div></div>';
+  app.innerHTML=h;
+  if(ro) return;
+  const map={tcTxt:"testo",tcTipo:"tipo",tcCamp:"campagna",tcDay:"giorno",tcOra:"ora",tcMom:"momento",tcBy:"by",tcChi:"chi",tcTel:"tel",tcEm:"em"};
+  for(const [el,k] of Object.entries(map)){ const n=$("#"+el); if(n) n.addEventListener(n.tagName==="SELECT"||n.type==="date"||n.type==="time"?"change":"input",()=>D[k]=n.value); }
+  $("#tcChi").addEventListener("focus",()=>fillCList($("#tcCList")),{once:true});
+  wireCPick($("#tcChi"),$("#tcTel"),$("#tcEm"),$("#tcPrev"),()=>{ D.tel=$("#tcTel").value; D.em=$("#tcEm").value; });
+  $("#tcSave").addEventListener("click",async ev=>{
+    const testo=$("#tcTxt").value.trim(); if(!testo){ toast("Scrivi la motivazione"); return; }
+    const giorno=$("#tcDay").value; if(!/^\d{4}-\d{2}-\d{2}$/.test(giorno)){ toast("Scegli il giorno"); return; }
+    const tel=$("#tcTel").value.trim().slice(0,40); const emRaw=$("#tcEm").value.trim(); const em=cleanEm(emRaw);
+    if(emRaw&&!em){ toast("Email non valida"); return; }
+    if(tel&&tel.replace(/\D/g,"").length<5){ toast("Numero non valido"); return; }
+    const ora=$("#tcOra").value||"";
+    const upd={testo:testo.slice(0,300),tipo:$("#tcTipo").value,campagna:$("#tcCamp").value,giorno,ora,momento:ora?(ora<"13:00"?"mattina":"pomeriggio"):$("#tcMom").value,tel,em};
+    if(giorno!==t.giorno){ upd.daIeri=false; upd.giornoOrig=""; }
+    const by=$("#tcBy"); if(by&&by.value&&by.value!==t.by){ upd.by=by.value; upd.assegnatoDa=S.uid; }
+    const chiV=$("#tcChi").value.trim(); const cur=t.cid?S.byId.get(t.cid):null;
+    if(!chiV){ upd.chi=""; if(t.cid&&t.aid) upd.cid=""; }
+    else if(cur&&chiV===cLabel(cur)) upd.chi="";
+    else { const fc=findCByLabel(chiV); if(fc){ upd.cid=fc.id; upd.chi=""; if(!t.aid&&fc.aid) upd.aid=fc.aid; } else { upd.chi=chiV.slice(0,160); if(t.cid){ upd.cid=""; if(!t.aid&&cur&&cur.aid) upd.aid=cur.aid; } } }
+    ev.target.disabled=true;
+    try{ await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); if(S.taskOpen.has(id)) Object.assign(S.taskOpen.get(id),upd); S.tcDraft=null; toast("Task aggiornato"); render(true); }
+    catch(e){ ev.target.disabled=false; failSave(e); }
+  });
+  $("#tcDone").addEventListener("click",async ev=>{
+    ev.target.disabled=true;
+    try{ if(t.fatto){ const upd={fatto:false,fattoAt:"",fattoDa:null}; await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); toast("Task riaperto"); }
+      else { await closeTask(id); toast("Task fatto"); }
+      render(true); }
+    catch(e){ ev.target.disabled=false; failSave(e); }
+  });
 }
 function sortTasks(arr){ return arr.sort((a,b)=>(a[1].fatto?1:0)-(b[1].fatto?1:0)||a[1].giorno.localeCompare(b[1].giorno)||(a[1].ora||"99").localeCompare(b[1].ora||"99")); }
 function taskForm(ref){

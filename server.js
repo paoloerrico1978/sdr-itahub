@@ -806,7 +806,16 @@ async function tmAudience(method, path, body) {
   if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Arricchitore non attivo: manca la chiave TARGETMAIL_API_KEY su Railway", 503);
   const r = await fetch(TM_BASE + path, { method, headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
   const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
-  if (!r.ok) { const m = j && (Array.isArray(j.message) ? j.message.join(", ") : j.message); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : m === "AudienceSearchFilterRequired" ? "Scegli almeno una regione, provincia o settore" : "Arricchitore: " + (m || "errore " + r.status), r.status >= 500 ? 502 : r.status); }
+  if (!r.ok) {
+    const one = x => typeof x === "string" ? x : x && typeof x === "object" ? (x.message || x.error || (x.constraints && Object.values(x.constraints).join(", ")) || JSON.stringify(x).slice(0, 200)) : "";
+    const m = j ? (Array.isArray(j.message) ? j.message.map(one).join(", ") : one(j.message) || one(j.error)) : "";
+    console.error("[arricchitore]", method, path, r.status, txt.slice(0, 300));
+    const msg = r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida"
+      : m === "AudienceSearchFilterRequired" ? "Scegli almeno una regione o un settore"
+      : r.status >= 500 ? "L'Arricchitore non riesce a contare un pubblico così ampio: scegli almeno una regione e non tutte insieme (prova con meno regioni)"
+      : "Arricchitore: " + (m || "errore " + r.status);
+    throw aiErr(msg, r.status >= 500 ? 502 : r.status);
+  }
   return j;
 }
 const idList = v => (Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
