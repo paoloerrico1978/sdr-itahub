@@ -759,6 +759,89 @@ app.post("/api/arricchitore/dati", needAdmin, wrap(async (req, res) => {
     tmCache.set(vat, { t: Date.now(), tm }); res.json({ ok: true, tm });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
+// ---------- Arricchitore: ricerca per pubblico (audience-searches) ----------
+// Elenchi pubblici per tradurre gli id: regioni, province (zones), settori (categories), sottosettori. Senza chiave, paginati.
+const TM_ROOT = (process.env.TARGETMAIL_LISTS_URL || new URL(TM_BASE).origin).replace(/\/$/, "");
+let tmListe = null, tmListeAt = 0, tmListeP = null;
+function tmItems(j) {
+  if (Array.isArray(j)) return j;
+  if (!j || typeof j !== "object") return [];
+  for (const k of ["data", "items", "results", "rows", "list", "records"]) if (Array.isArray(j[k])) return j[k];
+  for (const v of Object.values(j)) if (Array.isArray(v) && v.length && typeof v[0] === "object") return v;
+  return [];
+}
+function tmPages(j) { if (!j || typeof j !== "object") return 1; const m = j.meta || j.pagination || j; return +(m.pageCount || m.totalPages || m.pages || m.last_page || 1) || 1; }
+function tmLi(o) {
+  const id = o.id != null ? o.id : (o.zoneId != null ? o.zoneId : o.categoryId);
+  const name = o.name || o.nome || o.title || o.label || o.description || "";
+  const out = { id: +id, name: String(name) };
+  const rid = o.regionId != null ? o.regionId : o.region_id != null ? o.region_id : o.region && typeof o.region === "object" ? o.region.id : null; if (rid != null) out.regionId = +rid;
+  const cid = o.categoryId != null ? o.categoryId : o.category_id != null ? o.category_id : o.category && typeof o.category === "object" ? o.category.id : null; if (cid != null) out.categoryId = +cid;
+  if (o.code || o.sigla || o.abbreviation) out.code = String(o.code || o.sigla || o.abbreviation);
+  return out;
+}
+async function tmLista(path) {
+  const all = [];
+  for (let page = 1; page <= 30; page++) {
+    const u = new URL(TM_ROOT + path); u.searchParams.set("limit", "100"); u.searchParams.set("page", String(page));
+    const r = await fetch(u, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw aiErr("Arricchitore: elenco " + path + " non disponibile (" + r.status + ")", 502);
+    const j = await r.json(); const it = tmItems(j).map(tmLi).filter(x => Number.isFinite(x.id)); all.push(...it);
+    if (page >= tmPages(j) || !it.length) break;
+  }
+  return all.sort((a, b) => a.name.localeCompare(b.name, "it"));
+}
+async function getTmListe() {
+  if (tmListe && Date.now() - tmListeAt < 24 * 3600000) return tmListe;
+  if (!tmListeP) tmListeP = (async () => {
+    const [regioni, province, settori, sottosettori] = await Promise.all(["/regions", "/zones", "/categories", "/subcategories"].map(tmLista));
+    tmListe = { regioni, province, settori, sottosettori }; tmListeAt = Date.now(); return tmListe;
+  })().finally(() => { tmListeP = null; });
+  return tmListeP;
+}
+app.get("/api/arricchitore/liste", needAdmin, wrap(async (req, res) => {
+  try { res.json(await getTmListe()); } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
+}));
+async function tmAudience(method, path, body) {
+  if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Arricchitore non attivo: manca la chiave TARGETMAIL_API_KEY su Railway", 503);
+  const r = await fetch(TM_BASE + path, { method, headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) { const m = j && (Array.isArray(j.message) ? j.message.join(", ") : j.message); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : m === "AudienceSearchFilterRequired" ? "Scegli almeno una regione, provincia o settore" : "Arricchitore: " + (m || "errore " + r.status), r.status >= 500 ? 502 : r.status); }
+  return j;
+}
+const idList = v => (Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
+app.post("/api/arricchitore/pubblico", needAdmin, wrap(async (req, res) => {
+  const b = req.body || {}, filters = {};
+  for (const k of ["regionIds", "zoneIds", "categoryIds", "subcategoryIds"]) { const l = idList(b[k]); if (l.length) filters[k] = l; }
+  if (!Object.keys(filters).length) return res.status(400).json({ error: "Scegli almeno una regione, provincia o settore" });
+  const name = String(b.name || "").trim().slice(0, 160);
+  try {
+    const r = await tmAudience("POST", "/audience-searches", Object.assign(name ? { name } : {}, { filters }));
+    const rec = { searchId: r.searchId, name: name || "", filters: r.filters || filters, totalCompanies: r.totalCompanies, coverage: r.coverage || {}, composition: r.composition || {}, countedAt: r.countedAt, by: req.user.id, byName: req.user.name || "", at: new Date().toISOString() };
+    if (rec.searchId != null) await putDoc("pubblici", String(rec.searchId), rec);
+    res.json(rec);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.get("/api/arricchitore/pubblici", needAdmin, wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='pubblici' AND NOT deleted ORDER BY updated_at DESC LIMIT 50");
+  res.json({ ricerche: rows.map(r => r.data) });
+}));
+app.get("/api/arricchitore/pubblico/:id", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id); if (!/^\d{1,12}$/.test(id)) return res.status(400).json({ error: "id" });
+  try {
+    const r = await tmAudience("GET", "/audience-searches/" + id);
+    const old = (await getDoc("pubblici", id)) || {};
+    const rec = Object.assign(old, { searchId: r.searchId, filters: r.filters, totalCompanies: r.totalCompanies, coverage: r.coverage || {}, composition: r.composition || {}, countedAt: r.countedAt });
+    await putDoc("pubblici", id, rec); res.json(rec);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+// verifica dal ponte (token bridge) che gli elenchi di zone e settori si leggano: solo conteggi ed esempi
+app.get("/api/bridge/tm-liste", wrap(async (req, res) => {
+  const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!t || got.length !== t.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(t))) return res.status(401).json({ error: "Token del ponte non valido" });
+  try { const L = await getTmListe(); const o = {}; for (const [k, v] of Object.entries(L)) o[k] = { n: v.length, esempi: v.slice(0, 4) }; res.json(o); }
+  catch (e) { res.status(502).json({ error: e.message }); }
+}));
 // prova della pre-qualifica dal ponte (token bridge): prepara e salva la pre-qualifica di un'azienda
 app.post("/api/bridge/prequal-test", wrap(async (req, res) => {
   const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");

@@ -341,6 +341,12 @@ header,.top{background:var(--bg)}
 nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
 .item.hl{outline-color:var(--brand)}
 .chip,.pill,.qb{border-radius:var(--r-pill)}
+.pubgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}@media (max-width:900px){.pubgrid{grid-template-columns:1fr 1fr}}@media (max-width:560px){.pubgrid{grid-template-columns:1fr}}
+.pubcol{display:flex;flex-direction:column;gap:8px;min-width:0}.publist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-ctl);padding:6px 10px;display:flex;flex-direction:column;gap:2px;background:var(--bg)}.publist label{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:var(--fs-sm);cursor:pointer}.publist input{width:auto;height:auto}
+.pill[data-pubx]{border:1px solid var(--line);cursor:pointer;background:var(--accent-soft);color:var(--fg)}
+.pubcov{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.pubcov b{font-size:20px}
+.pubbar{display:block;height:6px;border-radius:99px;background:var(--line-soft);overflow:hidden;margin-top:6px}.pubbar i{display:block;height:100%;background:var(--brand)}
+.pubtab{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}.pubtab>div{display:grid;grid-template-columns:minmax(0,1.2fr) 2fr auto;gap:10px;align-items:center;font-size:var(--fs-sm)}.pubtab .pubbar{margin:0}
 </style>
 
 <header class="top"><div class="in">
@@ -2087,7 +2093,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["pubblico","Arricchitore: ricerca per pubblico","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2192,6 +2198,7 @@ function adminExtraHTML(sub){
   h+=importLogHTML(S.adm.imports);
   }
   if(sub==="arricchitore") h+=arzHTML();
+  if(sub==="pubblico") h+='<div class="pubwrap stack">'+pubHTML()+'</div>';
   if(sub==="apollo") h+=apzHTML();
   if(sub==="squadra") h+=squadraHTML();
   if(sub==="attio"){
@@ -2216,7 +2223,7 @@ function adminExtraHTML(sub){
 let xlsxLib=null;
 function loadXLSX(){ if(window.XLSX) return Promise.resolve(); if(xlsxLib) return xlsxLib; xlsxLib=new Promise((res,rej)=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=res; s.onerror=()=>{xlsxLib=null;rej(new Error("non riesco a caricare il lettore Excel, riprova"));}; document.head.appendChild(s); }); return xlsxLib; }
 function wireAdminExtra(){
-  wireApz(); wireArz(); wireSquadra();
+  wireApz(); wireArz(); wirePub(); wireSquadra();
   app.querySelectorAll("[data-uinv]").forEach(b=>b.addEventListener("click",()=>inviteLink(S.adm.users.find(u=>String(u.id)===b.dataset.uinv),b)));
   app.querySelectorAll("[data-uedit]").forEach(b=>b.addEventListener("click",()=>editUser(S.adm.users.find(u=>String(u.id)===b.dataset.uedit))));
   const ua=$("#uAdd"); if(ua) ua.addEventListener("click",async()=>{
@@ -2745,6 +2752,83 @@ function wireSquadra(){
 
 // ---------- Arricchitore: nuove aziende (admin) ----------
 // Una riga per azienda: "nome", "nome; comune" o la P.IVA. Ogni ricerca dà fino a 5 risultati; si spuntano e si importano.
+// ---------- Admin › Arricchitore: ricerca per pubblico ----------
+const PUB_G=[["regionIds","regioni","Regioni"],["zoneIds","province","Province"],["categoryIds","settori","Settori"],["subcategoryIds","sottosettori","Sottosettori"]];
+function pubState(){ return S.pub||(S.pub={liste:null,lerr:"",lbusy:false,sel:{regionIds:[],zoneIds:[],categoryIds:[],subcategoryIds:[]},q:{},name:"",busy:false,err:"",res:null,saved:null}); }
+function pubName(lista,id){ const P=pubState(); const l=P.liste&&P.liste[lista]; const o=l&&l.find(x=>x.id===id); return o?o.name:(id==null?"Non indicata":"#"+id); }
+function pubOpts(k,lista){
+  const P=pubState(); let l=(P.liste&&P.liste[lista])||[];
+  if(k==="zoneIds"&&P.sel.regionIds.length&&l.some(x=>x.regionId!=null)) l=l.filter(x=>P.sel.regionIds.includes(x.regionId));
+  if(k==="subcategoryIds"&&P.sel.categoryIds.length&&l.some(x=>x.categoryId!=null)) l=l.filter(x=>P.sel.categoryIds.includes(x.categoryId));
+  const q=(P.q[k]||"").toLowerCase(); if(q) l=l.filter(x=>x.name.toLowerCase().includes(q));
+  return l;
+}
+function pubHTML(){
+  const P=pubState();
+  if(S.tmOn===false) return '<div class="panel"><h2>Arricchitore: ricerca per pubblico</h2><div class="banner">Non attivo: manca la chiave su Railway.</div></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>Arricchitore: ricerca per pubblico</h2><span class="muted mini">contare è gratis, non consuma crediti</span></div>';
+  h+='<div class="mini muted">Scegli regioni, province e settori: Ponte ti dice quante aziende ci sono, dove e in che settori, e quante hanno email, telefono e sito. La ricerca resta salvata qui sotto.</div>';
+  if(P.lerr) h+='<div class="banner">'+esc(P.lerr)+' <button class="btn mini" id="pubRetry">Riprova</button></div>';
+  if(!P.liste){ h+='<div class="muted">'+(P.lbusy?'Carico regioni, province e settori…':'')+'</div></div>'; return h+pubSavedHTML(); }
+  h+='<div class="pubgrid">';
+  for(const [k,lista,tit] of PUB_G){
+    const sel=P.sel[k], opts=pubOpts(k,lista);
+    h+='<div class="pubcol"><div class="lbl">'+tit+(sel.length?' · '+sel.length:'')+'</div>';
+    if(sel.length) h+='<div class="chips" style="gap:6px">'+sel.map(id=>'<button class="pill" data-pubx="'+k+':'+id+'" title="Togli">'+esc(pubName(lista,id))+' ×</button>').join("")+'</div>';
+    h+='<input data-pubq="'+k+'" placeholder="Cerca '+tit.toLowerCase()+'…" value="'+esc(P.q[k]||"")+'">';
+    h+='<div class="publist">'+opts.slice(0,150).map(o=>'<label><input type="checkbox" data-pubc="'+k+':'+o.id+'"'+(sel.includes(o.id)?' checked':'')+'> '+esc(o.name)+(o.code?' <span class="muted">('+esc(o.code)+')</span>':'')+'</label>').join("")+(opts.length>150?'<div class="muted mini">… scrivi per restringere</div>':'')+(!opts.length?'<div class="muted mini">Nessuna voce</div>':'')+'</div></div>';
+  }
+  h+='</div>';
+  const nSel=PUB_G.reduce((n,[k])=>n+P.sel[k].length,0);
+  h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?'Conto…':'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
+  if(P.err) h+='<div class="banner">'+esc(P.err)+'</div>';
+  if(P.res) h+=pubResHTML(P.res);
+  h+='</div>';
+  return h+pubSavedHTML();
+}
+function pubFiltTxt(f){ f=f||{}; const parts=[]; for(const [k,lista,tit] of PUB_G) if((f[k]||[]).length) parts.push(tit+": "+f[k].map(id=>pubName(lista,id)).join(", ")); return parts.join(" · "); }
+function pubResHTML(r){
+  const N=n=>Number(n||0).toLocaleString("it-IT"), tot=r.totalCompanies||0, pc=n=>tot?Math.round(100*(n||0)/tot)+"%":"–";
+  const cv=r.coverage||{}, cp=r.composition||{};
+  let h='<div class="pubres stack"><div class="sec-t"><h2>'+N(tot)+' aziende</h2><span class="muted mini">'+(r.name?esc(r.name)+' · ':'')+'ricerca n. '+esc(r.searchId)+' · contate '+esc(r.countedAt?fmtDT(r.countedAt):"")+'</span></div>';
+  h+='<div class="mini muted">'+esc(pubFiltTxt(r.filters))+'</div>';
+  h+='<div class="pubcov">'+[["Email",cv.email],["Telefono",cv.phone],["Sito",cv.website]].map(([l,n])=>'<div><div class="lbl">'+l+'</div><b>'+N(n)+'</b> <span class="muted">'+pc(n)+'</span><div class="pubbar"><i style="width:'+(tot?Math.min(100,100*(n||0)/tot):0)+'%"></i></div></div>').join("")+'</div>';
+  const tab=(tit,rows,lista)=>{ rows=(rows||[]).slice().sort((a,b)=>b.companies-a.companies); if(!rows.length) return ''; const mx=rows[0].companies||1;
+    return '<details class="more"'+(rows.length<=12?' open':'')+'><summary>'+tit+' · '+rows.length+'</summary><div class="pubtab">'+rows.map(x=>'<div><span>'+esc(pubName(lista,x.id))+'</span><span class="pubbar"><i style="width:'+(100*x.companies/mx)+'%"></i></span><b>'+N(x.companies)+'</b></div>').join("")+'</div></details>'; };
+  h+=tab("Per provincia",cp.byProvince,"province")+tab("Per settore",cp.bySector,"settori");
+  h+='<div class="banner mini">Acquisto e import di questa lista: si attivano appena l\'Arricchitore apre l\'endpoint di acquisto. Per ora puoi salvare e confrontare le ricerche.</div>';
+  return h+'</div>';
+}
+function pubSavedHTML(){
+  const P=pubState(); if(!P.saved||!P.saved.length) return '';
+  return '<div class="panel stack"><h2>Ricerche salvate</h2><div class="list">'+P.saved.map(r=>'<button class="item" data-pubopen="'+esc(r.searchId)+'" style="grid-template-columns:1fr auto;text-align:left;cursor:pointer"><span><span class="nm">'+esc(r.name||("Ricerca n. "+r.searchId))+'</span><span class="sub" style="display:block">'+esc(pubFiltTxt(r.filters))+'</span></span><span style="text-align:right"><b>'+Number(r.totalCompanies||0).toLocaleString("it-IT")+'</b><span class="sub" style="display:block">'+esc(r.byName||"")+(r.at?' · '+esc(fmtDT(r.at)):'')+'</span></span></button>').join("")+'</div></div>';
+}
+async function pubLoad(){
+  const P=pubState(); if(P.lbusy) return; P.lbusy=true; P.lerr="";
+  try{ P.liste=await CRM.api("GET","/api/arricchitore/liste"); }catch(e){ P.lerr="Non riesco a leggere zone e settori: "+e.message; }
+  try{ P.saved=(await CRM.api("GET","/api/arricchitore/pubblici")).ricerche||[]; }catch(e){}
+  P.lbusy=false; if(route()==="admin") render(true);
+}
+function wirePub(){
+  const P=pubState(); if(!$("#pubGo")&&!$("#pubRetry")&&P.liste) { /* pagina non visibile */ }
+  if(!P.liste&&!P.lbusy&&!P.lerr&&app.querySelector(".pubwrap")) pubLoad();
+  const rt=$("#pubRetry"); if(rt) rt.addEventListener("click",()=>{ P.lerr=""; pubLoad(); });
+  app.querySelectorAll("[data-pubq]").forEach(i=>i.addEventListener("input",()=>{ const k=i.dataset.pubq; P.q[k]=i.value; const pos=i.selectionStart; render(true); const n=app.querySelector('[data-pubq="'+k+'"]'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } }));
+  app.querySelectorAll("[data-pubc]").forEach(c=>c.addEventListener("change",()=>{ const [k,id]=c.dataset.pubc.split(":"); const n=+id; const s=P.sel[k]; const i=s.indexOf(n); if(c.checked&&i<0) s.push(n); if(!c.checked&&i>=0) s.splice(i,1); render(true); }));
+  app.querySelectorAll("[data-pubx]").forEach(b=>b.addEventListener("click",()=>{ const [k,id]=b.dataset.pubx.split(":"); P.sel[k]=P.sel[k].filter(x=>x!==+id); render(true); }));
+  const nm=$("#pubName"); if(nm) nm.addEventListener("input",()=>P.name=nm.value);
+  const cl=$("#pubClear"); if(cl) cl.addEventListener("click",()=>{ for(const [k] of PUB_G) P.sel[k]=[]; P.res=null; render(true); });
+  const go=$("#pubGo"); if(go) go.addEventListener("click",async()=>{
+    P.busy=true; P.err=""; render(true);
+    try{ const body={name:P.name}; for(const [k] of PUB_G) body[k]=P.sel[k]; P.res=await CRM.api("POST","/api/arricchitore/pubblico",body);
+      P.saved=[P.res].concat((P.saved||[]).filter(x=>x.searchId!==P.res.searchId)); }
+    catch(e){ P.err=e.message; }
+    P.busy=false; render(true); });
+  app.querySelectorAll("[data-pubopen]").forEach(b=>b.addEventListener("click",async()=>{
+    const id=b.dataset.pubopen; const loc=(P.saved||[]).find(x=>String(x.searchId)===id); if(loc){ P.res=loc; render(true); }
+    try{ P.res=await CRM.api("GET","/api/arricchitore/pubblico/"+encodeURIComponent(id)); render(true); }catch(e){ P.err=e.message; render(true); }
+    const r=app.querySelector(".pubres"); if(r) r.scrollIntoView({behavior:"smooth",block:"start"}); }));
+}
 function arzState(){ return S.arz||(S.arz={txt:"",busy:false,err:"",groups:null,sel:new Set(),to:"",camp:"",added:{},prog:""}); }
 function arzHTML(){
   const A=arzState();
