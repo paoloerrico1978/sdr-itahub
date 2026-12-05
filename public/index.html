@@ -356,7 +356,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#risultati" id="t-risultati">Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#installa" id="instLink" class="btn mini pri" title="Installa Ponte come app su computer o telefono" style="padding:5px 10px;text-decoration:none" hidden>⬇ Installa app</a><button type="button" id="temaBtn" class="btn mini" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro" style="padding:5px 10px">🌙</button><button type="button" id="padBtn" class="btn mini" title="Tastierino: chiama un numero libero" aria-label="Tastierino" style="padding:5px 10px">⌨️<span class="padlab"> Tastierino</span></button><a href="#telefono" id="phoneLink" class="btn mini" title="Chiama dal telefono: il 📞 sul computer fa squillare il telefono" style="padding:5px 10px;text-decoration:none"><span id="phoneSt">📱</span></a><a href="#account" id="me" title="Il tuo account" style="color:inherit;text-decoration:none"></a><button class="btn mini" id="logout" style="padding:5px 10px">Esci</button></div>
 </div></header>
 
@@ -561,7 +561,7 @@ function render(force){
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
   if(r==="aziende") return renderAziende();
   if(r==="contatti"||r==="lista") return renderContatti();
-  if(r==="risultati") return renderRisultati();
+  if(r==="risultati"){ if(!(S.isOwner||S.realOwner)){ location.hash="#dashboard"; return; } return renderRisultati(); }
   if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
@@ -3329,6 +3329,7 @@ async function boot(){
     // admin: "Vedi come" un SDR, in sola lettura (nessun salvataggio parte con il suo nome)
     let va=null; try{ va=sessionStorage.getItem("ponteVediCome"); }catch(e){}
     if(S.isOwner&&va&&va!==S.uid){ S.realUid=S.uid; S.realOwner=true; S.uid=va; S.isOwner=false; S.canWrite=false; window.PONTE_SOLO_LETTURA=true; $("#t-admin").hidden=true; $("#t-report").hidden=true; }
+    $("#t-risultati").hidden=!(S.isOwner||S.realOwner); // per ora Risultati solo per admin (anche in "Vedi come")
   }
   const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
   db.collection("contatti").onSnapshot(snap=>{
