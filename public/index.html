@@ -2299,6 +2299,27 @@ function prepImport(fname,rows){
   // colonna "Assegnato a" come punto di partenza: serve la lista utenti con email (admin)
   if([...groups.values()].some(g=>g.hint)) CRM.api("GET","/api/users").then(us=>{ const m=new Map(); us.forEach(u=>{ m.set(u.username.toLowerCase(),"u"+u.id); if(u.attio_email) m.set(u.attio_email.toLowerCase(),"u"+u.id); }); for(const g of S.imp.groups) if(g.hint&&m.has(g.hint)&&!g.owner) g.owner=m.get(g.hint); if(route()==="import") renderImport(); }).catch(()=>{});
 }
+// Guardrail: aziende già in Ponte a cui l'import cambierebbe l'SDR nella stessa campagna, o darebbe una seconda campagna
+function impConflitti(){
+  const out={cambio:[],seconda:[]};
+  for(const g of S.imp.groups){
+    if(!g.aid||!g.owner) continue;
+    const L=(S.assignAll&&S.assignAll.get(g.aid))||[]; if(!L.length) continue;
+    const camp=slugC(g.camp||(L.length===1?L[0].campagna||L[0].camp:"")||"Generale");
+    const same=L.find(a=>a.camp===camp);
+    if(same){ if(same.uid!==g.owner) out.cambio.push({g,da:same.uid,camp}); }
+    else out.seconda.push({g,gia:L,camp});
+  }
+  return out;
+}
+function impConflittiHtml(C){
+  const row=t=>'<div class="row"><span>'+t+'</span></div>';
+  let h='<div class="panel stack" id="iConf" style="border-left:4px solid #d97706"><h2>Attenzione prima di importare</h2>';
+  if(C.cambio.length) h+='<div><b>'+C.cambio.length+' aziende cambierebbero SDR</b> nella stessa campagna: il primo SDR le perde, con i suoi task aperti.</div><div class="rows">'+C.cambio.slice(0,50).map(x=>row(esc(x.g.name)+' · <span class="camp">'+esc(campName(x.camp))+'</span> '+esc(teamName(x.da))+' → <b>'+esc(teamName(x.g.owner))+'</b>')).join("")+'</div>';
+  if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avrebbero una seconda campagna</b>: restano anche all\'SDR di oggi, e l\'azienda viene lavorata da due persone.</div><div class="rows">'+C.seconda.slice(0,50).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</div>';
+  h+='<label class="chk"><input type="checkbox" id="iConfOk"> Ho controllato: va bene così</label><div class="mini muted">Se non è quello che volevi, torna alla lista e per queste aziende scegli "Lascia com\'è".</div></div>';
+  return h;
+}
 function impFiltered(){
   const I=S.imp, F=I.f, q=F.q.trim().toLowerCase();
   return I.groups.filter(g=>{
@@ -2375,9 +2396,15 @@ function renderImport(){
     const b=$("#ido"); b.disabled=true; $("#iMsg").textContent="Importo "+I.rows.length+" righe…";
     // SDR scelto nel menu ma mai premuto "Assegna le selezionate": vale per tutte le aziende ancora senza SDR
     if(I.plan.to&&!I.groups.some(g=>g.owner)){ const byK=new Map(I.groups.map(g=>[g.key,g])); for(const g of I.groups) setPlan(byK.get(g.key),I.plan.to,I.plan); }
+    const C=impConflitti();
+    if((C.cambio.length||C.seconda.length)&&!($("#iConfOk")&&$("#iConfOk").checked)){
+      const old=$("#iConf"); if(old) old.remove();
+      $("#iMsg").insertAdjacentHTML("beforebegin",impConflittiHtml(C)); $("#iMsg").textContent="Controlla il riquadro qui sopra, spunta la conferma e premi di nuovo.";
+      $("#iConf").scrollIntoView({block:"center"}); b.disabled=false; return;
+    }
     const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
-      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2});
+      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2,confermaConflitti:!!(C.cambio.length||C.seconda.length)});
       await CRM.sync(); S.imp=null;
       toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+(r.storico?r.storico+" contatti con note/esito dal file, ":"")+(r.richiami?r.richiami+" richiami in agenda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
       location.hash="#aziende";

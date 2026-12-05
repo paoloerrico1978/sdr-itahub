@@ -675,6 +675,19 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     fresh.push(c);
     if (hasHist) histList.push({ c, h: hist });
   }
+  // Guardrail: senza conferma l'import non cambia l'SDR di un'azienda già assegnata né le aggiunge una campagna
+  if (!req.body.confermaConflitti) {
+    const { rows: ex } = await pool.query("SELECT id, data->>'uid' uid, data->>'campagna' n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%'");
+    const byA = new Map(); for (const r of ex) { const [a, k] = r.id.split("@"); if (!byA.has(a)) byA.set(a, []); byA.get(a).push({ k, uid: r.uid, n: r.n || k }); }
+    const conf = [];
+    for (const [aid, uid] of assignByAid) {
+      const L = byA.get(aid); if (!L || !uid) continue;
+      const camp = slugC((planByAid.get(aid) || {}).campagna || impCamp || (L.length === 1 ? L[0].n : "Generale"));
+      const same = L.find(x => x.k === camp);
+      if (!same || same.uid !== uid) conf.push(nameByAid.get(aid) || (existing.find(c => c.aid === aid) || {}).az || aid);
+    }
+    if (conf.length) return res.status(409).json({ error: "L'import cambierebbe SDR o campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
+  }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
   const newTasks = []; let taskCount = 0;
   const client = await pool.connect();
