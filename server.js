@@ -653,18 +653,18 @@ app.post("/api/aziende/:aid/prequal", needUser, wrap(async (req, res) => {
   }
   finally { prequalBusy.delete(aid); }
 }));
-app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!aiProvider(), targetmail: !!process.env.TARGETMAIL_API_KEY }));
+app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!aiProvider(), arricchitore: !!process.env.TARGETMAIL_API_KEY }));
 
 // ---------- TargetMail (API a consumo: si paga a chiamata) ----------
 // Chiave in TARGETMAIL_API_KEY. Documentati: GET /v1/enrich?vat_number=IT... (Bearer). Ricerca per ragione sociale e comune: /v1/search.
 // I nomi dei parametri non documentati si possono cambiare senza codice con TARGETMAIL_SEARCH_PARAMS / TARGETMAIL_DOMAIN_PARAM.
 const TM_BASE = (process.env.TARGETMAIL_BASE_URL || "https://api.targetmail.it/v1").replace(/\/$/, "");
 async function tmGet(path, params) {
-  if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Manca la chiave TARGETMAIL_API_KEY su Railway", 503);
+  if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Arricchitore non attivo: manca la chiave TARGETMAIL_API_KEY su Railway", 503);
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.searchParams.set(k, v);
   const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
   let j = null; const txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
-  if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "La chiave TARGETMAIL_API_KEY non è valida" : r.status === 402 ? "Crediti TargetMail esauriti" : r.status === 404 ? "Nessuna azienda trovata su TargetMail" : "TargetMail: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
+  if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : r.status === 402 ? "Arricchitore: crediti esauriti" : r.status === 404 ? "Nessuna azienda trovata" : "Arricchitore: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
   return j;
 }
 // legge i campi qualunque sia la forma della risposta (gruppi annidati: identificativi, classificazione, geografia, contatti)
@@ -705,7 +705,7 @@ function tmList(j) {
 }
 const tmVat = v => { const d = String(v || "").replace(/\s/g, "").toUpperCase().replace(/^IT/, ""); return /^\d{11}$/.test(d) ? "IT" + d : ""; };
 const tmDomain = u => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./i, "").toLowerCase(); } catch (e) { return ""; } };
-app.post("/api/aziende/:aid/targetmail", needUser, wrap(async (req, res) => {
+app.post("/api/aziende/:aid/arricchisci", needUser, wrap(async (req, res) => {
   const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
   const info = await aziendaInfo(aid); if (!info) return res.status(404).json({ error: "Azienda non trovata" });
   const prev = (await getDoc("aziende", aid)) || {};
@@ -738,7 +738,7 @@ app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
   res.json({ status: r.status, body: (await r.text()).slice(0, 6000) });
 }));
-app.get("/api/targetmail/search", needUser, wrap(async (req, res) => {
+app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
   const nome = String(req.query.nome || "").trim().slice(0, 120), comune = String(req.query.comune || "").trim().slice(0, 80);
   if (nome.length < 2) return res.status(400).json({ error: "Scrivi almeno due lettere del nome" });
   const [pn, pc] = (process.env.TARGETMAIL_SEARCH_PARAMS || "name,municipality").split(",");
