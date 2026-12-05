@@ -523,10 +523,9 @@ function demoCtx(){
 document.addEventListener("click",e=>{
   const b=e.target.closest&&e.target.closest("#demoBtn"); if(!b||!safeUrl(DEMO_URL)) return;
   const d=demoCtx(); if(!d) return;
-  const u=new URL(DEMO_URL); if(d.nome) u.searchParams.set("name",d.nome); if(d.email) u.searchParams.set("email",d.email); if(d.tel) u.searchParams.set("phone",d.tel.replace(/[^\d+]/g,"")); if(d.azienda) u.searchParams.set("company",d.azienda); if(d.campagna){ u.searchParams.set("product",d.campagna); u.searchParams.set("campaign",d.campagna); }
-  b.href=u.toString();
+  b.href=DEMO_URL; // Calic rifiuta i parametri nel link (422): si usano solo gli appunti
   const txt=[d.nome,d.azienda,d.email,d.tel,d.campagna?"Prodotto/campagna: "+d.campagna:""].filter(Boolean).join("\n");
-  try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati del contatto copiati: incollali in Calic se non si compilano da soli")).catch(()=>{}); }catch(err){}
+  try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati del contatto copiati: incollali in Calic nel modulo di Calic")).catch(()=>{}); }catch(err){}
 },true);
 function wireDemo(){ const b=$("#demoBtn"); if(b && !safeUrl(DEMO_URL)) b.addEventListener("click",e=>{ e.preventDefault(); toast("Il link per la demo non è ancora stato impostato"); }); }
 
