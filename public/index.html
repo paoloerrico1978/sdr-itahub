@@ -1,26 +1,22 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>try{if(localStorage.getItem("ponte_tema")==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script><style>:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Ponte</title>
-<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#783afb"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#000000"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
 <meta name="robots" content="noindex">
 <script src="/shim.js"></script>
 <style>
-/* Layout: barra in alto con 2 schede (Dashboard, Contatti), contenuto a colonna singola su mobile, griglia su desktop */
+/* Colori Positive (positivegroup.com): nero, card grafite, arancio #eb6752 per marchio e titoletti, viola #703df2 per i bottoni. Scuro di base, chiaro a scelta dal profilo. */
 :root{
-  --bg:#f8f9fc; --surface:#ffffff; --fg:#161a26; --muted:#646b7d; --line:#e0e3ec; --line-soft:#eef0f5;
-  --accent:#783afb; --accent-hover:#630de3; --accent-ink:#ffffff; --accent-soft:#f1ebff; --brand:#e5432f;
-  --good:#1f7a3a; --good-soft:#e3f4e8; --warn:#9a5b00; --warn-soft:#fdf0d9; --bad:#c4321f; --bad-soft:#fde7e3; --info:#2f5aa8; --info-soft:#e6edfa;
-  --font-d:-apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
-  --font-b:-apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --bg:#000000; --surface:#18181a; --fg:#ffffff; --muted:#a3a3ab; --line:#2e2e33; --line-soft:#222226;
+  --accent:#7d4fff; --accent-hover:#703df2; --accent-ink:#ffffff; --accent-soft:#241a45; --brand:#eb6752;
+  --good:#6fd08a; --good-soft:#15291c; --warn:#f0b45a; --warn-soft:#33260f; --bad:#ff8a80; --bad-soft:#3a1a18; --info:#8fb3ff; --info-soft:#18223a; color-scheme:dark;
+  --font-d:"Inter", -apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-b:"Inter", -apple-system, "system-ui", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --r:12px;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0e1017; --surface:#171a24; --fg:#e9ebf3; --muted:#9ba1b4; --line:#2a2f3e; --line-soft:#202431;
-  --accent:#a585ff; --accent-hover:#b89dff; --accent-ink:#150a33; --accent-soft:#261c45; --brand:#ff6a55;
-  --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#0e1017; --surface:#171a24; --fg:#e9ebf3; --muted:#9ba1b4; --line:#2a2f3e; --line-soft:#202431;
-  --accent:#a585ff; --accent-hover:#b89dff; --accent-ink:#150a33; --accent-soft:#261c45; --brand:#ff6a55;
-  --good:#6fd08a; --good-soft:#173322; --warn:#f0b45a; --warn-soft:#3a2a12; --bad:#ff8a80; --bad-soft:#3d1c1a; --info:#8fb3ff; --info-soft:#1b2740; color-scheme:dark}
+:root[data-theme="light"]{
+  --bg:#f6f6f8; --surface:#ffffff; --fg:#111114; --muted:#5f5f69; --line:#e2e2e8; --line-soft:#efeff3;
+  --accent:#703df2; --accent-hover:#5b2bd6; --accent-ink:#ffffff; --accent-soft:#efe9ff; --brand:#d9503b;
+  --good:#1f7a3a; --good-soft:#e3f4e8; --warn:#9a5b00; --warn-soft:#fdf0d9; --bad:#c4321f; --bad-soft:#fde7e3; --info:#2f5aa8; --info-soft:#e6edfa; color-scheme:light}
 *{box-sizing:border-box}
 .btn.pri:hover,.demo:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
 .btn:not(.pri):not(.demo):hover{background:var(--bg)}
@@ -95,7 +91,6 @@ textarea{min-height:90px;resize:vertical}
 dl.f{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;margin:0;font-size:14px}
 dl.f dt{color:var(--muted)} dl.f dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:420px){dl.f{grid-template-columns:1fr}dl.f dd{margin-bottom:6px}}
-a{color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:9px 14px;font-weight:600;font-size:14px;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
@@ -332,6 +327,20 @@ nav.tabs a:not(.on):hover{color:var(--fg)}
 .me{flex-wrap:wrap;gap:6px;margin-left:auto;justify-content:flex-end}#me{order:9}#logout{order:10}
 header.top .btn.mini{min-height:var(--h-sm)}
 @media (max-width:640px){header.top .in{gap:8px;padding-block:8px;min-height:0}.me{width:100%;order:2}.me .btn.mini{padding:0 10px!important}#phoneLink,.me .btn.mini{font-size:12px}nav.tabs{order:3}.pager .btn{flex:0 1 auto}}
+
+/* ===== Stile Positive ===== */
+body{font-family:var(--font-b);-webkit-font-smoothing:antialiased}
+h1,h2{font-weight:800;letter-spacing:-.02em}
+.brand{font-weight:800;letter-spacing:-.01em}
+.brand small{color:var(--brand)}
+div.lbl,span.lbl,.sec-t .lbl{color:var(--brand)}
+.stepn{background:var(--brand)!important;color:#fff!important}
+header,.top{background:var(--bg)}
+.card,.panel,.step,details.more{border-color:var(--line)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
+.item.hl{outline-color:var(--brand)}
+.chip,.pill,.qb{border-radius:var(--r-pill)}
 </style>
 
 <header class="top"><div class="in">
@@ -2386,6 +2395,8 @@ function renderAccount(){
   h+='<div class="anag-ed"><label class="lbl">Nome e cognome<input id="prName" maxlength="80" value="'+esc(P.name!=null?P.name:(me.name||""))+'"></label><label class="lbl">Email di accesso<input value="'+esc(me.username||"")+'" disabled></label><label class="lbl">Ruolo nel team<input id="prRuolo" maxlength="60" placeholder="Es. SDR Sicilia" value="'+esc(P.ruolo!=null?P.ruolo:(p.ruolo||""))+'"></label><label class="lbl">Telefono<input id="prTel" maxlength="30" inputmode="tel" value="'+esc(P.tel!=null?P.tel:(p.tel||""))+'"></label></div></div>';
   h+='<div><div class="lbl" style="margin-bottom:8px">Giorni lavorativi nei prossimi mesi</div><div class="mini muted" style="margin-bottom:8px">Già compilati con i giorni da lunedì a venerdì: togli ferie, permessi e festivi. Servono per obiettivi e bonus.</div><div class="gmesi">'+mesi.map(k=>{ const [y,m]=k.split("-").map(Number); return '<label class="lbl">'+MESI[m-1]+' '+y+'<input type="number" min="0" max="31" data-gm="'+k+'" value="'+esc(String(P.giorni&&P.giorni[k]!=null?P.giorni[k]:giorniMese(p,k)))+'"></label>'; }).join("")+'</div></div>';
   h+='<div><button class="btn pri" id="prSave">Salva profilo</button></div></div>';
+  { let tema="dark"; try{ tema=localStorage.getItem("ponte_tema")==="light"?"light":"dark"; }catch(e){}
+    h+='<div class="panel" style="margin-top:12px"><div class="lbl">Aspetto</div><label style="display:flex;gap:10px;align-items:center;margin-top:8px">Tema <select id="prTema"><option value="dark"'+(tema==="dark"?" selected":"")+'>Scuro (Positive)</option><option value="light"'+(tema==="light"?" selected":"")+'>Chiaro</option></select></label></div>'; }
   h+='<details class="more"><summary>Cambia password</summary><div class="stack" style="max-width:420px">';
   h+='<input type="password" id="pOld" placeholder="Password attuale" autocomplete="current-password">';
   h+='<input type="password" id="pNew" placeholder="Nuova password (min 8 caratteri)" autocomplete="new-password">';
@@ -2395,6 +2406,7 @@ function renderAccount(){
   const keep=()=>{ P.name=$("#prName").value; P.ruolo=$("#prRuolo").value; P.tel=$("#prTel").value; P.giorni=P.giorni||{}; app.querySelectorAll("[data-gm]").forEach(i=>P.giorni[i.dataset.gm]=i.value); };
   $("#prFoto").addEventListener("change",e=>{ const f=e.target.files[0]; if(!f) return; const img=new Image(); img.onload=()=>{ const c=document.createElement("canvas"); const z=192; c.width=c.height=z; const k=Math.min(img.width,img.height); c.getContext("2d").drawImage(img,(img.width-k)/2,(img.height-k)/2,k,k,0,0,z,z); keep(); P.foto=c.toDataURL("image/jpeg",.82); URL.revokeObjectURL(img.src); render(true); }; img.src=URL.createObjectURL(f); });
   const fx=$("#prFotoX"); if(fx) fx.addEventListener("click",()=>{ keep(); P.foto=""; render(true); });
+  const tSel=$("#prTema"); if(tSel) tSel.addEventListener("change",()=>{ const v=tSel.value; try{ localStorage.setItem("ponte_tema",v); }catch(e){} if(v==="light") document.documentElement.setAttribute("data-theme","light"); else document.documentElement.removeAttribute("data-theme"); });
   $("#prSave").addEventListener("click",async ev=>{ keep(); ev.target.disabled=true;
     const giorni=Object.assign({},p.giorni||{}); for(const [k,v] of Object.entries(P.giorni||{})) giorni[k]=parseInt(v,10)||0;
     const body={name:P.name,ruolo:P.ruolo,tel:P.tel,giorni}; if(P.foto!==undefined) body.foto=P.foto;
