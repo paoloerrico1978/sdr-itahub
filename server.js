@@ -804,10 +804,10 @@ app.get("/api/arricchitore/liste", needAdmin, wrap(async (req, res) => {
 }));
 async function tmAudience(method, path, body) {
   if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Arricchitore non attivo: manca la chiave TARGETMAIL_API_KEY su Railway", 503);
-  const r = await fetch(TM_BASE + path, { method, headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
+  const r = await fetch(TM_BASE + path, { method, headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(110000) });
   const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
   if (!r.ok) {
-    const one = x => typeof x === "string" ? x : x && typeof x === "object" ? (x.message || x.error || (x.constraints && Object.values(x.constraints).join(", ")) || JSON.stringify(x).slice(0, 200)) : "";
+    const one = x => { if (typeof x === "string") return x; if (!x || typeof x !== "object") return ""; if (x.constraints) return Object.values(x.constraints).join(", ").replace(/must contain no more than (\d+) elements/, "al massimo $1 voci per volta"); if (Array.isArray(x.children) && x.children.length) return x.children.map(one).filter(Boolean).join(", "); return x.message || x.error || "richiesta non valida"; };
     const m = j ? (Array.isArray(j.message) ? j.message.map(one).join(", ") : one(j.message) || one(j.error)) : "";
     console.error("[arricchitore]", method, path, r.status, txt.slice(0, 300));
     const msg = r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida"
@@ -827,16 +827,28 @@ app.post("/api/arricchitore/pubblico", needAdmin, wrap(async (req, res) => {
   try {
     const r = await tmAudience("POST", "/audience-searches", Object.assign(name ? { name } : {}, { filters }));
     const rec = { searchId: r.searchId, name: name || "", filters: r.filters || filters, totalCompanies: r.totalCompanies, coverage: r.coverage || {}, composition: r.composition || {}, countedAt: r.countedAt, by: req.user.id, byName: req.user.name || "", at: new Date().toISOString() };
-    if (rec.searchId != null) await putDoc("pubblici", String(rec.searchId), rec);
+    if (rec.searchId != null && !b.parte) await putDoc("pubblici", String(rec.searchId), rec);
     res.json(rec);
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+// ricerca grande spezzata dalla pagina in più conteggi (una regione per volta): qui si salva la somma
+app.post("/api/arricchitore/pubblico-salva", needAdmin, wrap(async (req, res) => {
+  const b = req.body || {}; const id = "m" + Date.now();
+  const num = v => Math.max(0, Math.round(+v || 0));
+  const comp = x => (Array.isArray(x) ? x : []).slice(0, 400).map(o => ({ id: o && o.id != null ? +o.id : null, companies: num(o && o.companies) }));
+  const filters = {}; for (const k of ["regionIds", "zoneIds", "categoryIds", "subcategoryIds"]) { const l = (Array.isArray((b.filters || {})[k]) ? b.filters[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 400); if (l.length) filters[k] = l; }
+  const cv = b.coverage || {};
+  const rec = { searchId: id, name: String(b.name || "").trim().slice(0, 160), filters, totalCompanies: num(b.totalCompanies), coverage: { email: num(cv.email), phone: num(cv.phone), website: num(cv.website) }, composition: { byProvince: comp((b.composition || {}).byProvince), bySector: comp((b.composition || {}).bySector) }, parts: (Array.isArray(b.parts) ? b.parts : []).slice(0, 200).map(String), countedAt: new Date().toISOString(), by: req.user.id, byName: req.user.name || "", at: new Date().toISOString() };
+  await putDoc("pubblici", id, rec); res.json(rec);
 }));
 app.get("/api/arricchitore/pubblici", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT data FROM docs WHERE col='pubblici' AND NOT deleted ORDER BY updated_at DESC LIMIT 50");
   res.json({ ricerche: rows.map(r => r.data) });
 }));
 app.get("/api/arricchitore/pubblico/:id", needAdmin, wrap(async (req, res) => {
-  const id = String(req.params.id); if (!/^\d{1,12}$/.test(id)) return res.status(400).json({ error: "id" });
+  const id = String(req.params.id);
+  if (/^m\d{1,16}$/.test(id)) { const d = await getDoc("pubblici", id); return d ? res.json(d) : res.status(404).json({ error: "Ricerca non trovata" }); }
+  if (!/^\d{1,12}$/.test(id)) return res.status(400).json({ error: "id" });
   try {
     const r = await tmAudience("GET", "/audience-searches/" + id);
     const old = (await getDoc("pubblici", id)) || {};

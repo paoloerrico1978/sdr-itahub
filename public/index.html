@@ -2852,7 +2852,7 @@ function pubHTML(){
   h+='</div>';
   const nSel=PUB_G.reduce((n,[k])=>n+P.sel[k].length,0);
   h+='<div class="pubsum"><div class="lbl">Selezionati'+(nSel?' · '+nSel:'')+'</div>'+(nSel?PUB_G.filter(([k])=>P.sel[k].length).map(([k,lista,tit])=>'<div class="pubsumr"><span class="muted mini">'+tit+'</span><div class="chips" style="gap:6px">'+P.sel[k].map(id=>'<button class="pill" data-pubx="'+k+':'+id+'" title="Togli">'+esc(pubName(lista,id))+' ×</button>').join("")+'</div></div>').join(""):'<div class="muted mini">Nessun filtro: spunta almeno una regione o un settore.</div>')+'</div>';
-  h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px;text-align:left"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?'Conto…':'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
+  h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px;text-align:left"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?esc(P.prog||'Conto…'):'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
   if(P.err) h+='<div class="banner">'+esc(P.err)+'</div>';
   if(P.res) h+=pubResHTML(P.res);
   h+='</div>';
@@ -2862,7 +2862,7 @@ function pubFiltTxt(f){ f=f||{}; const parts=[]; for(const [k,lista,tit] of PUB_
 function pubResHTML(r){
   const N=n=>Number(n||0).toLocaleString("it-IT"), tot=r.totalCompanies||0, pc=n=>tot?Math.round(100*(n||0)/tot)+"%":"–";
   const cv=r.coverage||{}, cp=r.composition||{};
-  let h='<div class="pubres stack"><div class="sec-t"><h2>'+N(tot)+' aziende</h2><span class="muted mini">'+(r.name?esc(r.name)+' · ':'')+'ricerca n. '+esc(r.searchId)+' · contate '+esc(r.countedAt?fmtDT(r.countedAt):"")+'</span></div>';
+  let h='<div class="pubres stack"><div class="sec-t"><h2>'+N(tot)+' aziende</h2><span class="muted mini">'+(r.name?esc(r.name)+' · ':'')+(String(r.searchId).startsWith("m")?'somma di '+((r.parts||[]).length)+' conteggi':'ricerca n. '+esc(r.searchId))+' · contate '+esc(r.countedAt?fmtDT(r.countedAt):"")+'</span></div>';
   h+='<div class="mini muted">'+esc(pubFiltTxt(r.filters))+'</div>';
   h+='<div class="pubcov">'+[["Email",cv.email],["Telefono",cv.phone],["Sito",cv.website]].map(([l,n])=>'<div><div class="lbl">'+l+'</div><b>'+N(n)+'</b> <span class="muted">'+pc(n)+'</span><div class="pubbar"><i style="width:'+(tot?Math.min(100,100*(n||0)/tot):0)+'%"></i></div></div>').join("")+'</div>';
   const tab=(tit,rows,lista)=>{ rows=(rows||[]).slice().sort((a,b)=>b.companies-a.companies); if(!rows.length) return ''; const mx=rows[0].companies||1;
@@ -2870,6 +2870,35 @@ function pubResHTML(r){
   h+=tab("Per provincia",cp.byProvince,"province")+tab("Per settore",cp.bySector,"settori");
   h+='<div class="banner mini">Acquisto e import di questa lista: si attivano appena l\'Arricchitore apre l\'endpoint di acquisto. Per ora puoi salvare e confrontare le ricerche.</div>';
   return h+'</div>';
+}
+// L'Arricchitore conta bene una regione per volta e accetta al massimo 100 voci per filtro:
+// le ricerche grandi si spezzano (regione per regione, sottosettori a blocchi di 100) e si sommano.
+async function pubConta(P){
+  const L=P.liste||{}; let reg=P.sel.regionIds.slice(), cat=P.sel.categoryIds.slice(), sub=P.sel.subcategoryIds.slice();
+  if(cat.length&&L.settori&&cat.length>=L.settori.length) cat=[];
+  if(sub.length&&L.sottosettori){ const pool=cat.length?L.sottosettori.filter(x=>cat.includes(x.categoryId)):L.sottosettori; if(pool.length&&pool.every(x=>sub.includes(x.id))){ if(!cat.length&&pool.length===L.sottosettori.length) sub=[]; else if(cat.length) sub=[]; } }
+  if(!reg.length&&!cat.length&&!sub.length) reg=(L.regioni||[]).map(r=>r.id);
+  if(!reg.length) reg=(L.regioni||[]).map(r=>r.id);
+  const chunks=a=>{ const o=[]; for(let i=0;i<a.length;i+=100) o.push(a.slice(i,i+100)); return o.length?o:[[]]; };
+  const catC=chunks(cat), subC=chunks(sub);
+  const jobs=[]; for(const r of reg) for(const c of catC) for(const sc of subC) jobs.push({regionIds:[r],categoryIds:c,subcategoryIds:sc});
+  const full={regionIds:P.sel.regionIds,categoryIds:P.sel.categoryIds,subcategoryIds:P.sel.subcategoryIds};
+  if(jobs.length===1) return CRM.api("POST","/api/arricchitore/pubblico",Object.assign({name:P.name},jobs[0]));
+  const out=[]; let done=0, i=0; const errs=[];
+  const worker=async()=>{ while(i<jobs.length){ const j=jobs[i++];
+    try{ out.push(await CRM.api("POST","/api/arricchitore/pubblico",Object.assign({parte:true},j))); }
+    catch(e){ errs.push(pubName("regioni",j.regionIds[0])+": "+e.message); }
+    done++; P.prog="Conto "+done+" di "+jobs.length+"…"; const b=$("#pubGo"); if(b) b.textContent=P.prog; } };
+  P.prog="Conto 0 di "+jobs.length+"…"; render(true);
+  await Promise.all([worker(),worker(),worker()]);
+  if(!out.length) throw new Error(errs[0]||"Conteggio non riuscito");
+  const sum=(arr,k)=>arr.reduce((n,x)=>n+(+x[k]||0),0);
+  const merge=list=>{ const m=new Map(); for(const x of list) m.set(x.id,(m.get(x.id)||0)+(+x.companies||0)); return [...m].map(([id,companies])=>({id,companies})); };
+  const rec={name:P.name,filters:full,totalCompanies:sum(out,"totalCompanies"),coverage:{email:sum(out.map(x=>x.coverage||{}),"email"),phone:sum(out.map(x=>x.coverage||{}),"phone"),website:sum(out.map(x=>x.coverage||{}),"website")},
+    composition:{byProvince:merge(out.flatMap(x=>(x.composition||{}).byProvince||[])),bySector:merge(out.flatMap(x=>(x.composition||{}).bySector||[]))},parts:out.map(x=>x.searchId)};
+  const saved=await CRM.api("POST","/api/arricchitore/pubblico-salva",rec);
+  if(errs.length){ P.err="Mancano "+errs.length+" parti nel totale: "+errs.slice(0,3).join(" · "); }
+  return saved;
 }
 function pubSavedHTML(){
   const P=pubState(); if(!P.saved||!P.saved.length) return '';
@@ -2893,10 +2922,9 @@ function wirePub(){
   const cl=$("#pubClear"); if(cl) cl.addEventListener("click",()=>{ for(const [k] of PUB_G) P.sel[k]=[]; P.res=null; render(true); });
   const go=$("#pubGo"); if(go) go.addEventListener("click",async()=>{
     P.busy=true; P.err=""; render(true);
-    try{ const body={name:P.name}; for(const [k] of PUB_G) body[k]=P.sel[k]; P.res=await CRM.api("POST","/api/arricchitore/pubblico",body);
-      P.saved=[P.res].concat((P.saved||[]).filter(x=>x.searchId!==P.res.searchId)); }
+    try{ P.res=await pubConta(P); P.saved=[P.res].concat((P.saved||[]).filter(x=>x.searchId!==P.res.searchId)); }
     catch(e){ P.err=e.message; }
-    P.busy=false; render(true); });
+    P.busy=false; P.prog=""; render(true); });
   app.querySelectorAll("[data-pubopen]").forEach(b=>b.addEventListener("click",async()=>{
     const id=b.dataset.pubopen; const loc=(P.saved||[]).find(x=>String(x.searchId)===id); if(loc){ P.res=loc; render(true); }
     try{ P.res=await CRM.api("GET","/api/arricchitore/pubblico/"+encodeURIComponent(id)); render(true); }catch(e){ P.err=e.message; render(true); }
