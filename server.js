@@ -481,7 +481,8 @@ app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
     const last = blocks[blocks.length - 1];
     if (last && (last.data.items || []).length < 100) { const items = (last.data.items || []).concat([item]); await putDoc("contatti", last.id, { items, n: items.length }, client); }
     else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [item], n: 1 }, client);
-    if (fisso) await putDoc("aziende", aid, { aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, fisso }, client);
+    const piva = (String(b.piva || "").replace(/\s/g, "").toUpperCase().match(/^(IT)?\d{11}$/) || [""])[0];
+    if (fisso || piva) await putDoc("aziende", aid, Object.assign({ aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, fisso ? { fisso } : {}, piva ? { tm: { piva: piva.replace(/^(?!IT)/, "IT"), at: new Date().toISOString(), by: "u" + req.user.id, da: "ricerca" } } : {}), client);
     if (uid) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: s(b.campagna, 60) || "Generale" });
     await client.query("COMMIT");
     res.json({ ok: true, aid, cid: hasC ? item.id : null });
@@ -553,13 +554,49 @@ function parseImportDate(v) {
 // ---------- pre-qualifica AI delle aziende ----------
 // Breve scheda (circa 10 righe) su chi è l'azienda e come approcciarla, scritta da Claude con una ricerca sul web.
 // Si salva sul doc condiviso aziende/<aid> (campo prequal), così la vedono tutte le campagne e gli SDR.
+// Chiave: OPENROUTER_API_KEY (scelta dell'utente) oppure, in alternativa, ANTHROPIC_API_KEY.
 let anthropic = null;
+function aiProvider() { return process.env.OPENROUTER_API_KEY ? "openrouter" : process.env.ANTHROPIC_API_KEY ? "anthropic" : null; }
 function aiClient() {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
   if (!anthropic) { const Anthropic = require("@anthropic-ai/sdk"); anthropic = new (Anthropic.default || Anthropic)(); }
   return anthropic;
 }
 const PREQUAL_MODEL = process.env.PREQUAL_MODEL || "claude-opus-5-5";
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-5";
+const OR_BASE = (process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1").replace(/\/$/, "");
+function aiErr(msg, status) { const e = new Error(msg); e.status = status; return e; }
+async function orPost(path, body) {
+  const r = await fetch(OR_BASE + path, { method: "POST", headers: { Authorization: "Bearer " + process.env.OPENROUTER_API_KEY, "Content-Type": "application/json", "HTTP-Referer": process.env.PUBLIC_URL || "https://sdr-itahub-production.up.railway.app", "X-Title": "Ponte" }, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok || j.error) { const m = (j.error && (j.error.message || j.error)) || ("HTTP " + r.status); const e = aiErr(r.status === 401 ? "La chiave OPENROUTER_API_KEY non è valida" : r.status === 402 ? "Credito OpenRouter esaurito" : "OpenRouter: " + String(m).slice(0, 200), r.status === 401 || r.status === 402 ? 502 : r.status >= 500 ? 502 : 400); e.orStatus = r.status; throw e; }
+  return j;
+}
+// OpenRouter: prima la Responses API con lo strumento openrouter:web_search, se rifiutata il plugin "web" su chat/completions
+async function askOpenRouter(system, user) {
+  try {
+    const j = await orPost("/responses", { model: OPENROUTER_MODEL, instructions: system, input: user, max_output_tokens: 4000, tools: [{ type: "openrouter:web_search", parameters: { max_results: 5, max_uses: 3 } }] });
+    const out = (j.output || []).filter(o => o.type === "message"); const last = out[out.length - 1];
+    const t = last && (last.content || []).filter(c => c.type === "output_text").map(c => c.text).join("");
+    if (t) return { text: t, model: j.model || OPENROUTER_MODEL, cut: j.status === "incomplete" };
+  } catch (e) { if (e.status === 502) throw e; console.warn("openrouter responses", e.message); }
+  const j = await orPost("/chat/completions", { model: OPENROUTER_MODEL, max_tokens: 4000, messages: [{ role: "system", content: system }, { role: "user", content: user }], plugins: [{ id: "web", max_results: 5 }] });
+  const ch = (j.choices || [])[0] || {}; const m = ch.message || {};
+  const t = typeof m.content === "string" ? m.content : (m.content || []).map(c => c.text || "").join("");
+  return { text: t || "", model: j.model || OPENROUTER_MODEL, cut: ch.finish_reason === "length" };
+}
+async function askAnthropic(system, user) {
+  const messages = [{ role: "user", content: user }]; let msg;
+  for (let i = 0; i < 4; i++) {
+    msg = await aiClient().messages.create({ model: PREQUAL_MODEL, max_tokens: 4000, system, output_config: { effort: "low" }, tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 3 }], messages });
+    if (msg.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: msg.content });
+  }
+  if (msg.stop_reason === "refusal") throw aiErr("Claude non ha scritto la pre-qualifica per questa azienda", 502);
+  // il testo finale è l'ultimo gruppo di blocchi di testo, dopo le ricerche
+  const blocks = msg.content; let last = blocks.length - 1; while (last >= 0 && blocks[last].type !== "text") last--;
+  let first = last; while (first > 0 && blocks[first - 1].type === "text") first--;
+  return { text: blocks.slice(first, last + 1).map(b => b.text).join(""), model: msg.model, cut: msg.stop_reason === "max_tokens" };
+}
 const prequalBusy = new Set();
 async function aziendaInfo(aid) {
   const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
@@ -587,22 +624,15 @@ Scrivi una pre-qualifica in italiano di circa 10 righe brevi, testo semplice sen
 10. Fit: Alto, Medio o Basso, con il motivo in poche parole.
 Inizia ogni riga con l'etichetta seguita da due punti (per esempio "Chi sono: ..."). Usa la ricerca web per verificare i fatti; se un dato non si trova scrivi "non trovato" invece di inventarlo. Niente fonti o link nel testo.`;
 async function runPrequal(aid, uid) {
-  const ai = aiClient(); if (!ai) { const e = new Error("Manca la chiave ANTHROPIC_API_KEY su Railway"); e.status = 503; throw e; }
-  const info = await aziendaInfo(aid); if (!info) { const e = new Error("Azienda non trovata"); e.status = 404; throw e; }
+  const prov = aiProvider(); if (!prov) throw aiErr("Manca la chiave OPENROUTER_API_KEY su Railway", 503);
+  const info = await aziendaInfo(aid); if (!info) throw aiErr("Azienda non trovata", 404);
   const dati = Object.entries({ Azienda: info.nome, Settore: info.settore, Città: info.citta, Regione: info.regione, Dipendenti: info.dipendenti, "Sito web": info.sito, "LinkedIn": info.linkedin, "Ruoli dei contatti che abbiamo": info.ruoli.join("; "), "Campagne per cui la chiamiamo": info.campagne.join("; ") }).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + ": " + v).join("\n");
-  const messages = [{ role: "user", content: "Prepara la pre-qualifica di questa azienda.\n\n" + dati }];
-  let msg;
-  for (let i = 0; i < 4; i++) {
-    msg = await ai.messages.create({ model: PREQUAL_MODEL, max_tokens: 4000, system: PREQUAL_SYSTEM, output_config: { effort: "low" }, tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 3 }], messages });
-    if (msg.stop_reason !== "pause_turn") break;
-    messages.push({ role: "assistant", content: msg.content });
-  }
-  if (msg.stop_reason === "refusal") { const e = new Error("Claude non ha scritto la pre-qualifica per questa azienda"); e.status = 502; throw e; }
-  // il testo finale è l'ultimo gruppo di blocchi di testo, dopo le ricerche
-  const blocks = msg.content; let last = blocks.length - 1; while (last >= 0 && blocks[last].type !== "text") last--;
-  let first = last; while (first > 0 && blocks[first - 1].type === "text") first--;
-  const testo = blocks.slice(first, last + 1).map(b => b.text).join("").replace(/\*\*/g, "").replace(/\n{2,}/g, "\n").trim();
-  if (!testo) { const e = new Error("Risposta vuota, riprova"); e.status = 502; throw e; }
+  const user = "Prepara la pre-qualifica di questa azienda.\n\n" + dati;
+  const r = prov === "openrouter" ? await askOpenRouter(PREQUAL_SYSTEM, user) : await askAnthropic(PREQUAL_SYSTEM, user);
+  // via OpenRouter le citazioni arrivano come link markdown: si tolgono
+  const testo = String(r.text || "").replace(/\s*\[([^\]]*)\]\((https?:[^)]+)\)/g, "").replace(/\(\s*https?:\/\/[^)]+\)/g, "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "").replace(/\n{2,}/g, "\n").trim();
+  if (!testo) throw aiErr("Risposta vuota, riprova", 502);
+  const msg = { model: r.model, stop_reason: r.cut ? "max_tokens" : "end_turn" };
   const prequal = { testo: testo.slice(0, 3000), at: new Date().toISOString(), by: uid, model: msg.model, troncata: msg.stop_reason === "max_tokens" || undefined };
   const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
   await pool.query(
@@ -623,7 +653,106 @@ app.post("/api/aziende/:aid/prequal", needUser, wrap(async (req, res) => {
   }
   finally { prequalBusy.delete(aid); }
 }));
-app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!process.env.ANTHROPIC_API_KEY }));
+app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!aiProvider(), targetmail: !!process.env.TARGETMAIL_API_KEY }));
+
+// ---------- TargetMail (API a consumo: si paga a chiamata) ----------
+// Chiave in TARGETMAIL_API_KEY. Documentati: GET /v1/enrich?vat_number=IT... (Bearer). Ricerca per ragione sociale e comune: /v1/search.
+// I nomi dei parametri non documentati si possono cambiare senza codice con TARGETMAIL_SEARCH_PARAMS / TARGETMAIL_DOMAIN_PARAM.
+const TM_BASE = (process.env.TARGETMAIL_BASE_URL || "https://api.targetmail.it/v1").replace(/\/$/, "");
+async function tmGet(path, params) {
+  if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Manca la chiave TARGETMAIL_API_KEY su Railway", 503);
+  const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+  let j = null; const txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "La chiave TARGETMAIL_API_KEY non è valida" : r.status === 402 ? "Crediti TargetMail esauriti" : r.status === 404 ? "Nessuna azienda trovata su TargetMail" : "TargetMail: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
+  return j;
+}
+// legge i campi qualunque sia la forma della risposta (gruppi annidati: identificativi, classificazione, geografia, contatti)
+function tmFlat(o, out = {}, depth = 0) {
+  if (!o || typeof o !== "object" || depth > 4) return out;
+  for (const [k, v] of Object.entries(o)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) tmFlat(v, out, depth + 1);
+    else if (Array.isArray(v)) { if (v.length && typeof v[0] !== "object" && !(k.toLowerCase() in out)) out[k.toLowerCase()] = v.join(", "); }
+    else if (v !== "" && v != null && !(k.toLowerCase() in out)) out[k.toLowerCase()] = String(v);
+  }
+  return out;
+}
+const TM_F = {
+  nome: ["company", "company_name", "name", "ragione_sociale", "denominazione", "business_name", "legal_name"],
+  piva: ["vat_number", "vat", "piva", "partita_iva", "vat_code"],
+  cf: ["tax_code", "codice_fiscale", "fiscal_code"],
+  web: ["website", "sito", "web", "url", "domain"],
+  tel: ["phone", "telefono", "phone_number", "tel"],
+  email: ["email", "mail"],
+  pec: ["pec", "pec_email"],
+  ind: ["address", "indirizzo", "street", "full_address"],
+  cit: ["municipality", "comune", "city", "town"],
+  prov: ["province", "provincia", "province_code"],
+  reg: ["region", "regione"],
+  cap: ["postal_code", "cap", "zip", "zip_code"],
+  ateco: ["ateco", "ateco_code", "ateco_2007", "codice_ateco"],
+  atecoDescr: ["ateco_description", "ateco_desc", "activity", "attivita", "sector", "settore", "description"],
+  forma: ["legal_form", "forma_giuridica"],
+  dip: ["employees", "dipendenti", "employee_count", "n_employees"],
+  fatturato: ["revenue", "fatturato", "turnover"],
+  score: ["credit_score", "score"], rating: ["risk_rating", "rating"]
+};
+function tmNorm(o) { const f = tmFlat(o), out = {}; for (const [k, al] of Object.entries(TM_F)) for (const a of al) if (f[a]) { out[k] = f[a].slice(0, 300); break; } return out; }
+function tmList(j) {
+  if (Array.isArray(j)) return j;
+  if (j && typeof j === "object") { for (const k of ["results", "data", "items", "companies", "list"]) if (Array.isArray(j[k])) return j[k]; for (const v of Object.values(j)) if (Array.isArray(v) && v.length && typeof v[0] === "object") return v; if (j.data && typeof j.data === "object") return tmList(j.data); }
+  return j && typeof j === "object" ? [j] : [];
+}
+const tmVat = v => { const d = String(v || "").replace(/\s/g, "").toUpperCase().replace(/^IT/, ""); return /^\d{11}$/.test(d) ? "IT" + d : ""; };
+const tmDomain = u => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./i, "").toLowerCase(); } catch (e) { return ""; } };
+app.post("/api/aziende/:aid/targetmail", needUser, wrap(async (req, res) => {
+  const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
+  const info = await aziendaInfo(aid); if (!info) return res.status(404).json({ error: "Azienda non trovata" });
+  const prev = (await getDoc("aziende", aid)) || {};
+  const vat = tmVat(req.body && req.body.piva) || tmVat(prev.tm && prev.tm.piva); const dom = tmDomain(info.sito);
+  if (!vat && !dom) return res.status(400).json({ error: "Scrivi la partita IVA: l'azienda non ha un sito web" });
+  const params = vat ? { vat_number: vat } : { [process.env.TARGETMAIL_DOMAIN_PARAM || "domain"]: dom };
+  if (req.body && req.body.finanza) params.include_financials = "true";
+  try {
+    const raw = await tmGet("/enrich", params);
+    const tm = Object.assign(tmNorm(Array.isArray(raw) ? raw[0] : raw), { at: new Date().toISOString(), by: "u" + req.user.id, da: vat ? "piva" : "sito" });
+    if (!tm.piva && vat) tm.piva = vat;
+    const upd = { tm }; if (!prev.fisso && tm.tel) upd.fisso = tm.tel;
+    const bucket = (parseInt(aid.replace(/\D/g, ""), 10) || 0) % 4;
+    await pool.query(
+      `INSERT INTO docs(col,id,data,deleted,seq,updated_at) VALUES('aziende',$1,$2,false,nextval('docs_seq'),now())
+       ON CONFLICT (col,id) DO UPDATE SET data=docs.data || $3::jsonb, deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
+      [aid, JSON.stringify(Object.assign({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, upd)), JSON.stringify(upd)]);
+    console.log("targetmail enrich", aid, Object.keys(tmFlat(raw)).join(","));
+    res.json({ ok: true, tm, fisso: upd.fisso || null });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+// prova dei parametri TargetMail dal ponte (token bridge): risposta grezza accorciata, per adattare i nomi dei campi
+app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
+  const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!t || got.length !== t.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(t))) return res.status(401).json({ error: "Token del ponte non valido" });
+  const path = String(req.query.path || ""); if (!/^\/(search|enrich|it\/(start|name))$/.test(path)) return res.status(400).json({ error: "path non ammesso" });
+  const params = Object.assign({}, req.query); delete params.path;
+  if (!process.env.TARGETMAIL_API_KEY) return res.status(503).json({ error: "Manca TARGETMAIL_API_KEY" });
+  const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+  res.json({ status: r.status, body: (await r.text()).slice(0, 6000) });
+}));
+app.get("/api/targetmail/search", needUser, wrap(async (req, res) => {
+  const nome = String(req.query.nome || "").trim().slice(0, 120), comune = String(req.query.comune || "").trim().slice(0, 80);
+  if (nome.length < 2) return res.status(400).json({ error: "Scrivi almeno due lettere del nome" });
+  const [pn, pc] = (process.env.TARGETMAIL_SEARCH_PARAMS || "name,municipality").split(",");
+  try {
+    const raw = await tmGet("/search", { [pn]: nome, [pc]: comune });
+    console.log("targetmail search", Object.keys(tmFlat(tmList(raw)[0] || {})).join(","));
+    // aziende già in Ponte (stesso nome o stesso dominio)
+    const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+    const noti = new Map(); const nk = s => String(s || "").toLowerCase().replace(/\b(s\.?r\.?l\.?s?|s\.?p\.?a\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|soc(ietà)? coop(erativa)?)\b/g, "").replace(/[^a-z0-9]/g, "");
+    for (const r of rows) for (const c of (r.data.items || [])) if (c.aid) { if (c.az) noti.set("n:" + nk(c.az), c.aid); const d = tmDomain(c.web || ""); if (d) noti.set("d:" + d, c.aid); }
+    const out = tmList(raw).slice(0, 30).map(o => { const n = tmNorm(o); n.gia = noti.get("n:" + nk(n.nome)) || (n.web && noti.get("d:" + tmDomain(n.web))) || null; return n; }).filter(n => n.nome);
+    res.json({ ok: true, risultati: out });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
 
 app.get("/api/imports", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT l.id,l.at,l.file,l.righe,l.esito,l.dettagli,u.name FROM import_log l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 50");

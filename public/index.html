@@ -878,6 +878,7 @@ function renderAzienda(arg){
   h+='<div class="adm-row"><span class="lbl">'+(campOf(aid)!=="generale"||(S.assignAll.get(aid)||[]).length>1?'Per '+esc(campName(campOf(aid)))+', assegnata a':'Assegnata a')+'</span>'+(S.isOwner&&!(S.assignAll.get(aid)||[]).length?'<select id="ownSel" style="width:auto">'+ownerOpts(true)+'</select>':ownerTag(aid))+'</div>';
   h+='<div class="pager">'+demoBtn()+(a.web?'<a class="btn" href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">Sito web</a>':'')+(a.lia?'<a class="btn" href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn azienda</a>':'')+'</div></div>';
   h+=prequalBox(aid);
+  h+=tmBox(aid,a);
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti in questa azienda</h2><span class="muted mini">esito veloce dai tasti, o tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join(""); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'')+'</div>';
   if(S.canWrite&&!LCH[k]){
     h+='<div class="panel stack" id="ncPanel"><div class="sec-t"><h2>Nuovo contatto</h2><span style="display:flex;gap:6px">'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'<button class="btn mini" id="apGo">🔎 Cerca su Apollo</button></span></div>';
@@ -1298,6 +1299,24 @@ function dayPlan(uid){
   const doneItems=done.map(([id,t])=>({id,t,done:true,m:t.fattoAt?(new Date(t.fattoAt).getHours()*60+new Date(t.fattoAt).getMinutes()):null}));
   return {items:out,done:doneItems,cap:slots.length,nowM,step};
 }
+// ---------- TargetMail ----------
+const TM_L=[["piva","P.IVA"],["forma","Forma giuridica"],["ateco","ATECO"],["atecoDescr","Attività"],["ind","Indirizzo"],["cit","Comune"],["prov","Provincia"],["tel","Telefono"],["email","Email"],["pec","PEC"],["web","Sito"],["dip","Dipendenti"],["fatturato","Fatturato"],["score","Credit score"],["rating","Rating"]];
+function tmBox(aid,a){
+  if(!S.tmOn) return "";
+  const d=S.astatoRaw.get(aid)||{}, tm=d.tm, busy=S.tmBusy===aid;
+  let h='<div class="panel stack"><div class="sec-t"><h2>🏷️ Dati da TargetMail</h2><span class="mini muted">a consumo, circa 9 centesimi a richiesta</span></div>';
+  if(tm) h+='<div class="pq">'+TM_L.filter(([k])=>tm[k]).map(([k,l])=>'<div><b>'+l+':</b> '+(k==="web"?'<a href="'+esc(safeUrl(tm[k]))+'" target="_blank" rel="noopener">'+esc(tm[k])+'</a>':k==="tel"?'<a href="'+esc(telHref(tm[k]))+'">'+esc(tm[k])+'</a>':k==="email"?'<a href="mailto:'+esc(tm[k])+'">'+esc(tm[k])+'</a>':esc(tm[k]))+'</div>').join("")+'</div><div class="mini muted">Aggiornati il '+esc(fmtDT(tm.at))+(tm.by?' · '+esc(teamName(tm.by)):'')+'</div>';
+  if(S.canWrite) h+='<div class="adm-row"><input id="tmPiva" maxlength="16" placeholder="Partita IVA'+(a.web?' (facoltativa: c\'è il sito)':'')+'" value="'+esc((tm&&tm.piva)||"")+'" style="max-width:220px"><label class="mini"><input type="checkbox" id="tmFin"> con dati economici e rating</label><button class="btn'+(tm?'':' pri')+'" id="tmGo" data-aid="'+esc(aid)+'"'+(busy?' disabled':'')+'>'+(busy?'Cerco…':tm?'↻ Aggiorna':'Arricchisci da TargetMail')+'</button></div>';
+  return h+'</div>';
+}
+async function tmEnrich(aid){
+  S.tmBusy=aid; const piva=($("#tmPiva")||{}).value||"", fin=!!($("#tmFin")||{}).checked; render(true);
+  try{ const r=await CRM.api("POST","/api/aziende/"+encodeURIComponent(aid)+"/targetmail",{piva,finanza:fin}); const d=Object.assign({},S.astatoRaw.get(aid)||{aid}); d.tm=r.tm; if(r.fisso) d.fisso=r.fisso; S.astatoRaw.set(aid,d); derive(); toast(r.fisso?"Dati aggiunti, anche il fisso aziendale":"Dati TargetMail aggiunti"); }
+  catch(e){ toast(e.message||"TargetMail non ha risposto"); }
+  finally{ S.tmBusy=null; render(true); }
+}
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#tmGo"); if(b){ e.preventDefault(); tmEnrich(b.dataset.aid); } });
+
 // ---------- pre-qualifica AI ----------
 function pqOf(aid){ const d=aid&&S.astatoRaw.get(aid); return d&&d.prequal&&d.prequal.testo?d.prequal:null; }
 function pqLine(p,lab){ const r=new RegExp("^\\s*(?:\\d+[.)]\\s*)?"+lab+"\\s*:\\s*(.+)$","im"); const m=p&&p.testo.match(r); return m?m[1].trim():""; }
@@ -1307,11 +1326,11 @@ function pqHtml(p){ return '<div class="pq">'+p.testo.split("\n").filter(x=>x.tr
 function prequalBox(aid){
   const p=pqOf(aid), busy=S.pqBusy&&S.pqBusy.has(aid);
   let h='<div class="panel stack"><div class="sec-t"><h2>✨ Pre-qualifica AI'+fitTag(aid)+'</h2>';
-  if(S.pqOn===false) return h+'</div><div class="mini muted">Non attiva: un admin deve aggiungere la chiave ANTHROPIC_API_KEY su Railway.</div></div>';
+  if(S.pqOn===false) return h+'</div><div class="mini muted">Non attiva: un admin deve aggiungere la chiave OPENROUTER_API_KEY su Railway.</div></div>';
   h+=(S.canWrite?'<button class="btn mini'+(p?'':' pri')+'" data-pq="'+esc(aid)+'"'+(busy?' disabled':'')+'>'+(busy?'Sto preparando…':p?'↻ Rigenera':'✨ Prepara la pre-qualifica')+'</button>':'')+'</div>';
-  if(busy&&!p) return h+'<div class="mini muted">Claude sta cercando informazioni sull\'azienda, ci vuole circa mezzo minuto.</div></div>';
-  if(!p) return h+'<div class="mini muted">Dieci righe su chi è l\'azienda, chi cercare e come aprire la telefonata, preparate da Claude con una ricerca sul web. Da verificare in chiamata.</div></div>';
-  return h+pqHtml(p)+'<div class="mini muted">Preparata il '+esc(fmtDT(p.at))+(p.by?' · '+esc(teamName(p.by)):'')+' · scritta da Claude, da verificare in chiamata</div></div>';
+  if(busy&&!p) return h+'<div class="mini muted">L\'AI sta cercando informazioni sull\'azienda, ci vuole circa mezzo minuto.</div></div>';
+  if(!p) return h+'<div class="mini muted">Dieci righe su chi è l\'azienda, chi cercare e come aprire la telefonata, preparate dall\'AI con una ricerca sul web. Da verificare in chiamata.</div></div>';
+  return h+pqHtml(p)+'<div class="mini muted">Preparata il '+esc(fmtDT(p.at))+(p.by?' · '+esc(teamName(p.by)):'')+' · scritta dall\'AI, da verificare in chiamata</div></div>';
 }
 async function runPq(aid,quiet){
   S.pqBusy=S.pqBusy||new Set(); if(S.pqBusy.has(aid)) return false; S.pqBusy.add(aid); if(!quiet) render(true);
@@ -2673,6 +2692,7 @@ function openNewAz(){
   const C=[["n","Nome"],["c","Cognome"],["t","Ruolo"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]];
   const own=S.isOwner?'<label class="lbl">Assegnata a<select id="naUid"><option value="">Nessuno (libera)</option>'+ownerOpts(false)+'</select></label>':'<label class="lbl">Assegnata a<select id="naUid"><option value="'+esc(S.uid)+'">A me</option><option value="">Nessuno (libera)</option></select></label>';
   m.innerHTML='<div class="box" style="max-width:640px;max-height:90vh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Nuova azienda</h2><button class="btn mini" id="naX" aria-label="Chiudi">✕</button></div>'
+    +(S.tmOn?'<div class="panel stack" style="margin:8px 0"><div class="lbl">🔎 Cerca su TargetMail e compila da lì</div><div class="adm-row"><input id="tmQ" placeholder="Ragione sociale" maxlength="120"><input id="tmC" placeholder="Comune (facoltativo)" maxlength="80" style="max-width:200px"><button class="btn" id="tmS">Cerca</button></div><div id="tmR" class="list"></div></div>':'')
     +'<div class="anag-ed">'+F.map(([k,l])=>'<label class="lbl">'+l+'<input data-na="'+k+'" maxlength="300"'+(k==="fisso"?' inputmode="tel"':k==="dip"?' inputmode="numeric"':'')+'></label>').join("")+'<label class="lbl">Regione<select id="naReg"><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro</option></select></label>'+own+'</div>'
     +'<div class="lbl" style="margin-top:12px">Primo contatto (facoltativo)</div><div class="anag-ed">'+C.map(([k,l])=>'<label class="lbl">'+l+'<input data-na="'+k+'" maxlength="300"'+(k==="tel"?' inputmode="tel"':k==="em"?' inputmode="email"':'')+'></label>').join("")+'</div>'
     +'<div class="pager"><button class="btn pri" id="naSave">Crea azienda</button><button class="btn" id="naCancel">Annulla</button></div></div>';
@@ -2681,12 +2701,23 @@ function openNewAz(){
   document.addEventListener("keydown",esck); m.addEventListener("click",e=>{ if(e.target===m) close(); });
   m.querySelector("#naX").addEventListener("click",close); m.querySelector("#naCancel").addEventListener("click",close);
   m.querySelector("#naSave").addEventListener("click",async ev=>{
-    const body={reg:m.querySelector("#naReg").value,uid:m.querySelector("#naUid").value}; m.querySelectorAll("[data-na]").forEach(i=>body[i.dataset.na]=i.value);
+    const body={reg:m.querySelector("#naReg").value,uid:m.querySelector("#naUid").value,piva:m._piva||""}; m.querySelectorAll("[data-na]").forEach(i=>body[i.dataset.na]=i.value);
     if(!body.nome.trim()){ toast("Scrivi il nome dell'azienda"); return; }
     ev.target.disabled=true;
     try{ const r=await CRM.api("POST","/api/aziende/new",body); await CRM.sync(); close(); toast("Azienda creata"); location.hash="#a-"+r.aid; }
     catch(e){ toast(e.message); ev.target.disabled=false; }
   });
+  const tS=m.querySelector("#tmS");
+  if(tS){ const go=async()=>{ const q=m.querySelector("#tmQ").value.trim(), c=m.querySelector("#tmC").value.trim(); const box=m.querySelector("#tmR"); if(q.length<2){ toast("Scrivi almeno due lettere"); return; }
+      tS.disabled=true; box.innerHTML='<div class="mini muted">Cerco…</div>';
+      try{ const r=await CRM.api("GET","/api/targetmail/search?nome="+encodeURIComponent(q)+"&comune="+encodeURIComponent(c)); const L=r.risultati||[]; m._tm=L;
+        box.innerHTML=L.length?L.map((o,i)=>'<div class="item"><span class="nm">'+esc(o.nome)+'</span><span class="rt">'+(o.gia?'<a class="mini" href="#a-'+esc(o.gia)+'">già in Ponte ›</a>':'<button class="btn mini" data-tmi="'+i+'">Usa questi dati</button>')+'</span><span class="sub">'+esc([o.cit,o.prov,o.atecoDescr||o.ateco,o.piva].filter(Boolean).join(" · "))+'</span></div>').join(""):'<div class="mini muted">Nessuna azienda trovata.</div>';
+      }catch(e){ box.innerHTML='<div class="mini muted">'+esc(e.message)+'</div>'; } finally{ tS.disabled=false; } };
+    tS.addEventListener("click",go); m.querySelector("#tmQ").addEventListener("keydown",e=>{ if(e.key==="Enter") go(); });
+    m.querySelector("#tmR").addEventListener("click",e=>{ const b=e.target.closest("[data-tmi]"); if(!b) return; const o=m._tm[+b.dataset.tmi]; const set=(k,v)=>{ const i=m.querySelector('[data-na="'+k+'"]'); if(i&&v) i.value=v; };
+      set("nome",o.nome); set("set",o.atecoDescr); set("cit",o.cit); set("web",o.web); set("dip",o.dip); set("fisso",o.tel); m._piva=o.piva||"";
+      const rg=(o.reg||"").toLowerCase(); m.querySelector("#naReg").value=/sicil/.test(rg)?"Sicilia":/sardegn/.test(rg)?"Sardegna":(rg?"Altro":m.querySelector("#naReg").value);
+      toast("Dati compilati: controlla e crea l'azienda"); }); }
   setTimeout(()=>{ const f=m.querySelector("[data-na]"); if(f) f.focus(); },30);
 }
 document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("#newAzBtn")) openNewAz(); });
@@ -2710,7 +2741,7 @@ async function boot(){
   if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
   S.db=db;
   if(user){
-    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; render(true); }).catch(()=>{}); $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; S.tmOn=!!r.targetmail; render(true); }).catch(()=>{}); $("#me").textContent="👤 "+(me.name||me.username)+(me.role!=="sdr"?" · "+(me.role==="superadmin"?"super admin":"admin"):""); }catch(e){}
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
