@@ -775,7 +775,7 @@ app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   if (!process.env.TARGETMAIL_API_KEY) return res.status(503).json({ error: "Manca TARGETMAIL_API_KEY" });
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
   const r = await fetch(u, { method: body ? "POST" : "GET", headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body || undefined, signal: AbortSignal.timeout(75000) });
-  res.json({ status: r.status, body: (await r.text()).slice(0, 6000) });
+  res.json({ status: r.status, body: (await r.text()).slice(0, path === "/openapi.json" ? 400000 : 6000) });
 }));
 app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
   const nome = String(req.query.nome || "").trim().slice(0, 120), comune = String(req.query.comune || "").trim().slice(0, 80);
