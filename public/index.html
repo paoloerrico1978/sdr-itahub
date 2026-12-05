@@ -350,6 +350,7 @@ nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
 .pubtab{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}.pubtab>div{display:grid;grid-template-columns:minmax(0,1.2fr) 2fr auto;gap:10px;align-items:center;font-size:var(--fs-sm)}.pubtab .pubbar{margin:0}
 a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-decoration:underline;color:var(--accent)}
 .tctx{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft)}.tctx:first-of-type{border-top:0}.tctx a b{color:var(--fg)}
+.whotag{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 2px;margin-right:8px;border-radius:999px;background:var(--brand);color:#fff;font-size:12px;font-weight:700;line-height:22px;vertical-align:middle}.whotag i{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.25);font-size:10px}.whotag.me{background:var(--accent)}
 </style>
 
 <header class="top"><div class="in">
@@ -1544,12 +1545,13 @@ function taskLink(t){
   if(t.aid){ const a=S.az.get(t.aid); if(a) return '<a href="#a-'+esc(t.aid)+'">'+esc(a.nome)+'</a>'; }
   return "";
 }
+function whoTag(uid){ if(!uid) return ''; const tm=(S.team||[]).find(x=>x.id===uid); const n=uid===S.uid?"Tu":(tm?teamName(uid):who(uid)); return '<span class="whotag'+(uid===S.uid?' me':'')+'" title="Deve gestirlo"><i>'+esc(initials(tm&&tm.name||n))+'</i><b>'+esc(n)+'</b></span>'; }
 function taskRow(id,t,showC){
   const day=today(); const late=!t.fatto&&t.giorno<day;
   const due=(t.giorno===day?"oggi":fmtD(t.giorno))+(t.ora?" alle "+t.ora:" "+({mattina:"in mattinata",pomeriggio:"nel pomeriggio",giornata:"in giornata"})[momentoOf(t)])+(t.daIeri&&t.giornoOrig&&!t.fatto?" · rimesso in gioco (era del "+fmtD(t.giornoOrig)+")":"");
   const link=taskLink(t);
-  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+'<a href="#t-'+esc(id)+'" class="tlink" title="Apri la scheda del task">'+esc(t.testo)+'</a>'+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
-    +taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
+  return '<div class="task'+(t.fatto?' done':'')+'"><input type="checkbox" data-tid="'+esc(id)+'"'+(t.fatto?' checked':'')+(S.canWrite?'':' disabled')+' aria-label="Segna come fatto"><div class="tx">'+whoTag(t.by)+(showC&&t.cid&&S.byId.get(t.cid)?'<a href="#c-'+esc(t.cid)+'"><b>'+esc(nome(S.byId.get(t.cid)))+'</b></a> · ':'')+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+'<a href="#t-'+esc(id)+'" class="tlink" title="Apri la scheda del task">'+esc(t.testo)+'</a>'+(!t.fatto&&t.by===S.uid&&t.giorno<=today()?' <a class="btn mini" href="#lavora/'+esc(id)+'">Apri ▶</a>':'')+(S.canWrite&&S.tEdit!==id?' <button type="button" class="btn mini" data-tedit="'+esc(id)+'" title="Aggiungi o cambia contatto, numero, email">✎</button>':'')+'</div>'
+    +(!t.aid&&t.att&&t.att.company_name?'<div class="tinfo">🏢 '+esc(t.att.company_name)+(t.att.person_name||t.att.person_email?' · 👤 '+esc(t.att.person_name||t.att.person_email):'')+'</div>':'')+taskInfo(t)+(S.tEdit===id?taskEditForm(id,t):'')
     +'<div class="meta"><span class="'+(late?'late':'')+'">'+(late?'In ritardo · ':'')+'scadenza '+esc(due)+'</span>'+(link?' · '+link:'')+'</div>'
     +'<div class="meta">'+(/^imp(ric|az)_/.test(id)?'dal file importato'+(t.by!==S.uid?' · per '+esc(who(t.by)):''):t.assegnatoDa?'assegnato da '+esc(who(t.assegnatoDa))+(t.by!==S.uid?' a '+esc(who(t.by)):''):'creato da '+esc(t.by===S.uid?"te":who(t.by)))+' il '+esc(fmtDT(t.creato))+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div></div>';
 }
@@ -1610,6 +1612,12 @@ function taskCtxHTML(t,c,a){
       +(st.fisso?'<a class="btn" href="'+esc(telHref(st.fisso))+'">📞 Fisso '+esc(st.fisso)+'</a>':'')+(a.web?'<a class="btn mini" href="'+esc(/^https?:/.test(a.web)?a.web:"https://"+a.web)+'" target="_blank" rel="noopener">Sito</a>':'')+'</div></div>'
       +(typeof pqMini==="function"?pqMini(t.aid):''));
   }
+  if(!a&&t.att&&(t.att.company_name||t.att.person_email)){
+    const A=t.att, dom=A.company_domain?A.company_domain.replace(/^https?:\/\//,""):"";
+    rows.push('<div class="tctx"><div><div class="lbl">Da Attio</div><b>'+esc(A.company_name||"")+'</b>'+(A.person_name||A.person_email?'<div class="mini muted">👤 '+esc([A.person_name,A.person_email].filter(Boolean).join(" · "))+'</div>':'')+'<div class="mini muted">Questa azienda non è ancora in Ponte.</div></div><div class="facts">'
+      +(A.person_email?mailLink(A.person_email,A.company_name):'')+(dom?'<a class="btn mini" href="https://'+esc(dom)+'" target="_blank" rel="noopener">Sito</a>':'')+(t.url?'<a class="btn mini" href="'+esc(t.url)+'" target="_blank" rel="noopener">Apri in Attio</a>':'')
+      +(S.canWrite&&A.company_name?'<button class="btn pri" id="tcMkAz">+ Crea l\'azienda in Ponte</button>':'')+'</div></div>');
+  }
   if(!rows.length) return '';
   let notes='';
   if(c){ const s=S.stato.get(c.id)||{}; const ev=(s.storico||[]).filter(e=>e.nota).slice(-3).reverse();
@@ -1627,7 +1635,7 @@ function renderTaskCard(id){
   const tipo=v("tipo",tipoOf(t)), mom=v("momento",t.ora?"":(t.momento||"mattina"));
   let h='<div class="stack"><div class="toolbar"><a class="btn" href="#task">← Task</a><span class="sp"></span>'+(!t.fatto&&t.giorno<=today()?'<a class="btn pri" href="'+esc(planHref(id))+'">Lavora ▶</a>':'')+'</div>';
   if(ro) h+='<div class="banner">Sola lettura'+(S.realOwner?': sei in “Vedi come”. Esci da “Vedi come” per modificare.':'.')+'</div>';
-  h+='<div class="panel stack"><div class="sec-t"><span class="lbl">Task'+(t.fatto?' · fatto':'')+'</span></div><h1 style="margin:0">'+esc(t.testo||"Task")+'</h1>';
+  h+='<div class="panel stack"><div class="sec-t"><span class="lbl">Task'+(t.fatto?' · fatto':'')+'</span></div><h1 style="margin:0">'+esc(t.testo||"Task")+'</h1><div>'+whoTag(t.by)+'</div>';
   h+='<div class="facts mini muted">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span> ':'')+'per <b>'+esc(t.by===S.uid?"te":who(t.by))+'</b>'+(t.assegnatoDa?' · assegnato da '+esc(who(t.assegnatoDa)):'')+(t.creato?' · creato il '+esc(fmtDT(t.creato)):'')+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div>';
   if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">📞 '+esc(t.tel)+'</a>':'')+'</div>';
   h+=taskInfo(t)+'</div>';
@@ -1670,6 +1678,14 @@ function renderTaskCard(id){
     ev.target.disabled=true;
     try{ await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); if(S.taskOpen.has(id)) Object.assign(S.taskOpen.get(id),upd); S.tcDraft=null; toast("Task aggiornato"); render(true); }
     catch(e){ ev.target.disabled=false; failSave(e); }
+  });
+  const mk=$("#tcMkAz"); if(mk) mk.addEventListener("click",async()=>{
+    const A=t.att||{}; mk.disabled=true; mk.textContent="Creo…";
+    try{ const nm=(A.person_name||"").trim().split(/\s+/);
+      const r=await CRM.api("POST","/api/aziende/new",{nome:A.company_name,web:A.company_domain||"",uid:t.by||"",n:A.person_email?(nm[0]||""):"",c:A.person_email?nm.slice(1).join(" "):"",em:A.person_email||"",campagna:t.campagna||""});
+      const upd={aid:r.aid}; if(r.cid) upd.cid=r.cid;
+      await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); await CRM.sync(); toast("Azienda creata e collegata al task"); render(true); }
+    catch(e){ mk.disabled=false; mk.textContent="+ Crea l'azienda in Ponte"; toast(e.message); }
   });
   $("#tcDone").addEventListener("click",async ev=>{
     ev.target.disabled=true;

@@ -202,7 +202,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const lk = (t.linked || [])[0] || {}; const aid = matchCompany(lk) || matchCompany((t.linked || []).find(x => x.company_id || x.company_name) || {}); const pc = matchPerson((t.linked || []).find(x => x.person_id || x.person_email) || {});
       const giorno = t.deadline_at ? romeDay(t.deadline_at) : romeDay(new Date().toISOString()); const ora = t.deadline_at ? romeTime(t.deadline_at) : "";
       const doc = Object.assign({}, prev || {}, { tipo: /no.?show/i.test(t.content || "") ? "noshow" : "ae", testo: String(t.content || "Task da Attio").slice(0, 300), giorno, ora: ora && ora !== "00:00" ? ora : "", momento: ora && ora >= "13:00" ? "pomeriggio" : "mattina", campagna: (prev && prev.campagna) || "",
-        by: sdr, assegnatoDa: findUid(t.created_by_email, t.created_by_name) || (prev && prev.assegnatoDa) || null, aid: aid || (pc && pc.aid) || null, cid: pc ? pc.id : null, attio_id: t.task_id, noAttio: true, origine: "attio", url: t.url || "" });
+        by: sdr, assegnatoDa: findUid(t.created_by_email, t.created_by_name) || (prev && prev.assegnatoDa) || null, aid: aid || (pc && pc.aid) || null, cid: pc ? pc.id : null, attio_id: t.task_id, noAttio: true, origine: "attio", url: t.url || "",
+        att: (() => { const L = t.linked || []; const co = L.find(x => x.company_id || x.company_name) || {}; const pe = L.find(x => x.person_id || x.person_email) || {}; const s = (v, n) => String(v || "").slice(0, n || 160);
+          return { company_name: s(co.company_name), company_domain: s(co.company_domain, 120), person_name: s(pe.person_name), person_email: s(pe.person_email, 120) }; })() });
       if (!prev) { doc.creato = t.created_at || new Date().toISOString(); doc.fatto = !!t.is_completed; }
       else if (t.is_completed && !prev.fatto) { doc.fatto = true; doc.fattoAt = new Date().toISOString(); }
       await putDoc("task", tid, doc); nt++;
