@@ -727,6 +727,13 @@ app.post("/api/aziende/:aid/arricchisci", needUser, wrap(async (req, res) => {
     res.json({ ok: true, tm, fisso: upd.fisso || null });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
+// prova della pre-qualifica dal ponte (token bridge): prepara e salva la pre-qualifica di un'azienda
+app.post("/api/bridge/prequal-test", wrap(async (req, res) => {
+  const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!t || got.length !== t.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(t))) return res.status(401).json({ error: "Token del ponte non valido" });
+  const aid = String(req.query.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "aid" });
+  try { const p = await runPrequal(aid, null); res.json({ ok: true, provider: aiProvider(), prequal: p }); } catch (e) { res.status(e.status || 500).json({ error: e.message, provider: aiProvider() }); }
+}));
 // prova dei parametri TargetMail dal ponte (token bridge): risposta grezza accorciata, per adattare i nomi dei campi
 app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
