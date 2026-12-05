@@ -688,6 +688,13 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     }
     if (conf.length) return res.status(409).json({ error: "L'import aggiungerebbe un SDR o una campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
   }
+  // Guardrail: note/richiami dal file per un'azienda con più SDR, senza SDR scelto → non si sa di chi sono: stop
+  {
+    const { rows: ex2 } = await pool.query("SELECT split_part(id,'@',1) a, count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%' GROUP BY 1 HAVING count(*)>1");
+    const multi = new Set(ex2.map(r => r.a)); const amb = new Set();
+    for (const { c } of histList) if (multi.has(c.aid) && !assignByAid.has(c.aid)) amb.add(c.az || c.aid);
+    if (amb.size) return res.status(409).json({ error: [...amb].length + " aziende hanno note o richiami nel file ma più SDR in Ponte (" + [...amb].slice(0, 5).join(", ") + (amb.size > 5 ? "…" : "") + "): scegli l'SDR per queste aziende e importa di nuovo.", ambigue: [...amb].slice(0, 50) });
+  }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
   const newTasks = []; let taskCount = 0;
   const client = await pool.connect();

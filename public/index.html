@@ -2297,6 +2297,7 @@ function prepImport(fname,rows){
     const g=groups.get(key); g.n++; if(rget(r,["mobile phone","cellulare","phone","telefono"])) g.tel++;
     const loc=rget(r,["address","indirizzo"])+" "+rget(r,["city","città","citta"])+" "+rget(r,["regione","region","state"]); if(g.reg==="Altro") g.reg=RX_SIC.test(loc)?"Sicilia":RX_SAR.test(loc)?"Sardegna":"Altro";
     const oe=rget(r,["assegnato a","assegnata a","assigned to","owner","sdr"]).toLowerCase(); if(oe) g.hint=oe;
+    if(rget(r,["note","notes","nota","azione futura","esito","next action"])) g.hist=(g.hist||0)+1;
   }
   const existing=new Map(S.azList.map(a=>[a.nome.trim().toLowerCase(),a.aid]));
   for(const g of groups.values()){ g.aid=existing.get(g.key)||null; g.current=g.aid?ownerOf(g.aid):null; }
@@ -2306,8 +2307,10 @@ function prepImport(fname,rows){
 }
 // Guardrail: aziende già in Ponte a cui l'import cambierebbe l'SDR nella stessa campagna, o darebbe una seconda campagna
 function impConflitti(){
-  const out={cambio:[],seconda:[]};
+  const out={cambio:[],seconda:[],ambigue:[]};
   for(const g of S.imp.groups){
+    // note o richiami dal file su un'azienda con più SDR, senza dire per chi: bisogna scegliere l'SDR
+    if(g.aid&&!g.owner&&g.hist){ const L0=(S.assignAll&&S.assignAll.get(g.aid))||[]; if(L0.length>1) out.ambigue.push({g,L:L0}); }
     if(!g.aid||!g.owner) continue;
     const L=(S.assignAll&&S.assignAll.get(g.aid))||[]; if(!L.length) continue;
     const camp=slugC(g.camp||(L.length===1?L[0].campagna||slugOf(L[0].camp):"")||"Generale")+":"+g.owner;
@@ -2318,6 +2321,7 @@ function impConflitti(){
 function impConflittiHtml(C){
   const row=t=>'<div class="row"><span>'+t+'</span></div>';
   let h='<div class="panel stack" id="iConf" style="border-left:4px solid #d97706"><h2>Attenzione prima di importare</h2>';
+  if(C.ambigue.length) return h+'<div><b>'+C.ambigue.length+' aziende hanno note o richiami nel file ma più SDR in Ponte</b>: scegli nella lista per chi sono (menu accanto all\'azienda), poi importa di nuovo.</div><div class="rows">'+C.ambigue.slice(0,50).map(x=>row(esc(x.g.name)+' · '+x.L.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", "))).join("")+'</div></div>';
   if(C.cambio.length) h+='<div><b>'+C.cambio.length+' aziende cambierebbero SDR</b> nella stessa campagna: il primo SDR le perde, con i suoi task aperti.</div><div class="rows">'+C.cambio.slice(0,50).map(x=>row(esc(x.g.name)+' · <span class="camp">'+esc(campName(x.camp))+'</span> '+esc(teamName(x.da))+' → <b>'+esc(teamName(x.g.owner))+'</b>')).join("")+'</div>';
   if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avranno una campagna o un SDR in più</b>: si aggiungono, chi ce l\'ha oggi la tiene.</div><div class="rows">'+C.seconda.slice(0,50).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</div>';
   h+='<label class="chk"><input type="checkbox" id="iConfOk"> Ho controllato: va bene così</label><div class="mini muted">Se non è quello che volevi, torna alla lista e per queste aziende scegli "Lascia com\'è".</div></div>';
@@ -2400,7 +2404,7 @@ function renderImport(){
     // SDR scelto nel menu ma mai premuto "Assegna le selezionate": vale per tutte le aziende ancora senza SDR
     if(I.plan.to&&!I.groups.some(g=>g.owner)){ const byK=new Map(I.groups.map(g=>[g.key,g])); for(const g of I.groups) setPlan(byK.get(g.key),I.plan.to,I.plan); }
     const C=impConflitti();
-    if((C.cambio.length||C.seconda.length)&&!($("#iConfOk")&&$("#iConfOk").checked)){
+    if(C.ambigue.length||((C.cambio.length||C.seconda.length)&&!($("#iConfOk")&&$("#iConfOk").checked))){
       const old=$("#iConf"); if(old) old.remove();
       $("#iMsg").insertAdjacentHTML("beforebegin",impConflittiHtml(C)); $("#iMsg").textContent="Controlla il riquadro qui sopra, spunta la conferma e premi di nuovo.";
       $("#iConf").scrollIntoView({block:"center"}); b.disabled=false; return;
