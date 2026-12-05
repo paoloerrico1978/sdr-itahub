@@ -775,6 +775,11 @@ async function tmGet(path, params) {
   if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : r.status === 402 ? "Arricchitore: crediti esauriti" : r.status === 404 ? "Nessuna azienda trovata" : "Arricchitore: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
   return j;
 }
+// enrich sempre con i dati economici (dipendenti, fatturato: stesso costo); se l'API non accetta ancora il parametro, si riprova senza
+async function tmEnrich(params) {
+  try { return await tmGet("/enrich", Object.assign({}, params, { include_financials: "true" })); }
+  catch (e) { if (e.status === 400 || e.status === 422) return tmGet("/enrich", params); throw e; }
+}
 // legge i campi qualunque sia la forma della risposta (gruppi annidati: identificativi, classificazione, geografia, contatti)
 function tmFlat(o, out = {}, depth = 0) {
   if (!o || typeof o !== "object" || depth > 4) return out;
@@ -803,6 +808,7 @@ const TM_F = {
   forma: ["legal_form", "forma_giuridica"],
   dip: ["employees", "dipendenti", "employee_count", "n_employees"],
   fatturato: ["revenue", "fatturato", "turnover"],
+  valuta: ["currency", "valuta"], annoBil: ["last_balance_year", "balance_year", "anno_bilancio"],
   score: ["credit_score", "score"], rating: ["risk_rating", "rating"]
 };
 function tmNorm(o) { const f = tmFlat(o), out = {}; for (const [k, al] of Object.entries(TM_F)) for (const a of al) if (f[a]) { out[k] = f[a].slice(0, 300); break; } return out; }
@@ -819,8 +825,7 @@ async function tmEnrichAid(aid, pivaIn, uid, finanza) {
   const vat = tmVat(pivaIn) || tmVat(prev.tm && prev.tm.piva); const dom = tmDomain(info.sito);
   if (!vat && !dom) throw aiErr("Scrivi la partita IVA: l'azienda non ha un sito web", 400);
   const params = vat ? { vat_number: vat } : { [process.env.TARGETMAIL_DOMAIN_PARAM || "domain"]: dom };
-  if (finanza) params.include_financials = "true";
-  const raw = await tmGet("/enrich", params);
+  const raw = await tmEnrich(params);
   const tm = Object.assign(tmNorm(Array.isArray(raw) ? raw[0] : raw), { at: new Date().toISOString(), by: uid, da: vat ? "piva" : "sito" });
   if (!tm.piva && vat) tm.piva = vat;
   const upd = { tm }; if (!prev.fisso && tm.tel) upd.fisso = tm.tel;
@@ -851,7 +856,7 @@ app.post("/api/arricchitore/dati", needAdmin, wrap(async (req, res) => {
   const vat = tmVat(req.body && req.body.piva); if (!vat) return res.status(400).json({ error: "P.IVA non valida" });
   const hit = tmCache.get(vat); if (hit && Date.now() - hit.t < 30 * 60000) return res.json({ ok: true, tm: hit.tm });
   try {
-    const raw = await tmGet("/enrich", { vat_number: vat });
+    const raw = await tmEnrich({ vat_number: vat });
     const tm = tmNorm(Array.isArray(raw) ? raw[0] : raw); tm.piva = vat;
     const loc = [tm.cit, tm.prov, tm.reg].join(" "); tm.regione = SICILIA.test(loc) ? "Sicilia" : SARDEGNA.test(loc) ? "Sardegna" : "Altro";
     tmCache.set(vat, { t: Date.now(), tm }); res.json({ ok: true, tm });
@@ -892,8 +897,9 @@ async function tmLista(path) {
 async function getTmListe() {
   if (tmListe && Date.now() - tmListeAt < 24 * 3600000) return tmListe;
   if (!tmListeP) tmListeP = (async () => {
-    const [regioni, province, settori, sottosettori] = await Promise.all(["/regions", "/zones", "/categories", "/subcategories"].map(tmLista));
-    tmListe = { regioni, province, settori, sottosettori }; tmListeAt = Date.now(); return tmListe;
+    // niente /subcategories: richiesta del fornitore (2026-12-05)
+    const [regioni, province, settori] = await Promise.all(["/regions", "/zones", "/categories"].map(tmLista));
+    tmListe = { regioni, province, settori, sottosettori: [] }; tmListeAt = Date.now(); return tmListe;
   })().finally(() => { tmListeP = null; });
   return tmListeP;
 }
@@ -919,7 +925,7 @@ async function tmAudience(method, path, body) {
 const idList = v => (Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
 app.post("/api/arricchitore/pubblico", needAdmin, wrap(async (req, res) => {
   const b = req.body || {}, filters = {};
-  for (const k of ["regionIds", "zoneIds", "categoryIds", "subcategoryIds"]) { const l = idList(b[k]); if (l.length) filters[k] = l; }
+  for (const k of ["regionIds", "zoneIds", "categoryIds"]) { const l = idList(b[k]); if (l.length) filters[k] = l; }
   if (!Object.keys(filters).length) return res.status(400).json({ error: "Scegli almeno una regione, provincia o settore" });
   const name = String(b.name || "").trim().slice(0, 160);
   try {
@@ -934,7 +940,7 @@ app.post("/api/arricchitore/pubblico-salva", needAdmin, wrap(async (req, res) =>
   const b = req.body || {}; const id = "m" + Date.now();
   const num = v => Math.max(0, Math.round(+v || 0));
   const comp = x => (Array.isArray(x) ? x : []).slice(0, 400).map(o => ({ id: o && o.id != null ? +o.id : null, companies: num(o && o.companies) }));
-  const filters = {}; for (const k of ["regionIds", "zoneIds", "categoryIds", "subcategoryIds"]) { const l = (Array.isArray((b.filters || {})[k]) ? b.filters[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 400); if (l.length) filters[k] = l; }
+  const filters = {}; for (const k of ["regionIds", "zoneIds", "categoryIds"]) { const l = (Array.isArray((b.filters || {})[k]) ? b.filters[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 400); if (l.length) filters[k] = l; }
   const cv = b.coverage || {};
   const rec = { searchId: id, name: String(b.name || "").trim().slice(0, 160), filters, totalCompanies: num(b.totalCompanies), coverage: { email: num(cv.email), phone: num(cv.phone), website: num(cv.website) }, composition: { byProvince: comp((b.composition || {}).byProvince), bySector: comp((b.composition || {}).bySector) }, parts: (Array.isArray(b.parts) ? b.parts : []).slice(0, 200).map(String), countedAt: new Date().toISOString(), by: req.user.id, byName: req.user.name || "", at: new Date().toISOString() };
   await putDoc("pubblici", id, rec); res.json(rec);
