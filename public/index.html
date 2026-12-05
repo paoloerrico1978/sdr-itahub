@@ -341,8 +341,9 @@ header,.top{background:var(--bg)}
 nav.tabs a.on,nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--brand)}
 .item.hl{outline-color:var(--brand)}
 .chip,.pill,.qb{border-radius:var(--r-pill)}
-.pubgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}@media (max-width:900px){.pubgrid{grid-template-columns:1fr 1fr}}@media (max-width:560px){.pubgrid{grid-template-columns:1fr}}
+.pubgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media (max-width:900px){.pubgrid{grid-template-columns:1fr 1fr}}@media (max-width:560px){.pubgrid{grid-template-columns:1fr}}
 .pubcol{display:flex;flex-direction:column;gap:8px;min-width:0}.publist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-ctl);padding:6px 10px;display:flex;flex-direction:column;gap:2px;background:var(--bg)}.publist label{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:var(--fs-sm);cursor:pointer}.publist input{width:auto;height:auto}
+.pubhd{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:32px}.pubsum{border:1px dashed var(--line);border-radius:var(--r-ctl);padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto}.pubsumr{display:flex;flex-direction:column;gap:4px}
 .pill[data-pubx]{border:1px solid var(--line);cursor:pointer;background:var(--accent-soft);color:var(--fg)}
 .pubcov{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.pubcov b{font-size:20px}
 .pubbar{display:block;height:6px;border-radius:99px;background:var(--line-soft);overflow:hidden;margin-top:6px}.pubbar i{display:block;height:100%;background:var(--brand)}
@@ -2093,7 +2094,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["arricchitore","Arricchitore: nuove aziende","Cerca aziende per nome o P.IVA, scegli e importale"],["pubblico","Arricchitore: ricerca per pubblico","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2759,8 +2760,8 @@ function wireSquadra(){
 // ---------- Arricchitore: nuove aziende (admin) ----------
 // Una riga per azienda: "nome", "nome; comune" o la P.IVA. Ogni ricerca dà fino a 5 risultati; si spuntano e si importano.
 // ---------- Admin › Arricchitore: ricerca per pubblico ----------
-const PUB_G=[["regionIds","regioni","Regioni"],["zoneIds","province","Province"],["categoryIds","settori","Settori"],["subcategoryIds","sottosettori","Sottosettori"]];
-function pubState(){ return S.pub||(S.pub={liste:null,lerr:"",lbusy:false,sel:{regionIds:[],zoneIds:[],categoryIds:[],subcategoryIds:[]},q:{},name:"",busy:false,err:"",res:null,saved:null}); }
+const PUB_G=[["regionIds","regioni","Regioni"],["categoryIds","settori","Settori"],["subcategoryIds","sottosettori","Sottosettori"]];
+function pubState(){ return S.pub||(S.pub={liste:null,lerr:"",lbusy:false,sel:{regionIds:[],categoryIds:[],subcategoryIds:[]},q:{},name:"",busy:false,err:"",res:null,saved:null}); }
 function pubName(lista,id){ const P=pubState(); const l=P.liste&&P.liste[lista]; const o=l&&l.find(x=>x.id===id); return o?o.name:(id==null?"Non indicata":"#"+id); }
 function pubOpts(k,lista){
   const P=pubState(); let l=(P.liste&&P.liste[lista])||[];
@@ -2773,19 +2774,20 @@ function pubHTML(){
   const P=pubState();
   if(S.tmOn===false) return '<div class="panel"><h2>Arricchitore: ricerca per pubblico</h2><div class="banner">Non attivo: manca la chiave su Railway.</div></div>';
   let h='<div class="panel stack"><div class="sec-t"><h2>Arricchitore: ricerca per pubblico</h2><span class="muted mini">contare è gratis, non consuma crediti</span></div>';
-  h+='<div class="mini muted">Scegli regioni, province e settori: Ponte ti dice quante aziende ci sono, dove e in che settori, e quante hanno email, telefono e sito. La ricerca resta salvata qui sotto.</div>';
+  h+='<div class="mini muted">Scegli regioni, settori e sottosettori: Ponte ti dice quante aziende ci sono, dove e in che settori, e quante hanno email, telefono e sito. La ricerca resta salvata qui sotto.</div>';
   if(P.lerr) h+='<div class="banner">'+esc(P.lerr)+' <button class="btn mini" id="pubRetry">Riprova</button></div>';
   if(!P.liste){ h+='<div class="muted">'+(P.lbusy?'Carico regioni, province e settori…':'')+'</div></div>'; return h+pubSavedHTML(); }
   h+='<div class="pubgrid">';
   for(const [k,lista,tit] of PUB_G){
     const sel=P.sel[k], opts=pubOpts(k,lista);
-    h+='<div class="pubcol"><div class="lbl">'+tit+(sel.length?' · '+sel.length:'')+'</div>';
-    if(sel.length) h+='<div class="chips" style="gap:6px">'+sel.map(id=>'<button class="pill" data-pubx="'+k+':'+id+'" title="Togli">'+esc(pubName(lista,id))+' ×</button>').join("")+'</div>';
+    const allOn=opts.length&&opts.every(o=>sel.includes(o.id));
+    h+='<div class="pubcol"><div class="pubhd"><span class="lbl">'+tit+(sel.length?' · '+sel.length:'')+'</span><button class="btn mini" data-puball="'+k+'"'+(opts.length?'':' disabled')+'>'+(allOn?'Deseleziona tutto':'Seleziona tutto')+'</button></div>';
     h+='<input data-pubq="'+k+'" placeholder="Cerca '+tit.toLowerCase()+'…" value="'+esc(P.q[k]||"")+'">';
     h+='<div class="publist">'+opts.slice(0,150).map(o=>'<label><input type="checkbox" data-pubc="'+k+':'+o.id+'"'+(sel.includes(o.id)?' checked':'')+'> '+esc(o.name)+(o.code?' <span class="muted">('+esc(o.code)+')</span>':'')+'</label>').join("")+(opts.length>150?'<div class="muted mini">… scrivi per restringere</div>':'')+(!opts.length?'<div class="muted mini">Nessuna voce</div>':'')+'</div></div>';
   }
   h+='</div>';
   const nSel=PUB_G.reduce((n,[k])=>n+P.sel[k].length,0);
+  h+='<div class="pubsum"><div class="lbl">Selezionati'+(nSel?' · '+nSel:'')+'</div>'+(nSel?PUB_G.filter(([k])=>P.sel[k].length).map(([k,lista,tit])=>'<div class="pubsumr"><span class="muted mini">'+tit+'</span><div class="chips" style="gap:6px">'+P.sel[k].map(id=>'<button class="pill" data-pubx="'+k+':'+id+'" title="Togli">'+esc(pubName(lista,id))+' ×</button>').join("")+'</div></div>').join(""):'<div class="muted mini">Nessun filtro: spunta almeno una regione o un settore.</div>')+'</div>';
   h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px;text-align:left"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?'Conto…':'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
   if(P.err) h+='<div class="banner">'+esc(P.err)+'</div>';
   if(P.res) h+=pubResHTML(P.res);
@@ -2821,6 +2823,7 @@ function wirePub(){
   const rt=$("#pubRetry"); if(rt) rt.addEventListener("click",()=>{ P.lerr=""; pubLoad(); });
   app.querySelectorAll("[data-pubq]").forEach(i=>i.addEventListener("input",()=>{ const k=i.dataset.pubq; P.q[k]=i.value; const pos=i.selectionStart; render(true); const n=app.querySelector('[data-pubq="'+k+'"]'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } }));
   app.querySelectorAll("[data-pubc]").forEach(c=>c.addEventListener("change",()=>{ const [k,id]=c.dataset.pubc.split(":"); const n=+id; const s=P.sel[k]; const i=s.indexOf(n); if(c.checked&&i<0) s.push(n); if(!c.checked&&i>=0) s.splice(i,1); render(true); }));
+  app.querySelectorAll("[data-puball]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.puball; const g=PUB_G.find(x=>x[0]===k); const ids=pubOpts(k,g[1]).map(o=>o.id); const all=ids.every(id=>P.sel[k].includes(id)); P.sel[k]=all?P.sel[k].filter(id=>!ids.includes(id)):[...new Set(P.sel[k].concat(ids))]; render(true); }));
   app.querySelectorAll("[data-pubx]").forEach(b=>b.addEventListener("click",()=>{ const [k,id]=b.dataset.pubx.split(":"); P.sel[k]=P.sel[k].filter(x=>x!==+id); render(true); }));
   const nm=$("#pubName"); if(nm) nm.addEventListener("input",()=>P.name=nm.value);
   const cl=$("#pubClear"); if(cl) cl.addEventListener("click",()=>{ for(const [k] of PUB_G) P.sel[k]=[]; P.res=null; render(true); });
