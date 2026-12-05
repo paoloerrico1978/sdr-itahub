@@ -510,20 +510,22 @@ function demoBtn(){ return '<a class="btn demo" id="demoBtn" href="'+esc(safeUrl
 // Calic: dal contatto aperto si passano nome, email, telefono e azienda (se Calic li legge si compilano da soli) e si copiano negli appunti
 function demoCtx(){
   const r=route(); let c=null, a=null;
+  let camp="";
   if(r.startsWith("c-")) c=S.byId.get(r.slice(2));
-  else if(r.startsWith("t-")){ const t=allTasks().get(r.slice(2)); if(t){ c=t.cid?S.byId.get(t.cid):null; a=t.aid?S.az.get(t.aid):null; } }
+  else if(r.startsWith("t-")){ const t=allTasks().get(r.slice(2)); if(t){ camp=t.campagna||""; c=t.cid?S.byId.get(t.cid):null; a=t.aid?S.az.get(t.aid):null; } }
   else if(r.startsWith("a-")){ const aid=r.slice(2).split("/")[0]; a=S.az.get(aid); const st=S.dl&&S.dl.st; }
   if(!c&&r.startsWith("a-")){ const sel=document.querySelector(".dc.on"); if(sel) c=S.byId.get(sel.dataset.cid); }
   if(c&&!a&&c.aid) a=S.az.get(c.aid);
   if(!c&&!a) return null;
-  return {nome:c?nome(c):"",email:c?(c.em||c.email||""):"",tel:c?(c.tel||""):((a&&S.astato&&S.astato.get(a.aid)||{}).fisso||""),azienda:a?a.nome:(c&&c.az)||""};
+  if(!camp&&a){ const k=campOf(a.aid); if(k&&k!=="generale") camp=campName(k); }
+  return {campagna:camp,nome:c?nome(c):"",email:c?(c.em||c.email||""):"",tel:c?(c.tel||""):((a&&S.astato&&S.astato.get(a.aid)||{}).fisso||""),azienda:a?a.nome:(c&&c.az)||""};
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest&&e.target.closest("#demoBtn"); if(!b||!safeUrl(DEMO_URL)) return;
   const d=demoCtx(); if(!d) return;
-  const u=new URL(DEMO_URL); if(d.nome) u.searchParams.set("name",d.nome); if(d.email) u.searchParams.set("email",d.email); if(d.tel) u.searchParams.set("phone",d.tel.replace(/[^\d+]/g,"")); if(d.azienda) u.searchParams.set("company",d.azienda);
+  const u=new URL(DEMO_URL); if(d.nome) u.searchParams.set("name",d.nome); if(d.email) u.searchParams.set("email",d.email); if(d.tel) u.searchParams.set("phone",d.tel.replace(/[^\d+]/g,"")); if(d.azienda) u.searchParams.set("company",d.azienda); if(d.campagna){ u.searchParams.set("product",d.campagna); u.searchParams.set("campaign",d.campagna); }
   b.href=u.toString();
-  const txt=[d.nome,d.azienda,d.email,d.tel].filter(Boolean).join("\n");
+  const txt=[d.nome,d.azienda,d.email,d.tel,d.campagna?"Prodotto/campagna: "+d.campagna:""].filter(Boolean).join("\n");
   try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati del contatto copiati: incollali in Calic se non si compilano da soli")).catch(()=>{}); }catch(err){}
 },true);
 function wireDemo(){ const b=$("#demoBtn"); if(b && !safeUrl(DEMO_URL)) b.addEventListener("click",e=>{ e.preventDefault(); toast("Il link per la demo non è ancora stato impostato"); }); }
