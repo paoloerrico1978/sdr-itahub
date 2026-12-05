@@ -770,11 +770,11 @@ app.post("/api/bridge/prequal-test", wrap(async (req, res) => {
 app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   const t = (process.env.BRIDGE_TOKEN || "").trim(), got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   if (!t || got.length !== t.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(t))) return res.status(401).json({ error: "Token del ponte non valido" });
-  const path = String(req.query.path || ""); if (!/^\/(search|enrich|it\/(start|name))$/.test(path)) return res.status(400).json({ error: "path non ammesso" });
-  const params = Object.assign({}, req.query); delete params.path;
+  const path = String(req.query.path || ""); if (!/^\/(search|enrich|it\/(start|name)|audience-searches(\/[A-Za-z0-9_-]{1,80})?|openapi\.json|reference)$/.test(path)) return res.status(400).json({ error: "path non ammesso" });
+  const params = Object.assign({}, req.query); delete params.path; const body = params.body; delete params.body;
   if (!process.env.TARGETMAIL_API_KEY) return res.status(503).json({ error: "Manca TARGETMAIL_API_KEY" });
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
-  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(75000) });
+  const r = await fetch(u, { method: body ? "POST" : "GET", headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body || undefined, signal: AbortSignal.timeout(75000) });
   res.json({ status: r.status, body: (await r.text()).slice(0, 6000) });
 }));
 app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
