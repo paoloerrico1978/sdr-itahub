@@ -87,6 +87,7 @@ async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS attio_queue_pending ON attio_queue(status, run_after);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS import_log (id SERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, file TEXT, righe INT, esito JSONB, dettagli JSONB);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_hash TEXT;
@@ -549,6 +550,10 @@ function parseImportDate(v) {
   if (/^\d{5}(\.\d+)?$/.test(t)) { const d = new Date(Math.round((parseFloat(t) - 25569) * 864e5)); const iso = d.toISOString(); return { giorno: iso.slice(0, 10), ora: iso.slice(11, 16) === "00:00" ? "" : iso.slice(11, 16) }; }
   return { giorno: "", ora: "" };
 }
+app.get("/api/imports", needAdmin, wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT l.id,l.at,l.file,l.righe,l.esito,l.dettagli,u.name FROM import_log l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 50");
+  res.json(rows);
+}));
 app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows.map(fixMojibakeDeep) : null;
   if (!rows || !rows.length) return res.status(400).json({ error: "Nessuna riga da importare" });
@@ -804,6 +809,10 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const byId = new Map(us.map(u => ["u" + u.id, { name: u.name, attio_email: u.attio_email || (u.username.includes("@") ? u.username : null) }]));
     for (const t of newTasks) attio.onWrite({ col: "task", id: t.tid, prev: null, next: t.task, user: byId.get(t.uid) || null }).catch(e => console.error("attio enqueue", e.message));
   }
+  // storico degli import (Admin › Importa contatti): file, chi, quando, numeri e a chi è andato cosa
+  const esitoImp = { imported: fresh.length, repaired, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount };
+  const perSdr = {}; for (const [aid, uid] of assignByAid) { const k = uid + "|" + ((planByAid.get(aid) || {}).campagna || impCamp || ""); perSdr[k] = (perSdr[k] || 0) + 1; }
+  await pool.query("INSERT INTO import_log(user_id,file,righe,esito,dettagli) VALUES($1,$2,$3,$4,$5)", [req.user.id, String(req.body.file || "").slice(0, 200), rows.length, JSON.stringify(esitoImp), JSON.stringify({ perSdr })]).catch(e => console.error("import_log", e.message));
   res.json({ ok: true, imported: fresh.length, repaired, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 

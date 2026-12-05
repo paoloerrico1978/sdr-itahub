@@ -692,17 +692,28 @@ function notesForAz(a){
 }
 
 // ---------- storico ----------
+// chi ha fatto cosa: per gli admin un tag col nome dell'SDR (e la campagna), per gli SDR "tu"/"collega"
+function byTag(ev){
+  if(!S.isOwner) return esc(who(ev.by))+(ev.imp?' · dal file':'');
+  return '<span class="own'+(ev.by===S.uid?' me':'')+'">👤 '+esc(ev.by?whoFull(ev.by):"—")+'</span>'+(ev._camp?' <span class="camp">'+esc(campName(ev._camp))+'</span>':'')+(ev.imp?' <span class="muted">dal file</span>':'');
+}
+// admin: lo storico di tutte le viste (campagne e SDR) di un contatto o di un'azienda, insieme
+function storicoAll(raw,base,fallback){
+  if(!S.isOwner) return fallback||[];
+  const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
+  out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
+}
 function timeline(list,labFn){
   const st=(list||[]).slice().reverse();
   if(!st.length) return '<div class="muted">Nessuna attività registrata.</div>';
   let h='<div class="timeline">';
   for(const ev of st){
-    if(ev.tipo==="click"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>'+(ev.centralino?'📞 Chiamato il fisso aziendale':'📞 Numero chiamato')+'</b>'+(ev.tel?' <span class="muted mini">'+esc(ev.tel)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+esc(who(ev.by))+' · <span class="muted">l\'esito si registra a parte</span></div></div></div>'; continue; }
+    if(ev.tipo==="click"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>'+(ev.centralino?'📞 Chiamato il fisso aziendale':'📞 Numero chiamato')+'</b>'+(ev.tel?' <span class="muted mini">'+esc(ev.tel)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+' · <span class="muted">l\'esito si registra a parte</span></div></div></div>'; continue; }
     const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
     if(ev.esito) title+=": "+labFn(ev.esito==="app"?"demo":ev.esito);
     if(ev.chiusura) title+=" · "+(LCH[ev.chiusura]||ev.chiusura).replace(/ \(.*\)$/,"");
-    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' alle '+esc(ev.richiamoOra):'')+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+esc(who(ev.by))+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
+    h+='<div class="ev"><span class="dot '+esc(cls)+'"></span><div><div><b>'+esc(title)+'</b>'+(ev.richiamo?' <span class="muted mini">→ richiamo '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' alle '+esc(ev.richiamoOra):'')+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+(ev.chi?' · '+esc(ev.chi):'')+'</div>'+(ev.nota?'<div class="txt">'+esc(ev.nota)+'</div>':'')+'</div></div>';
   }
   return h+'</div>';
 }
@@ -878,7 +889,7 @@ function renderAzienda(arg){
   h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
   h+='<div><label class="lbl" for="aNota">Nota (obbligatoria)</label><textarea id="aNota" rows="2" placeholder="Com\'è andata: chi hai sentito, cosa ti hanno detto…"></textarea></div>';
   h+='<div><button class="btn pri" id="aSave">Salva</button></div></div>';
-  h+='<div class="panel stack"><h2>Storico azienda</h2>'+timeline(s.storico,labA)+'</div></div>';
+  h+='<div class="panel stack"><h2>Storico azienda'+(S.isOwner?' <span class="muted mini">tutte le campagne e gli SDR</span>':'')+'</h2>'+timeline(storicoAll(S.astatoRaw,aid,s.storico),labA)+'</div></div>';
   h+=telPanel(a.contacts.flatMap(c=>telOf(c.id).map(x=>Object.assign({lab:esc(nome(c))},x))).concat(telOf("az_"+aid).map(x=>Object.assign({lab:"centralino"},x))),"Chiamate dal telefono");
   h+=taskPanel({aid});
   h+=anagPanel("a",a,"a-"+aid,"Dati azienda",field("Nome",a.nome)+field("Settore",a.set)+field("Dipendenti",a.dip!=null?String(a.dip):"")+field("Sito web",a.web?a.web.replace(/^https?:\/\//,""):"",safeUrl(a.web))+field("LinkedIn",a.lia?a.lia.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(a.lia))+field("Città",a.cit)+field("Zona",a.ind)+field("Regione",a.reg));
@@ -935,7 +946,7 @@ function renderContatto(id){
   h+='<div id="ricBox"'+(fc.esito==="ric"?"":" hidden")+'><div class="adm-row"><label class="lbl">Richiamare il <input type="date" id="ricDate" min="'+today()+'"></label><label class="lbl">alle (facoltativo) <input type="time" id="ricTime"></label></div></div>';
   h+='<div><label class="lbl" for="nota">Nota (obbligatoria)</label><textarea id="nota" rows="2" placeholder="Com\'è andata, obiezioni, prossimi passi…"></textarea></div>';
   h+='<div class="pager"><button class="btn pri" id="saveCall">Salva esito</button></div></div>';
-  h+='<div class="panel stack"><h2>Storico contatto</h2>'+timeline(s.storico,labC)+'</div></div>';
+  h+='<div class="panel stack"><h2>Storico contatto'+(S.isOwner?' <span class="muted mini">tutte le campagne e gli SDR</span>':'')+'</h2>'+timeline(storicoAll(S.statoRaw,c.id,s.storico),labC)+'</div></div>';
   h+=telPanel(telOf(c.id),"Chiamate dal telefono");
   h+=notesPanel(notesOf(s.storico,{kind:"c"}),"Nota sul contatto: com'è andata, obiezioni, prossimi passi…");
   h+=taskPanel({aid:c.aid,cid:c.id});
@@ -2004,7 +2015,8 @@ function adminExtraHTML(sub){
   h+='<div class="panel stack"><div class="sec-t"><h2>Importa contatti</h2><span class="muted mini">export Apollo in xls, xlsx o csv</span></div>';
   h+='<div class="mini muted">Ora ci sono '+S.contacts.length+' contatti in '+S.azList.length+' aziende. I contatti già presenti (stessa email, nome e azienda) vengono saltati; quelli nuovi si aggiungono alla lista e vengono raggruppati per azienda.<br>Dopo aver scelto il file vedi l\'elenco delle aziende che contiene e decidi tu quali assegnare e a chi, prima di importare. Se il file ha una colonna <b>Assegnato a</b> con l\'email della persona, la uso come punto di partenza.</div>';
   h+='<div class="adm-row"><input type="file" id="impFile" accept=".xls,.xlsx,.csv" style="flex:1;min-width:200px"><button class="btn pri" id="impGo">Continua</button></div><div id="impMsg" class="mini"></div></div>';
-  if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';
+  if(S.imp) h+='<div class="banner">Hai un import in preparazione ('+esc(S.imp.fname)+'). <a class="btn mini" href="#import">Riprendi</a></div>';  if(!S.adm.imports&&!S.adm.impLoading){ S.adm.impLoading=true; CRM.api("GET","/api/imports").then(r=>{ S.adm.imports=r; S.adm.impLoading=false; if(route()==="admin/import") render(true); }).catch(()=>{ S.adm.impLoading=false; }); }
+  h+=importLogHTML(S.adm.imports);
   }
   if(sub==="apollo") h+=apzHTML();
   if(sub==="squadra") h+=squadraHTML();
@@ -2411,10 +2423,10 @@ function renderImport(){
     }
     const assignByCompany={}; for(const g of I.groups){ if(hasPlan(g)) assignByCompany[g.key]={uid:g.owner||null,campagna:g.camp||"",giorno:g.day||"",momento:g.mom||""}; else if(g.owner) assignByCompany[g.key]=g.owner; }
     try{
-      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2,confermaConflitti:!!(C.cambio.length||C.seconda.length)});
+      const r=await CRM.api("POST","/api/import",{rows:I.rows,assignByCompany,v:2,file:I.fname,confermaConflitti:!!(C.cambio.length||C.seconda.length)});
       await CRM.sync(); S.imp=null;
       toast("Import fatto: "+r.imported+" contatti nuovi, "+(r.repaired?r.repaired+" contatti sistemati con la loro azienda, ":"")+(r.storico?r.storico+" contatti con note/esito dal file, ":"")+(r.richiami?r.richiami+" richiami in agenda, ":"")+r.assigned+" aziende assegnate"+(r.tasks?", "+r.tasks+" task creati":""));
-      location.hash="#aziende";
+      S.adm.imports=null; location.hash="#aziende";
     }catch(e){ $("#iMsg").textContent="Import non riuscito: "+e.message; b.disabled=false; }
   });
 }
@@ -2440,6 +2452,15 @@ function vediComeUI(){
   if(S.realOwner){ const b=document.createElement("div"); b.id="vcBar"; b.innerHTML='👁 Stai vedendo Ponte come <b>'+esc(teamName(S.uid))+'</b> · sola lettura <button type="button" class="btn mini">Torna alla mia vista</button>'; b.querySelector("button").addEventListener("click",()=>vediCome("")); document.body.insertBefore(b,document.body.firstChild); }
 }
 // Admin › Squadra: assegnazioni, task e attività di ogni SDR
+function importLogHTML(L){
+  let h='<div class="panel stack"><div class="sec-t"><h2>Import fatti</h2><span class="muted mini">gli ultimi 50, dal più recente</span></div>';
+  if(!L) return h+'<div class="muted">Caricamento…</div></div>';
+  if(!L.length) return h+'<div class="muted">Nessun import registrato ancora (lo storico parte dal 5 dicembre).</div></div>';
+  h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Quando</th><th>File</th><th>Chi</th><th class="r">Righe</th><th class="r">Contatti nuovi</th><th class="r">Già presenti</th><th class="r">Note/esiti</th><th class="r">Richiami</th><th>Assegnate a</th></tr></thead><tbody>';
+  for(const r of L){ const e=r.esito||{}; const ps=Object.entries((r.dettagli||{}).perSdr||{}).map(([k,n])=>{ const [u,c]=k.split("|"); return esc(teamName(u))+(c?' <span class="camp">'+esc(c)+'</span>':'')+' '+n; }).join("<br>")||'<span class="muted">nessuna</span>';
+    h+='<tr><td>'+esc(fmtDT(r.at))+'</td><td>'+esc(r.file||"—")+'</td><td>'+esc(r.name||"—")+'</td><td class="r">'+(r.righe||0)+'</td><td class="r">'+(e.imported||0)+'</td><td class="r">'+(e.skipped||0)+'</td><td class="r">'+(e.storico||0)+'</td><td class="r">'+(e.richiami||0)+'</td><td>'+ps+'</td></tr>'; }
+  return h+'</tbody></table></div></div>';
+}
 function squadraHTML(){
   const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
   const rows=new Map(); const row=u=>rows.get(u)||(rows.set(u,{az:0,nuove:0,lav:0,chiuse:0,tOpen:0,tLate:0,cOggi:0,c7:0,demo:0}),rows.get(u));
