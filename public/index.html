@@ -507,6 +507,25 @@ async function resolveNames(ids){
 }
 
 function demoBtn(){ return '<a class="btn demo" id="demoBtn" href="'+esc(safeUrl(DEMO_URL)||"#")+'" target="_blank" rel="noopener">'+esc(DEMO_LABEL)+'</a>'; }
+// Calic: dal contatto aperto si passano nome, email, telefono e azienda (se Calic li legge si compilano da soli) e si copiano negli appunti
+function demoCtx(){
+  const r=route(); let c=null, a=null;
+  if(r.startsWith("c-")) c=S.byId.get(r.slice(2));
+  else if(r.startsWith("t-")){ const t=allTasks().get(r.slice(2)); if(t){ c=t.cid?S.byId.get(t.cid):null; a=t.aid?S.az.get(t.aid):null; } }
+  else if(r.startsWith("a-")){ const aid=r.slice(2).split("/")[0]; a=S.az.get(aid); const st=S.dl&&S.dl.st; }
+  if(!c&&r.startsWith("a-")){ const sel=document.querySelector(".dc.on"); if(sel) c=S.byId.get(sel.dataset.cid); }
+  if(c&&!a&&c.aid) a=S.az.get(c.aid);
+  if(!c&&!a) return null;
+  return {nome:c?nome(c):"",email:c?(c.em||c.email||""):"",tel:c?(c.tel||""):((a&&S.astato&&S.astato.get(a.aid)||{}).fisso||""),azienda:a?a.nome:(c&&c.az)||""};
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("#demoBtn"); if(!b||!safeUrl(DEMO_URL)) return;
+  const d=demoCtx(); if(!d) return;
+  const u=new URL(DEMO_URL); if(d.nome) u.searchParams.set("name",d.nome); if(d.email) u.searchParams.set("email",d.email); if(d.tel) u.searchParams.set("phone",d.tel.replace(/[^\d+]/g,"")); if(d.azienda) u.searchParams.set("company",d.azienda);
+  b.href=u.toString();
+  const txt=[d.nome,d.azienda,d.email,d.tel].filter(Boolean).join("\n");
+  try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati del contatto copiati: incollali in Calic se non si compilano da soli")).catch(()=>{}); }catch(err){}
+},true);
 function wireDemo(){ const b=$("#demoBtn"); if(b && !safeUrl(DEMO_URL)) b.addEventListener("click",e=>{ e.preventDefault(); toast("Il link per la demo non è ancora stato impostato"); }); }
 
 // ---------- routing ----------
@@ -1594,7 +1613,7 @@ function taskCtxHTML(t,c,a){
   let notes='';
   if(c){ const s=S.stato.get(c.id)||{}; const ev=(s.storico||[]).filter(e=>e.nota).slice(-3).reverse();
     if(ev.length) notes='<div class="stack" style="gap:6px"><div class="lbl">Ultime note</div>'+ev.map(e=>'<div class="mini"><span class="muted">'+esc(e.at?fmtDT(e.at):"")+'</span> '+esc(String(e.nota).slice(0,300))+'</div>').join("")+'</div>'; }
-  return '<div class="panel stack"><h2>Chiama e scrivi</h2>'+rows.join("")+notes+'</div>';
+  return '<div class="panel stack"><div class="toolbar"><h2>Chiama e scrivi</h2><span class="sp"></span>'+(c||a?demoBtn():'')+'</div>'+rows.join("")+notes+'</div>';
 }
 // ---------- Scheda task: si apre da Task, tutti i campi modificabili (assegnatario solo admin) ----------
 function renderTaskCard(id){
