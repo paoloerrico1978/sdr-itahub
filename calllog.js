@@ -120,6 +120,22 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     res.json({ ok: true, received: calls.length, matched });
   }));
 
+  // chiamate fatte dal telefono, per SDR e giorno (ora di Roma): uscenti, risposte, di almeno 2 secondi,
+  // contando una volta sola ogni numero nello stesso giorno. Admin vede tutti, l'SDR solo sé.
+  app.get("/api/calllog/giorni", wrap(async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
+    const mese = /^\d{4}-\d{2}$/.test(String(req.query.mese || "")) ? String(req.query.mese) : new Date().toISOString().slice(0, 7);
+    const admin = req.user.role === "admin" || req.user.role === "superadmin";
+    const who = admin ? null : req.user.id;
+    const { rows: dv } = await pool.query("SELECT user_id FROM calllog_devices" + (who ? " WHERE user_id=$1" : "") + " UNION SELECT user_id FROM calllog" + (who ? " WHERE user_id=$1" : ""), who ? [who] : []);
+    const q = `SELECT user_id, to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') AS day, COUNT(DISTINCT num)::int AS n
+      FROM calllog WHERE tipo=2 AND dur>=2 AND to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM')=$1` + (who ? " AND user_id=$2" : "") + " GROUP BY 1,2";
+    const { rows } = await pool.query(q, who ? [mese, who] : [mese]);
+    const days = {};
+    for (const r of rows) { const u = "u" + r.user_id; (days[u] = days[u] || {})[r.day] = r.n; }
+    res.json({ mese, devs: dv.map(r => "u" + r.user_id), days });
+  }));
+
   // stato dell'app per la pagina Telefono di Ponte
   app.get("/api/calllog/devices", wrap(async (req, res) => {
     if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
