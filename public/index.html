@@ -245,6 +245,89 @@ details.more{border:1px solid var(--line);border-radius:14px;padding:0 14px;back
 .item .pick{position:relative;z-index:2;width:20px;height:20px;accent-color:var(--accent);margin:0 10px 0 0;vertical-align:-4px}
 .bulk{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(20,24,40,.12)}
 .bulk select{width:auto;min-width:160px}
+/* ===== Design system Ponte =====
+   Un solo set di misure per tutto: controlli alti 40 (md), 32 (sm: .mini), 48 (lg: chiamata).
+   Raggi: 10 per controlli, 12 per card, pillola per chip e stati. Tipografia: 15 testo, 13 secondario, 11-12 etichette. */
+:root{
+  --text:var(--fg); --card:var(--surface); --panel:var(--surface); --acc:var(--accent);
+  --h-sm:32px; --h-md:40px; --h-lg:48px;
+  --r-ctl:10px; --r:12px; --r-pill:999px;
+  --fs:15px; --fs-ctl:14px; --fs-sm:13px; --fs-xs:12px; --fs-tag:11px;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px;
+  --ring:0 0 0 3px color-mix(in oklab,var(--accent) 22%,transparent);
+  --shadow-1:0 1px 2px rgba(20,24,40,.05);
+}
+/* tipografia */
+h1{font-size:28px;line-height:1.15} h2{font-size:18px;line-height:1.25} h3{font-size:15px}
+.lbl{font-size:var(--fs-tag);letter-spacing:.06em}
+.mini{font-size:var(--fs-sm)}
+/* contenitori */
+.panel{padding:var(--sp-5);border-radius:var(--r);box-shadow:var(--shadow-1)}
+@media (max-width:640px){.panel{padding:var(--sp-4)}}
+.list,.kpi,details.more{border-radius:var(--r)}
+details.more{background:var(--surface);box-shadow:var(--shadow-1);padding:0 var(--sp-5)}
+details.more>summary{min-height:52px;display:flex;align-items:center;gap:8px;padding:0}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>.stack{padding-bottom:var(--sp-5)}
+.banner{border-radius:var(--r-ctl);font-size:14px}
+/* bottoni: 3 misure, stessa forma */
+.btn{min-height:var(--h-md);padding:0 16px;border-radius:var(--r-ctl);font-size:var(--fs-ctl);font-weight:600;line-height:1.2;white-space:nowrap}
+.btn.mini,.btn[style*="padding:5px 10px"]{min-height:var(--h-sm);padding:0 12px!important;font-size:var(--fs-sm);border-radius:8px}
+.callbtn,.dcall{min-height:var(--h-lg);padding:0 22px;font-size:16px;font-weight:700}
+.btn.pri,.demo{box-shadow:0 1px 2px color-mix(in oklab,var(--accent) 35%,transparent)}
+.btn:focus-visible,.chip:focus-visible,.qb:focus-visible{outline:none;box-shadow:var(--ring)}
+.btn.bad:hover{filter:brightness(.95)}
+/* campi: tutti alti 40, stesso bordo e focus */
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):not([type=range]),select{min-height:var(--h-md);height:var(--h-md);padding:0 12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);font-size:var(--fs-ctl);line-height:1.2}
+textarea{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);font-size:var(--fs-ctl);line-height:1.45;min-height:84px}
+select{padding-right:32px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+select{background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%)!important;background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%!important;background-size:5px 5px,5px 5px!important;background-repeat:no-repeat!important}
+.tfil .btn,.filters .btn,.adm-row .btn,.oggiq .btn,.qform .btn{min-height:var(--h-md)}
+input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:var(--ring)}
+input::placeholder,textarea::placeholder{color:color-mix(in oklab,var(--muted) 80%,transparent)}
+input[type=file]{min-height:var(--h-md);padding:5px;border:1px dashed var(--line);border-radius:var(--r-ctl);background:var(--surface);font-size:var(--fs-ctl);width:100%}
+input[type=file]::file-selector-button{min-height:28px;padding:0 12px;margin-right:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-weight:600;cursor:pointer}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:18px;height:18px}
+.vcsel{height:var(--h-sm)!important;min-height:var(--h-sm)!important;font-size:var(--fs-sm)!important}
+.anag-ed .lbl,.tedit .lbl,.iplan .lbl{gap:6px}
+/* chip di scelta (esiti): alti 36, pillola */
+.chips{gap:var(--sp-2)}
+.chip{min-height:36px;padding:0 14px;display:inline-flex;align-items:center;border-radius:var(--r-pill);font-size:var(--fs-ctl);font-weight:600;color:var(--fg)}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+/* esiti veloci nelle liste: alti 28 */
+.qb{min-height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:4px;border-radius:var(--r-pill);font-size:var(--fs-xs)}
+/* stati e tag: una sola altezza (22) e un solo peso */
+.pill,.own,.fit,.dchk,.nocamp{min-height:22px;padding:0 9px;display:inline-flex;align-items:center;border-radius:var(--r-pill);font-size:var(--fs-xs);font-weight:600;line-height:1}
+.camp,.tipo,.rtag{min-height:20px;padding:0 7px;display:inline-flex;align-items:center;border-radius:6px;font-size:var(--fs-tag);font-weight:700;line-height:1;vertical-align:middle}
+.s-chiusa,.s-nonposs,.s-altro{background:var(--fg);color:var(--surface)} .c-chiusa,.c-nonposs,.c-altro{background:var(--fg)}
+.fit.a{background:var(--good-soft);color:var(--good)}.fit.m{background:var(--warn-soft);color:var(--warn)}.fit.b{background:var(--bad-soft);color:var(--bad)}
+.telbtn{min-height:var(--h-sm);padding:0 12px;border-radius:8px}
+/* menu: schede in alto e sotto-menu admin con la stessa forma */
+nav.tabs{padding:4px;border-radius:12px;gap:2px}
+nav.tabs a{min-height:36px;display:inline-flex;align-items:center;padding:0 14px;border-radius:8px;font-size:var(--fs-ctl)}
+nav.tabs a:not(.on):hover{color:var(--fg)}
+.admnav{gap:4px;padding:4px;background:var(--line-soft);border:0;border-radius:12px;width:max-content;max-width:100%;overflow-x:auto}
+.admnav a{min-height:36px;display:inline-flex;align-items:center;padding:0 14px;border-radius:8px;font-size:var(--fs-ctl);white-space:nowrap}
+.admnav a.on{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(20,24,40,.08),0 0 0 1px var(--line)}
+.admnav a:not(.on):hover{color:var(--fg)}
+/* passi (import e schede): colore del brand */
+.isteps li{min-height:40px;display:flex;align-items:center;gap:6px;border-radius:var(--r-ctl);background:var(--line-soft);font-weight:600}
+.isteps li.on{background:var(--accent);color:var(--accent-ink)}
+.isteps li.on b{background:var(--accent-ink);color:var(--accent)}
+.isteps li b{background:var(--surface);color:var(--muted)}
+.stepn{width:28px;height:28px;background:var(--accent);color:var(--accent-ink);font-size:14px}
+.facts b{color:var(--fg)}
+/* liste e tabelle */
+.item{padding:14px 16px}
+.tbl th{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em;padding:8px 6px}
+.tbl td{padding:10px 6px}
+.modal .box{border-radius:16px;box-shadow:0 20px 60px rgba(20,24,40,.25)}
+.toast{border-radius:var(--r-ctl);font-size:14px}
+/* testata: i controlli vanno a capo, niente scorrimento orizzontale */
+.me{flex-wrap:wrap;gap:6px}
+header.top .btn.mini{min-height:var(--h-sm)}
+@media (max-width:640px){header.top .in{gap:8px;padding-block:8px;min-height:0}.me{width:100%;order:2}.me .btn.mini{padding:0 10px!important}#phoneLink,.me .btn.mini{font-size:12px}nav.tabs{order:3}.pager .btn{flex:0 1 auto}}
 </style>
 
 <header class="top"><div class="in">

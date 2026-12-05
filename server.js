@@ -656,7 +656,7 @@ const TM_BASE = (process.env.TARGETMAIL_BASE_URL || "https://api.targetmail.it/v
 async function tmGet(path, params) {
   if (!process.env.TARGETMAIL_API_KEY) throw aiErr("Arricchitore non attivo: manca la chiave TARGETMAIL_API_KEY su Railway", 503);
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.searchParams.set(k, v);
-  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(75000) });
   let j = null; const txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
   if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : r.status === 402 ? "Arricchitore: crediti esauriti" : r.status === 404 ? "Nessuna azienda trovata" : "Arricchitore: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
   return j;
@@ -746,13 +746,13 @@ app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   const params = Object.assign({}, req.query); delete params.path;
   if (!process.env.TARGETMAIL_API_KEY) return res.status(503).json({ error: "Manca TARGETMAIL_API_KEY" });
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
-  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(75000) });
   res.json({ status: r.status, body: (await r.text()).slice(0, 6000) });
 }));
 app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
   const nome = String(req.query.nome || "").trim().slice(0, 120), comune = String(req.query.comune || "").trim().slice(0, 80);
   if (nome.length < 2) return res.status(400).json({ error: "Scrivi almeno due lettere del nome" });
-  const [pn, pc] = (process.env.TARGETMAIL_SEARCH_PARAMS || "name,municipality").split(",");
+  const [pn, pc] = (process.env.TARGETMAIL_SEARCH_PARAMS || "company,municipality").split(",");
   try {
     const raw = await tmGet("/search", { [pn]: nome, [pc]: comune });
     console.log("targetmail search", Object.keys(tmFlat(tmList(raw)[0] || {})).join(","));
@@ -760,7 +760,9 @@ app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
     const noti = new Map(); const nk = s => String(s || "").toLowerCase().replace(/\b(s\.?r\.?l\.?s?|s\.?p\.?a\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|soc(ietà)? coop(erativa)?)\b/g, "").replace(/[^a-z0-9]/g, "");
     for (const r of rows) for (const c of (r.data.items || [])) if (c.aid) { if (c.az) noti.set("n:" + nk(c.az), c.aid); const d = tmDomain(c.web || ""); if (d) noti.set("d:" + d, c.aid); }
-    const out = tmList(raw).slice(0, 30).map(o => { const n = tmNorm(o); n.gia = noti.get("n:" + nk(n.nome)) || (n.web && noti.get("d:" + tmDomain(n.web))) || null; return n; }).filter(n => n.nome);
+    const cmp = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+    const lista = tmList(raw); if (comune) lista.sort((x, y) => (cmp(tmNorm(y).cit) === cmp(comune)) - (cmp(tmNorm(x).cit) === cmp(comune)));
+    const out = lista.slice(0, 30).map(o => { const n = tmNorm(o); n.gia = noti.get("n:" + nk(n.nome)) || (n.web && noti.get("d:" + tmDomain(n.web))) || null; return n; }).filter(n => n.nome);
     res.json({ ok: true, risultati: out });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
