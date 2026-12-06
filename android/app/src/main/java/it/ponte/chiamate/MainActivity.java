@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); safeDraw(); }
+    /** È una schermata di servizio: quando esci non resta sopra Ponte, così l'app si riapre sempre sul CRM. */
+    @Override protected void onStop() { super.onStop(); if (!isChangingConfigurations()) finish(); }
 
     /** Se qualcosa va storto mostra l'errore invece di chiudere l'app, e lo segnala a Ponte. */
     void safeDraw() {
@@ -74,6 +76,7 @@ public class MainActivity extends Activity {
         box.removeAllViews();
         SharedPreferences pr = Ponte.prefs(this);
         text("Ponte Chiamate", 26, true, 0xFF15151F).setGravity(Gravity.START);
+        button("← Apri Ponte", true, v -> { startActivity(new Intent(this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); });
         text("Manda a Ponte durata e risposta delle chiamate che fai ai contatti. Le chiamate ad altri numeri non vengono salvate.", 15, false, 0xFF666677);
         String token = pr.getString("token", null);
         if (token == null) {
