@@ -369,6 +369,17 @@ app.patch("/api/users/:id", needAdmin, wrap(async (req, res) => {
   if (b.name != null) await pool.query("UPDATE users SET name=$1 WHERE id=$2", [String(b.name).slice(0, 80), id]);
   if (b.role && ROLES.includes(b.role)) await pool.query("UPDATE users SET role=$1 WHERE id=$2", [b.role, id]);
   if (b.attio_email !== undefined) await pool.query("UPDATE users SET attio_email=$1 WHERE id=$2", [b.attio_email ? String(b.attio_email).trim() : null, id]);
+  // admin: giorni lavorativi e ferie/permessi di un SDR, per qualsiasi mese
+  if ((b.giorni && typeof b.giorni === "object") || (b.ferie && typeof b.ferie === "object")) {
+    const { rows: pr } = await pool.query("SELECT profilo FROM users WHERE id=$1", [id]);
+    const p = Object.assign({}, (pr[0] && pr[0].profilo) || {});
+    for (const campo of ["giorni", "ferie"]) if (b[campo] && typeof b[campo] === "object") {
+      const g = Object.assign({}, p[campo] || {});
+      for (const [k, v] of Object.entries(b[campo])) if (/^\d{4}-\d{2}$/.test(k)) { const n = parseInt(v, 10); if (v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 31) g[k] = n; else delete g[k]; }
+      p[campo] = g;
+    }
+    await pool.query("UPDATE users SET profilo=$1 WHERE id=$2", [JSON.stringify(p), id]);
+  }
   if (b.active !== undefined) { await pool.query("UPDATE users SET active=$1 WHERE id=$2", [!!b.active, id]); if (!b.active) await pool.query("DELETE FROM sessions WHERE user_id=$1", [id]); }
   if (b.password) {
     if (String(b.password).length < 8) return res.status(400).json({ error: "La password deve avere almeno 8 caratteri" });

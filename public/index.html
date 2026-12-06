@@ -13,6 +13,7 @@
 .plode{padding:8px 12px;border-radius:10px;background:var(--accent-soft,rgba(235,103,82,.12));font-size:var(--fs-sm)}.chal .seg{display:flex;gap:6px}
 #chalNews{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}.chalmsg{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:var(--fs-sm);animation:chalin .3s ease-out}.chalmsg span{flex:1}.chalmsg button{border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}@keyframes chalin{from{transform:translateY(20px);opacity:0}}
 .gm{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line-soft);border-radius:10px}.gm input{width:100%}
+.fadm td{min-width:62px;vertical-align:top}table.fadm td input[type=number]{width:58px;height:30px;min-height:30px;padding:2px 4px;font-size:13px;text-align:center;display:block;margin:0 auto 3px}table.fadm td input[data-gu]{opacity:.75}.fadm td b{display:block;text-align:center}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -1563,7 +1564,7 @@ function renderRisultati(){
     h+=chalHTML();
     h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate fatte</span></div><div class="mini muted">'+esc(CALL_DEF)+'. Chi non ha il telefono associato: contano gli esiti delle chiamate.</div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
       +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+' <span class="muted mini">· sui giorni lavorati finora: '+r.goalLav+'</span>'+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+' <span class="muted mini">'+(r.daTel?'📱':'esiti')+'</span></td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
-    if(S.isOwner) h+=goalSettingsHTML(sdrs);
+    if(S.isOwner) h+=goalSettingsHTML(sdrs)+ferieAdmHTML(sdrs,R.mese.slice(0,4));
     h+='</div>'; app.innerHTML=h; wireRis(); return;
   }
   const r=risultatiDi(uid,R.mese);
@@ -1619,8 +1620,26 @@ function goalSettingsHTML(sdrs){
     +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Come si calcola, mese per mese: <b>carico</b> = giorni lavorativi assegnati nel mese ÷ media mensile dell\'anno (dal profilo di ognuno). <b>Goal del mese</b> = goal × carico. <b>Demo valide</b> = demo svolte meno i no show oltre la franchigia. <b>Raggiungimento</b> = valide ÷ goal: sotto il primo scaglione il bonus è 0. <b>Quota del mese</b> = bonus annuo × giorni del mese ÷ giorni dell\'anno, così a fine anno al 100% fa il bonus annuo. <b>Bonus</b> = quota × (€ dello scaglione ÷ € del primo scaglione) × (1 + quanto il proprio obiettivo supera la media del team × peso).</div></div>';
 }
 function wireChal(){ app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderRisultati(); })); }
+// admin: giorni lavorativi e ferie/permessi di ogni SDR, mese per mese (anche a mese iniziato)
+function ferieAdmHTML(sdrs,anno){
+  const mesi=Array.from({length:12},(_,i)=>anno+"-"+String(i+1).padStart(2,"0"));
+  return '<div class="panel stack"><div class="sec-t"><h2>Ferie, permessi e giorni lavorativi · '+esc(anno)+'</h2><span class="muted mini">solo admin · puoi correggere anche i mesi già iniziati</span></div>'
+    +'<div class="mini muted">In alto le ferie e i permessi, sotto i giorni lavorativi (vuoto = calcolati da lunedì a venerdì senza festivi). Il numero in grassetto sono i giorni che contano per goal e bonus.</div>'
+    +'<div class="tscroll"><table class="rtab fadm"><thead><tr><th>SDR</th>'+mesi.map(k=>'<th>'+esc(MESI[+k.slice(5)-1].slice(0,3))+'</th>').join("")+'</tr></thead><tbody>'
+    +sdrs.map(t=>'<tr><td>'+esc(teamName(t.id))+'</td>'+mesi.map(k=>{ const fe=(t.ferie||{})[k], gi=(t.giorni||{})[k], [y,m]=k.split("-").map(Number);
+      return '<td><input type="number" min="0" max="31" title="Ferie e permessi" placeholder="0" data-fu="'+esc(t.id)+'" data-fk="'+k+'" value="'+(fe!=null?esc(String(fe)):"")+'"><input type="number" min="0" max="31" title="Giorni lavorativi" placeholder="'+feriali(y,m-1)+'" data-gu="'+esc(t.id)+'" data-gk="'+k+'" value="'+(gi!=null?esc(String(gi)):"")+'"><b class="mini">'+giorniMese(t,k)+'</b></td>'; }).join("")+'</tr>').join("")
+    +'</tbody></table></div><div><button class="btn pri" id="fSave">Salva ferie e giorni</button></div></div>';
+}
 function wireRis(){
   wireChal();
+  const fs=$("#fSave"); if(fs) fs.addEventListener("click",async()=>{
+    const per={}; const get=u=>per[u]||(per[u]={giorni:{},ferie:{}});
+    app.querySelectorAll("[data-fu]").forEach(i=>get(i.dataset.fu).ferie[i.dataset.fk]=i.value);
+    app.querySelectorAll("[data-gu]").forEach(i=>get(i.dataset.gu).giorni[i.dataset.gk]=i.value);
+    fs.disabled=true;
+    try{ for(const [u,b] of Object.entries(per)) await CRM.api("PATCH","/api/users/"+encodeURIComponent(u.replace(/^u/,"")),b);
+      S.team=await CRM.api("GET","/api/team"); toast("Ferie e giorni salvati"); renderRisultati(); }catch(e){ fs.disabled=false; failSave(e); }
+  });
   const R=S.ris;
   const m=$("#risM"); if(m) m.addEventListener("change",()=>{ R.mese=m.value; renderRisultati(); });
   const u=$("#risU"); if(u) u.addEventListener("change",()=>{ R.uid=u.value; renderRisultati(); });
