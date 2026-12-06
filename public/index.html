@@ -884,10 +884,15 @@ function storicoAll(raw,base,fallback){
   out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
 }
 function timeline(list,labFn,tl){
-  const st=(list||[]).slice().reverse();
+  let st=(list||[]).slice().reverse();
+  // admin: le chiamate del telefono senza un esito compaiono comunque nello storico, con data, ora e durata
+  if(admView()&&tl&&tl.length){ const used=new Set(); for(const ev of st) if(isCall(ev)){ const m=telMatch(ev,tl); if(m) used.add(m); }
+    const extra=tl.filter(x=>x.ty===2&&!used.has(x)).map(x=>({at:x.at,by:x.by,tipo:"telonly",tel:x.lab,d:x.d}));
+    if(extra.length) st=st.concat(extra).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||""))); }
   if(!st.length) return '<div class="muted">Nessuna attività registrata.</div>';
   let h='<div class="timeline">';
   for(const ev of st){
+    if(ev.tipo==="telonly"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>📱 Chiamata dal telefono, senza esito</b> <span class="muted mini">'+(ev.d>0?'durata '+fmtDur(ev.d):'non risposta')+(ev.tel&&ev.tel!=="centralino"?'':ev.tel?' · centralino':'')+'</span></div><div class="meta">'+esc(fmtDT(ev.at))+(ev.by?' · '+byTag(ev):'')+'</div></div></div>'; continue; }
     if(ev.tipo==="click"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>'+(ev.centralino?'📞 Chiamato il fisso aziendale':'📞 Numero chiamato')+'</b>'+(ev.tel?' <span class="muted mini">'+esc(ev.tel)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+' · <span class="muted">l\'esito si registra a parte</span></div></div></div>'; continue; }
     const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
