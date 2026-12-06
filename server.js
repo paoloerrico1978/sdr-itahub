@@ -494,6 +494,36 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
 
 // Nuova azienda a mano (SDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
 // si salva un segnaposto nascosto che porta i dati dell'azienda.
+// Esito automatico (scelta utente 2026-12-06): chiamata dal telefono a un contatto, uscente, sotto i 10 secondi,
+// senza esito dello stesso SDR entro 15 minuti → evento "Non risponde / segreteria" con nota automatica e durata.
+const AUTO_NR_MAX = 10, AUTO_NR_WAIT = 15 * 60000;
+async function autoEsiti() {
+  await pool.query("ALTER TABLE calllog ADD COLUMN IF NOT EXISTS auto_done BOOLEAN");
+  const now = Date.now();
+  const { rows } = await pool.query("SELECT user_id, ts::bigint ts, dur, cid, aid FROM calllog WHERE tipo=2 AND cid IS NOT NULL AND dur<$1 AND auto_done IS NULL AND ts BETWEEN $2 AND $3 ORDER BY ts", [AUTO_NR_MAX, now - 86400000 * 2, now - AUTO_NR_WAIT]);
+  for (const r of rows) {
+    try {
+      const ts = Number(r.ts), uid = "u" + r.user_id;
+      const { rows: st } = await pool.query("SELECT id,data FROM docs WHERE col='stato' AND NOT deleted AND (id=$1 OR id LIKE $2) ORDER BY updated_at DESC", [r.cid, r.cid + "@%"]);
+      const esitato = st.some(d => (d.data.storico || []).some(e => e.tipo === "chiamata" && (!e.by || e.by === uid) && Math.abs(Date.parse(e.at) - ts) < 30 * 60000));
+      if (!esitato) {
+        let id = st[0] && st[0].id, prev = st[0] ? st[0].data : null;
+        if (!id) { const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE $1 ORDER BY updated_at DESC LIMIT 1", [r.aid + "@%"]); id = r.cid + "@" + (as[0] ? String(as[0].id).split("@")[1].split(":")[0] : "generale"); }
+        prev = prev || { cid: r.cid, aid: r.aid, camp: id.split("@")[1], storico: [], esito: "", tentativi: 0, ultimo: "", by: null, richiamo: "", noCamp: {}, soppresso: false };
+        const at = new Date(ts).toISOString(), mm = Math.floor(r.dur / 60) + ":" + String(r.dur % 60).padStart(2, "0");
+        const ev = { at, by: uid, tipo: "chiamata", esito: "nr", auto: true, dur: r.dur, nota: "Esito automatico: chiamata di " + mm + " senza esito (segreteria o nessuna risposta)." };
+        const storico = (prev.storico || []).concat([ev]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+        const doc = Object.assign({}, prev, { storico, tentativi: (prev.tentativi || 0) + 1 });
+        if (!prev.esito) doc.esito = "nr";
+        if (!prev.ultimo || prev.ultimo < at) { doc.ultimo = at; doc.by = uid; }
+        await putDoc("stato", id, doc);
+      }
+      await pool.query("UPDATE calllog SET auto_done=true WHERE user_id=$1 AND ts=$2 AND cid=$3", [r.user_id, r.ts, r.cid]);
+    } catch (e) { console.error("autoEsiti", e.message); }
+  }
+}
+setInterval(() => autoEsiti().catch(e => console.error("autoEsiti", e.message)), 5 * 60000);
+setTimeout(() => autoEsiti().catch(e => console.error("autoEsiti", e.message)), 30000);
 // dati di test (contatti con test:true): non vanno su Attio
 let testCache = { at: 0, ids: new Set() };
 async function testIds() {

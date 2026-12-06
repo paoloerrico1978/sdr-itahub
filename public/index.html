@@ -415,7 +415,7 @@ const ESITI_CHIUSI=["no","nt","nref","err","priv"];
 const CHIUSURA=ESITI_A.map(e=>[e.k,e.t]); const LCH=Object.fromEntries(CHIUSURA);
 function apertiAz(a){ return a.contacts.filter(c=>!isSopp(c.id)&&!ESITI_CHIUSI.includes(stC(c.id))); }
 function isChiusa(aid){ return !!LCH[stA(aid)]; }
-const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata"; LC.sopp="Soppresso"; LC.nr="Non risponde"; LC.int="Interessato"; // vecchi esiti, solo per lo storico
+const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata"; LC.sopp="Soppresso"; LC.nr="Non risponde / segreteria"; LC.int="Interessato"; // vecchi esiti, solo per lo storico
 const LA = Object.assign({in:"In lavorazione",chiusa:"Chiusa",int:"Interessata",demo:"Demo fissata",no:"Non interessata",nt:"Non in target"},Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]))); // int/demo/no/nt: vecchi esiti, solo per lo storico
 const BUCKETS=4;
 // Assegnazioni aziende -> SDR
@@ -896,6 +896,7 @@ function timeline(list,labFn,tl){
     if(ev.tipo==="click"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>'+(ev.centralino?'📞 Chiamato il fisso aziendale':'📞 Numero chiamato')+'</b>'+(ev.tel?' <span class="muted mini">'+esc(ev.tel)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+' · <span class="muted">l\'esito si registra a parte</span></div></div></div>'; continue; }
     const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
+    if(ev.auto) title="🤖 "+title;
     if(ev.esito) title+=": "+labFn(ev.esito==="app"?"demo":ev.esito);
     if(ev.chiusura) title+=" · "+(LCH[ev.chiusura]||ev.chiusura).replace(/ \(.*\)$/,"");
     const tm=call&&admView()?telMatch(ev,tl):null;
