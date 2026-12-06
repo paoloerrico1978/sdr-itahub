@@ -2751,7 +2751,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2793,6 +2793,17 @@ function aiUsoHTML(){
   h+=tab("Per funzione",["Funzione","Richieste","Costo","Costo medio"],D.funzioni.sort((a,b)=>b.costo-a.costo).map(r=>'<tr><td>'+esc(r.k||"altro")+'</td><td>'+r.n+err(r)+'</td><td><b>'+$$(r.costo)+'</b></td><td>'+$$(r.n?r.costo/r.n:0)+'</td></tr>'));
   h+=tab("Per giorno",["Giorno","Richieste","Costo"],D.giorni.map(r=>'<tr><td>'+esc(fmtD(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
   h+=tab("Per mese",["Mese","Richieste","Costo"],D.mesi.map(r=>'<tr><td>'+esc(meseLab(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
+  // Arricchitore e Apollo: crediti e registro delle azioni
+  const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1});
+  for(const sv of ["Arricchitore","Apollo"]){
+    const R=ext.filter(r=>r.servizio===sv), tot=R.reduce((a,r)=>({n:a.n+r.n,c:a.c+r.crediti}),{n:0,c:0}), og=(D.extOggi||[]).find(x=>x.servizio===sv)||{n:0,crediti:0};
+    const by=(f)=>{ const m=new Map(); for(const r of R){ const k=f(r); const x=m.get(k)||{n:0,c:0,e:0}; x.n+=r.n; x.c+=r.crediti; x.e+=r.errori; m.set(k,x); } return [...m.entries()].sort((a,b)=>b[1].c-a[1].c||b[1].n-a[1].n); };
+    h+='<div class="panel stack"><div class="sec-t"><h2>'+(sv==="Apollo"?"👥 Apollo":"🏷️ Arricchitore")+' · crediti</h2><span class="muted mini">'+(sv==="Apollo"?"le ricerche sono gratis, i crediti si consumano aggiungendo le persone":"crediti comunicati dall\'Arricchitore a ogni richiesta")+'</span></div>'
+      +'<div class="kpis">'+kpiBox("Oggi",cr(og.crediti)+" crediti",og.n+" azioni",true)+kpiBox("Mese",cr(tot.c)+" crediti",tot.n+" azioni")+'</div>'
+      +(R.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Azione</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.azione).map(([k,x])=>'<tr><td>'+esc(k||"")+'</td><td>'+x.n+(x.e?' <span class="muted mini">('+x.e+' errori)</span>':'')+'</td><td><b>'+cr(x.c)+'</b></td></tr>').join("")+'</tbody></table></div>'
+        +'<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.user_id).map(([k,x])=>'<tr><td>'+esc(uname(k))+'</td><td>'+x.n+'</td><td><b>'+cr(x.c)+'</b></td></tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessuna azione questo mese.</div>')+'</div>';
+  }
+  h+=tab("Registro azioni Arricchitore e Apollo",["Quando","Servizio","Azione","Chi","Azienda","Dettaglio","Crediti"],log.map(r=>{ const a=r.aid&&S.az.get(r.aid); return '<tr><td class="mini">'+esc(fmtDT(r.at))+'</td><td>'+esc(r.servizio)+'</td><td>'+esc(r.azione||"")+(r.ok?'':' <span class="pill s-no" style="font-size:11px">errore</span>')+'</td><td>'+esc(uname(r.user_id))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':esc(r.aid||"—"))+'</td><td class="mini">'+esc(r.rif||r.errore||"")+'</td><td><b>'+cr(r.crediti)+'</b></td></tr>'; }));
   return h;
 }
 function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); }); }
@@ -3679,7 +3690,7 @@ function arzState(){ return S.arz||(S.arz={txt:"",busy:false,err:"",groups:null,
 function arzHTML(){
   const A=arzState();
   if(S.tmOn===false) return '<div class="panel"><h2>Arricchitore: nuove aziende</h2><div class="banner">Non attivo: manca la chiave su Railway.</div></div>';
-  let h='<div class="panel stack"><div class="sec-t"><h2>Arricchitore: nuove aziende</h2><span class="muted mini">ogni ricerca e ogni azienda importata costano circa 9 centesimi</span></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>Arricchitore: nuove aziende</h2></div>';
   h+='<div class="mini muted">Scrivi un\'azienda per riga: il nome, oppure nome e comune separati da punto e virgola, oppure direttamente la P.IVA. Poi spunta quelle giuste e importale: arrivano con P.IVA, ATECO, indirizzo, telefono (diventa il fisso), email e sito. I dipendenti li aggiungi dopo con Apollo, dalla scheda azienda.</div>';
   h+='<textarea id="arzTxt" rows="5" placeholder="Forneria Totò; Sant\'Elpidio a Mare&#10;Hotel Panorama&#10;06762650965">'+esc(A.txt)+'</textarea>';
   h+='<div><button class="btn pri" id="arzGo"'+(A.busy?' disabled':'')+'>'+(A.busy?esc(A.prog||'Cerco…'):'Cerca')+'</button></div>';

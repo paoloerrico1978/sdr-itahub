@@ -87,6 +87,7 @@ async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS attio_queue_pending ON attio_queue(status, run_after);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS ext_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), servizio TEXT NOT NULL, azione TEXT, user_id INT, aid TEXT, cid TEXT, rif TEXT, crediti NUMERIC NOT NULL DEFAULT 0, ok BOOLEAN NOT NULL DEFAULT true, errore TEXT);
     CREATE TABLE IF NOT EXISTS ai_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, funzione TEXT, modello TEXT, costo NUMERIC NOT NULL DEFAULT 0, tok_in INT, tok_out INT, secondi NUMERIC, ok BOOLEAN NOT NULL DEFAULT true);
     CREATE INDEX IF NOT EXISTS ai_uso_at ON ai_uso(at);
     CREATE TABLE IF NOT EXISTS tm_ordini (quote_id TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
@@ -188,6 +189,17 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "15mb" }));
 app.use(wrap(loadUser));
+// contesto della richiesta: chi e su quale azienda, per il registro di Arricchitore e Apollo
+const { AsyncLocalStorage } = require("async_hooks"); const reqCtx = new AsyncLocalStorage();
+app.use((req, res, next) => reqCtx.run({ req }, next));
+async function logExt(servizio, azione, crediti, ok, extra) {
+  try {
+    const st = reqCtx.getStore(), req = st && st.req, b = (req && req.body) || {}, pr = (req && req.params) || {};
+    const aid = String((extra && extra.aid) || pr.aid || b.aid || "").slice(0, 60) || null, cid = String((extra && extra.cid) || b.cid || "").slice(0, 60) || null;
+    await pool.query("INSERT INTO ext_uso(servizio,azione,user_id,aid,cid,rif,crediti,ok,errore) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [servizio, azione, req && req.user ? req.user.id : null, aid, cid, extra && extra.rif ? String(extra.rif).slice(0, 200) : null, Number(crediti) || 0, !!ok, extra && extra.errore ? String(extra.errore).slice(0, 300) : null]);
+  } catch (e) { console.error("logExt", e.message); }
+}
 app.use((req, res, next) => { try { if (req.user && typeof calllogApi !== "undefined" && calllogApi.appSeen) calllogApi.appSeen(req); } catch (e) {} next(); });
 app.use((req, res, next) => { res.setHeader("X-Frame-Options", "DENY"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); next(); });
 
@@ -788,6 +800,10 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const mese = /^\d{4}-\d{2}$/.test(String(req.query.mese || "")) ? String(req.query.mese) : null;
   const M = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM')", D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
   const meseOra = mese || (await pool.query(`SELECT ${M.replace("at ", "now() ")} AS m`)).rows[0].m;
+  // Arricchitore e Apollo: crediti per servizio/azione/utente nel mese e registro delle azioni
+  const { rows: ext } = await pool.query(`SELECT servizio, azione, user_id, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti, COUNT(*) FILTER (WHERE NOT ok)::int errori FROM ext_uso WHERE ${M}=$1 GROUP BY 1,2,3`, [meseOra]);
+  const { rows: extLog } = await pool.query(`SELECT at, servizio, azione, user_id, aid, cid, rif, crediti::float, ok, errore FROM ext_uso WHERE ${M}=$1 ORDER BY at DESC LIMIT 500`, [meseOra]);
+  const { rows: extOggi } = await pool.query(`SELECT servizio, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti FROM ext_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') GROUP BY 1`);
   const q = async (sel, where, args) => (await pool.query(`SELECT ${sel}, COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo, COUNT(*) FILTER (WHERE NOT ok)::int AS errori FROM ai_uso ${where} GROUP BY 1${sel.includes(" AS f") ? ",2" : ""} ORDER BY 1 DESC`, args)).rows;
   const mesi = await q(M + " AS k", "WHERE at > now() - interval '370 days'", []);
   const giorni = await q(D + " AS k", "WHERE " + M + "=$1", [meseOra]);
@@ -795,7 +811,7 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const funzioni = await q("funzione AS k", "WHERE " + M + "=$1", [meseOra]);
   const utFun = await q("user_id AS k, funzione AS f", "WHERE " + M + "=$1", [meseOra]);
   const { rows: oggi } = await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo FROM ai_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`);
-  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0] });
+  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0], ext, extLog, extOggi });
 }));
 
 const prequalBusy = new Set();
@@ -859,6 +875,9 @@ async function tmGet(path, params) {
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.searchParams.set(k, v);
   const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(75000) });
   let j = null; const txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
+  const az = path === "/enrich" ? "Arricchisci azienda" : path === "/search" ? "Cerca aziende" : path;
+  const cr = j && (j.credits_charged != null ? j.credits_charged : j.meta && j.meta.credits_charged);
+  logExt("Arricchitore", az, r.ok ? (cr != null ? cr : path === "/enrich" ? (params.include_financials ? 3 : 1) : 0) : 0, r.ok, { rif: params.vat_number || params.domain || params.company || params.name || "", errore: r.ok ? "" : "HTTP " + r.status });
   if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : r.status === 402 ? "Arricchitore: crediti esauriti" : r.status === 404 ? "Nessuna azienda trovata" : "Arricchitore: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
   return j;
 }
@@ -1474,7 +1493,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
-require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo });
+require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 

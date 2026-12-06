@@ -14,11 +14,15 @@ const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|a
 // Ruoli che servono agli SDR: marketing (con comunicazione), tech, HR. Gli altri non si portano in Ponte.
 const RUOLI_TITOLI = ["marketing", "brand", "digital", "communication", "comunicazione", "ecommerce", "growth", "cmo", "IT", "CTO", "CIO", "IT manager", "information technology", "sistemi informativi", "software", "developer", "technology", "data", "HR", "human resources", "risorse umane", "people", "talent", "recruiting", "personale", "CHRO"];
 const RUOLI_OK = /marketing|\bbrand|e-?commerce|\bdigital|\bcontent|social|advertis|growth|\bcmo\b|communicat|comunicaz|ufficio stampa|public relation|\bpr\b|\bit\b|\bict\b|sistemi informativi|informatic|\bcto\b|\bcio\b|\bciso\b|software|develop|sviluppat|programm|sistemista|\bsystem|network|\bdata\b|devops|cloud|cyber|security|infrastru|tecnolog|technolog|\bhr\b|human resource|risorse umane|\bpeople\b|talent|recruit|selezione del personale|personale|\bchro\b|hrbp|payroll|welfare|formazione|training|learning/i;
-module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo }) {
+module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt }) {
+  const log = (...a) => { if (logExt) logExt(...a); };
   const key = () => process.env.APOLLO_API_KEY || "";
   async function call(path, body) {
     const r = await fetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-cache", "x-api-key": key() }, body: JSON.stringify(body) });
     const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
+    const az = /bulk_match/.test(path) ? "Aggiungi persone (arricchimento)" : /mixed_people/.test(path) ? "Cerca persone" : /mixed_companies|organizations/.test(path) ? "Cerca aziende" : path;
+    const cr = /bulk_match/.test(path) ? (j.credits_consumed != null ? j.credits_consumed : (j.matches || []).filter(m => m && m.id).length) : 0;
+    log("Apollo", az, r.ok ? cr : 0, r.ok, { rif: (body && (body.q_organization_domains_list || []).join(", ")) || (/bulk_match/.test(path) ? ((body.details || []).length + " persone") : ""), errore: r.ok ? "" : "HTTP " + r.status });
     if (!r.ok) { const e = new Error(r.status === 401 || r.status === 403 ? "Apollo rifiuta la chiave API (controlla APOLLO_API_KEY e i permessi della chiave)" : r.status === 429 ? "Troppe richieste ad Apollo: riprova tra qualche minuto" : "Apollo ha risposto con un errore (" + r.status + ")" + (j.error ? ": " + String(j.error).slice(0, 200) : "")); e.status = 502; throw e; }
     return j;
   }
