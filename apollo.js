@@ -14,7 +14,7 @@ const WEBMAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|libero|virgilio|a
 // Ruoli che servono agli SDR: marketing (con comunicazione), tech, HR. Gli altri non si portano in Ponte.
 const RUOLI_TITOLI = ["marketing", "brand", "digital", "communication", "comunicazione", "ecommerce", "growth", "cmo", "IT", "CTO", "CIO", "IT manager", "information technology", "sistemi informativi", "software", "developer", "technology", "data", "HR", "human resources", "risorse umane", "people", "talent", "recruiting", "personale", "CHRO"];
 const RUOLI_OK = /marketing|\bbrand|e-?commerce|\bdigital|\bcontent|social|advertis|growth|\bcmo\b|communicat|comunicaz|ufficio stampa|public relation|\bpr\b|\bit\b|\bict\b|sistemi informativi|informatic|\bcto\b|\bcio\b|\bciso\b|software|develop|sviluppat|programm|sistemista|\bsystem|network|\bdata\b|devops|cloud|cyber|security|infrastru|tecnolog|technolog|\bhr\b|human resource|risorse umane|\bpeople\b|talent|recruit|selezione del personale|personale|\bchro\b|hrbp|payroll|welfare|formazione|training|learning/i;
-module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt }) {
+module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt, bdgCheck }) {
   const log = (...a) => { if (logExt) logExt(...a); };
   const key = () => process.env.APOLLO_API_KEY || "";
   async function call(path, body) {
@@ -98,6 +98,7 @@ module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc,
     const aid = String((req.body || {}).aid || "");
     const ids = [...new Set(((req.body || {}).ids || []).map(String).filter(x => /^[A-Za-z0-9]{6,40}$/.test(x)))].slice(0, 25);
     if (!ids.length) return res.status(400).json({ error: "Scegli almeno una persona" });
+    if (bdgCheck) try { await bdgCheck("Apollo", ids.length); } catch (e) { return res.status(e.status || 429).json({ error: e.message }); }
     const found = [];
     for (let i = 0; i < ids.length; i += 10) {
       const j = await call("/people/bulk_match?reveal_personal_emails=false&reveal_phone_number=false", { details: ids.slice(i, i + 10).map(id => ({ id })) });

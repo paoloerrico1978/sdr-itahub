@@ -202,6 +202,31 @@ async function logExt(servizio, azione, crediti, ok, extra) {
       [servizio, azione, Number.isFinite(uidX) ? uidX : req && req.user ? req.user.id : null, aid, cid, extra && extra.rif ? String(extra.rif).slice(0, 200) : null, Number(crediti) || 0, !!ok, extra && extra.errore ? String(extra.errore).slice(0, 300) : null, Number(extra && extra.euro) || 0]);
   } catch (e) { console.error("logExt", e.message); }
 }
+// Budget mensile di arricchimenti per SDR (config/budget {arr, apollo, per:{u<id>:{arr,apollo}}}, default 100 + 100). Gli admin non hanno limite.
+const BDG_AZ = { Arricchitore: ["Arricchisci azienda", "Dati per nuova azienda"], Apollo: ["Aggiungi persone (arricchimento)"] };
+async function bdgLimiti(uid) {
+  const c = (await getDoc("config", "budget")) || {}, p = (c.per || {})["u" + uid] || {};
+  const n = (v, d) => v !== "" && v != null && Number.isFinite(+v) ? Math.max(0, +v) : d;
+  return { Arricchitore: n(p.arr, n(c.arr, 100)), Apollo: n(p.apollo, n(c.apollo, 100)) };
+}
+async function bdgUsati(uid) {
+  const { rows } = await pool.query(`SELECT user_id, servizio, SUM(CASE WHEN servizio='Apollo' THEN crediti ELSE 1 END)::float n FROM ext_uso
+    WHERE ok AND azione = ANY($1) AND to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM') = to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM')${uid != null ? " AND user_id=$2" : ""} GROUP BY 1,2`,
+    uid != null ? [[...BDG_AZ.Arricchitore, ...BDG_AZ.Apollo], uid] : [[...BDG_AZ.Arricchitore, ...BDG_AZ.Apollo]]);
+  return rows;
+}
+async function bdgStato(user) {
+  const lim = await bdgLimiti(user.id), u = await bdgUsati(user.id), out = { admin: isAdminRole(user.role) };
+  for (const sv of ["Arricchitore", "Apollo"]) out[sv] = { usati: (u.find(r => r.servizio === sv) || { n: 0 }).n, limite: lim[sv] };
+  return out;
+}
+// blocca se lo SDR supera il budget del mese con altri n arricchimenti
+async function bdgCheck(servizio, n) {
+  const st = reqCtx.getStore(), user = st && st.req && st.req.user; if (!user || isAdminRole(user.role)) return;
+  const b = (await bdgStato(user))[servizio], resto = b.limite - b.usati;
+  if (resto < (n || 1)) throw aiErr(resto <= 0 ? `Hai finito il budget di ${servizio} del mese (${b.usati}/${b.limite} arricchimenti). Chiedi all'admin di alzarlo.` : `Ti restano ${resto} arricchimenti ${servizio} questo mese: scegline al massimo ${resto}.`, 429);
+}
+app.get("/api/budget", needUser, wrap(async (req, res) => res.json(await bdgStato(req.user))));
 app.use((req, res, next) => { try { if (req.user && typeof calllogApi !== "undefined" && calllogApi.appSeen) calllogApi.appSeen(req); } catch (e) {} next(); });
 app.use((req, res, next) => { res.setHeader("X-Frame-Options", "DENY"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); next(); });
 
@@ -584,6 +609,7 @@ app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
   if (uid && !isAdminRole(req.user.role) && uid !== "u" + req.user.id) return res.status(403).json({ error: "Puoi assegnare l'azienda solo a te" });
   if (uid && !(await validUid(uid))) return res.status(400).json({ error: "Utente non valido" });
   const fisso = s(b.fisso, 40);
+  if (b.piva && !isAdminRole(req.user.role)) return res.status(403).json({ error: "Le aziende nuove dall'Arricchitore le inserisce solo l'admin" });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -819,7 +845,13 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const inMese = d => { if (!d) return false; const x = new Date(d); return !isNaN(x) && x.toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7) === meseOra; };
   const liste = lr.map(r => ({ id: r.data.id, user_id: r.user_id, creato: r.data.creato || r.at, descr: r.data.descr || r.data.targetDescription || "", aziende: r.data.contactsCount || 0, euro: (Number(r.data.subtotal) || 0) / 100, pagato: !!r.data.pagato, pagatoAt: r.data.purchasedAt || r.data.pagatoVisto || null, importato: r.data.importato || null, righe: r.data.righe || null }))
     .filter(o => inMese(o.creato) || inMese(o.pagatoAt) || inMese(o.importato));
-  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0], ext, extLog, extOggi, liste });
+  // budget del mese corrente per ogni SDR attivo
+  const { rows: sdr } = await pool.query("SELECT id, role FROM users WHERE active ORDER BY name");
+  const usati = await bdgUsati(null), budget = [];
+  for (const u of sdr) { if (isAdminRole(u.role)) continue; const lim = await bdgLimiti(u.id); const x = { uid: u.id };
+    for (const sv of ["Arricchitore", "Apollo"]) x[sv] = { usati: (usati.find(r => r.user_id === u.id && r.servizio === sv) || { n: 0 }).n, limite: lim[sv] };
+    budget.push(x); }
+  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0], ext, extLog, extOggi, liste, budget });
 }));
 
 const prequalBusy = new Set();
@@ -990,12 +1022,12 @@ async function domainForApollo(aid, uid) {
   const d = (await getDoc("aziende", aid)) || {}; let tm = d.tm || {};
   const fromTm = t => tmDomain(t.web || "") || (t.email && !/@(gmail|libero|hotmail|yahoo|virgilio|alice|tiscali|pec|legalmail)\./i.test(t.email) ? String(t.email).split("@")[1].toLowerCase() : "");
   if (fromTm(tm)) return fromTm(tm);
-  if (tm.piva && process.env.TARGETMAIL_API_KEY && !tm.web) { try { tm = (await tmEnrichAid(aid, tm.piva, uid)).tm; } catch (e) { console.warn("apollo/arricchitore", e.message); } }
+  if (tm.piva && process.env.TARGETMAIL_API_KEY && !tm.web) { try { await bdgCheck("Arricchitore", 1); tm = (await tmEnrichAid(aid, tm.piva, uid)).tm; } catch (e) { console.warn("apollo/arricchitore", e.message); } }
   return fromTm(tm);
 }
 app.post("/api/aziende/:aid/arricchisci", needUser, wrap(async (req, res) => {
   const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
-  try { res.json(Object.assign({ ok: true }, await tmEnrichAid(aid, req.body && req.body.piva, "u" + req.user.id, req.body && req.body.finanza))); }
+  try { await bdgCheck("Arricchitore", 1); res.json(Object.assign({ ok: true }, await tmEnrichAid(aid, req.body && req.body.piva, "u" + req.user.id, req.body && req.body.finanza))); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
 // Arricchitore: dati completi di un'azienda da P.IVA (1 credito), tenuti 30 minuti per l'import che segue
@@ -1222,7 +1254,7 @@ app.get("/api/bridge/tm-probe", wrap(async (req, res) => {
   const r = await fetch(u, { method: body ? "POST" : "GET", headers: Object.assign({ Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, body ? { "Content-Type": "application/json" } : {}), body: body || undefined, signal: AbortSignal.timeout(75000) });
   res.json({ status: r.status, body: (await r.text()).slice(0, path === "/openapi.json" ? 400000 : 6000) });
 }));
-app.get("/api/arricchitore/search", needUser, wrap(async (req, res) => {
+app.get("/api/arricchitore/search", needAdmin, wrap(async (req, res) => {
   const nome = String(req.query.nome || "").trim().slice(0, 120), comune = String(req.query.comune || "").trim().slice(0, 80);
   if (nome.length < 2) return res.status(400).json({ error: "Scrivi almeno due lettere del nome" });
   const [pn, pc] = (process.env.TARGETMAIL_SEARCH_PARAMS || "company,municipality").split(",");
@@ -1508,7 +1540,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
-require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt });
+require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt, bdgCheck });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
 

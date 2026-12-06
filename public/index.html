@@ -974,9 +974,13 @@ function wireAnag(kind,o,key){
 }
 // Apollo on demand: cerca le persone dell'azienda (gratis), aggiunge solo quelle scelte (crediti Apollo)
 S.ap={aid:"",busy:false,list:null,sel:new Set(),err:"",needDomain:false,domain:"",info:""};
+// budget mensile di arricchimenti dello SDR (gli admin non hanno limite)
+function bdgLoad(){ CRM.api("GET","/api/budget").then(b=>{ S.bdg=b; render(true); }).catch(()=>{}); }
+function bdgTxt(sv){ const b=S.bdg&&S.bdg[sv]; if(!b||S.bdg.admin) return ""; const fin=b.usati>=b.limite;
+  return '<span class="mini '+(fin?'':'muted')+'"'+(fin?' style="color:var(--danger,#c0392b);font-weight:600"':'')+'>'+(fin?'Budget finito: ':'Arricchimenti del mese: ')+Math.round(b.usati)+' / '+b.limite+'</span>'; }
 function apolloBox(aid){
   const A=S.ap; if(A.aid!==aid) return "";
-  let h='<div class="stack" id="apBox">';
+  let h='<div class="stack" id="apBox">'+(bdgTxt("Apollo")?'<div>👥 Apollo · '+bdgTxt("Apollo")+'</div>':'');
   if(A.busy) h+='<div class="muted">Cerco su Apollo…</div>';
   if(A.err) h+='<div class="banner">'+esc(A.err)+'</div>';
   if(A.needDomain) h+='<div class="adm-row"><label class="lbl">Sito dell\'azienda <input id="apDom" placeholder="es. azienda.it" value="'+esc(A.domain)+'"></label><button class="btn mini pri" id="apDomGo">Cerca</button></div>';
@@ -1004,7 +1008,7 @@ function wireApollo(aid){
     A.busy=true; render(true);
     try{ const r=await CRM.api("POST","/api/apollo/add",{aid,ids:[...A.sel]}); await CRM.sync(); toast(r.added.length?"Aggiunti "+r.added.length+" contatti da Apollo"+(r.skipped?" ("+r.skipped+" già presenti)":""):"Nessun contatto nuovo da aggiungere"); S.ap.aid=""; }
     catch(e){ A.err=e.message; }
-    A.busy=false; render(true);
+    A.busy=false; bdgLoad(); render(true);
   });
 }
 // Chiamate registrate dall'app Android "Ponte Chiamate" (durata e risposta lette dal telefono)
@@ -1949,7 +1953,7 @@ const TM_L=[["piva","P.IVA"],["forma","Forma giuridica"],["ateco","ATECO"],["ate
 function tmBox(aid,a){
   if(!S.tmOn) return "";
   const d=S.astatoRaw.get(aid)||{}, tm=d.tm, busy=S.tmBusy===aid;
-  let h='<div class="panel stack"><div class="sec-t"><h2>🏷️ Dati dall\'Arricchitore</h2></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>🏷️ Dati dall\'Arricchitore</h2>'+bdgTxt("Arricchitore")+'</div>';
   if(tm) h+='<div class="pq">'+TM_L.filter(([k])=>tm[k]).map(([k,l])=>'<div><b>'+l+':</b> '+(k==="web"?'<a href="'+esc(safeUrl(tm[k]))+'" target="_blank" rel="noopener">'+esc(tm[k])+'</a>':k==="tel"?'<a href="'+esc(telHref(tm[k]))+'">'+esc(tm[k])+'</a>':k==="email"?'<a href="mailto:'+esc(tm[k])+'">'+esc(tm[k])+'</a>':k==="fatturato"&&isFinite(+tm[k])?esc(Number(tm[k]).toLocaleString("it-IT",{style:"currency",currency:/^[A-Z]{3}$/.test(tm.valuta||"")?tm.valuta:"EUR",maximumFractionDigits:0})):esc(tm[k]))+'</div>').join("")+'</div><div class="mini muted">Aggiornati il '+esc(fmtDT(tm.at))+(tm.by?' · '+esc(teamName(tm.by)):'')+'</div>';
   if(S.canWrite) h+='<div class="adm-row"><input id="tmPiva" maxlength="16" placeholder="Partita IVA'+(a.web?' (facoltativa: c\'è il sito)':'')+'" value="'+esc((tm&&tm.piva)||"")+'" style="max-width:220px"><button class="btn'+(tm?'':' pri')+'" id="tmGo" data-aid="'+esc(aid)+'"'+(busy?' disabled':'')+'>'+(busy?'Cerco…':tm?'↻ Aggiorna':'Arricchisci')+'</button>'+(tm&&(tm.web||tm.email||a.web)?'<button class="btn" data-apgo="'+esc(aid)+'">👥 Trova i contatti su Apollo</button>':'')+'</div>';
   return h+'</div>';
@@ -1958,7 +1962,8 @@ function tmBox(aid,a){
 function tmQuick(aid,a){
   if(!S.tmOn||!S.canWrite) return "";
   const tm=(S.astatoRaw.get(aid)||{}).tm, busy=S.tmBusy===aid;
-  return '<button class="btn mini" data-tmq="'+esc(aid)+'"'+(busy?' disabled':'')+' title="Ragione sociale, P.IVA, fisso, email, PEC, fatturato, dipendenti: un clic">'+(busy?'⏳ Arricchisco…':tm?'🏷️ Aggiorna dati':'🏷️ Arricchisci')+'</button>';
+  const b=S.bdg&&!S.bdg.admin&&S.bdg.Arricchitore, bt=b?" · arricchimenti del mese "+Math.round(b.usati)+"/"+b.limite:"";
+  return '<button class="btn mini" data-tmq="'+esc(aid)+'"'+(busy?' disabled':'')+' title="Ragione sociale, P.IVA, fisso, email, PEC, fatturato, dipendenti: un clic'+esc(bt)+'">'+(busy?'⏳ Arricchisco…':tm?'🏷️ Aggiorna dati':'🏷️ Arricchisci')+'</button>';
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-tmq]"); if(!b) return; e.preventDefault();
   const aid=b.dataset.tmq, a=S.az.get(aid), d=S.astatoRaw.get(aid)||{}, ax=(a&&a.contacts[0]&&a.contacts[0].ax)||{};
@@ -1969,7 +1974,7 @@ async function tmEnrich(aid,pivaIn){
   S.tmBusy=aid; const piva=pivaIn||($("#tmPiva")||{}).value||"", fin=!!($("#tmFin")||{}).checked; render(true);
   try{ const r=await CRM.api("POST","/api/aziende/"+encodeURIComponent(aid)+"/arricchisci",{piva,finanza:fin}); const d=Object.assign({},S.astatoRaw.get(aid)||{aid}); d.tm=r.tm; if(r.fisso) d.fisso=r.fisso; S.astatoRaw.set(aid,d); derive(); await CRM.sync(); toast("Azienda arricchita: dati aggiunti nella scheda"+(r.fisso?", anche il fisso":"")); }
   catch(e){ toast(e.message||"L'Arricchitore non ha risposto"); }
-  finally{ S.tmBusy=null; render(true); }
+  finally{ S.tmBusy=null; bdgLoad(); render(true); }
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#tmGo"); if(b){ e.preventDefault(); tmEnrich(b.dataset.aid); return; }
   const ap=e.target.closest&&e.target.closest("[data-apgo]"); if(ap){ e.preventDefault(); apolloSearch(ap.dataset.apgo); setTimeout(()=>{ const p=$("#ncPanel"); if(p) p.scrollIntoView({behavior:"smooth",block:"start"}); },300); } });
@@ -2795,6 +2800,13 @@ function aiUsoHTML(){
   h+=tab("Per mese",["Mese","Richieste","Costo"],D.mesi.map(r=>'<tr><td>'+esc(meseLab(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
   // Arricchitore e Apollo: crediti e registro delle azioni
   const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), eu=n=>"€ "+Number(n||0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
+  { const c=S.config.get("budget")||{}, per=c.per||{}, B=D.budget||[], cur=D.mese===today().slice(0,7);
+    const cell=(u,k,sv)=>{ const x=u[sv]; const v=(per["u"+u.uid]||{})[k]; const fin=x.usati>=x.limite;
+      return '<td><b'+(fin?' style="color:var(--danger,#c0392b)"':'')+'>'+Math.round(x.usati)+'</b> / <input type="number" min="0" step="1" data-bdg="'+u.uid+'" data-bk="'+k+'" value="'+(v!=null&&v!==""?esc(v):"")+'" placeholder="'+(c[k]!=null&&c[k]!==""?esc(c[k]):100)+'" style="width:80px"></td>'; };
+    h+='<div class="panel stack"><div class="sec-t"><h2>🎯 Budget arricchimenti per SDR</h2><span class="muted mini">al mese, per ogni SDR: un arricchimento = un\'azienda arricchita o una persona aggiunta da Apollo. Al limite l\'SDR viene bloccato; gli admin non hanno limite. Le aziende nuove dall\'Arricchitore le inserisce solo l\'admin.</span></div>'
+      +'<div class="adm-row"><label class="lbl">Arricchitore per SDR <input type="number" min="0" id="bdgArr" value="'+esc(c.arr!=null&&c.arr!==""?c.arr:100)+'" style="width:90px"></label><label class="lbl">Apollo per SDR <input type="number" min="0" id="bdgApo" value="'+esc(c.apollo!=null&&c.apollo!==""?c.apollo:100)+'" style="width:90px"></label></div>'
+      +(B.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Arricchitore (usati / limite)</th><th>Apollo (usati / limite)</th></tr></thead><tbody>'+B.map(u=>'<tr><td>'+esc(uname(u.uid))+'</td>'+cell(u,"arr","Arricchitore")+cell(u,"apollo","Apollo")+'</tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessun SDR attivo.</div>')
+      +'<div class="mini muted">'+(cur?'Usati nel mese in corso.':'Gli usati si riferiscono al mese in corso.')+' Lascia vuoto il limite di un SDR per usare quello di tutti.</div><div><button class="btn pri" id="bdgSave">Salva budget</button></div></div>'; }
   for(const sv of ["Arricchitore","Apollo"]){
     const R=ext.filter(r=>r.servizio===sv), tot=R.reduce((a,r)=>({n:a.n+r.n,c:a.c+r.crediti}),{n:0,c:0}), og=(D.extOggi||[]).find(x=>x.servizio===sv)||{n:0,crediti:0};
     const by=(f)=>{ const m=new Map(); for(const r of R){ const k=f(r); const x=m.get(k)||{n:0,c:0,e:0}; x.n+=r.n; x.c+=r.crediti; x.e+=r.errori; x.eu=(x.eu||0)+(r.euro||0); m.set(k,x); } return [...m.entries()].sort((a,b)=>b[1].c-a[1].c||b[1].n-a[1].n); };
@@ -2817,7 +2829,14 @@ function aiUsoHTML(){
   h+=tab("Registro azioni Arricchitore e Apollo",["Quando","Servizio","Azione","Chi","Azienda","Dettaglio","Crediti / spesa"],log.map(r=>{ const a=r.aid&&S.az.get(r.aid); return '<tr><td class="mini">'+esc(fmtDT(r.at))+'</td><td>'+esc(r.servizio)+'</td><td>'+esc(r.azione||"")+(r.ok?'':' <span class="pill s-no" style="font-size:11px">errore</span>')+'</td><td>'+esc(uname(r.user_id))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':esc(r.aid||"—"))+'</td><td class="mini">'+esc(r.rif||r.errore||"")+'</td><td><b>'+(r.euro?eu(r.euro):cr(r.crediti))+'</b></td></tr>'; }));
   return h;
 }
-function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); }); }
+function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); });
+  const sb=$("#bdgSave"); if(sb) sb.addEventListener("click",async()=>{
+    const num=v=>{ v=String(v||"").trim(); return v===""?null:Math.max(0,Math.round(+v)||0); };
+    const doc={arr:num($("#bdgArr").value)??100, apollo:num($("#bdgApo").value)??100, per:{}};
+    app.querySelectorAll("[data-bdg]").forEach(i=>{ const v=num(i.value); if(v==null) return; const k="u"+i.dataset.bdg; doc.per[k]=doc.per[k]||{}; doc.per[k][i.dataset.bk]=v; });
+    sb.disabled=true;
+    try{ await S.db.collection("config").doc("budget").set(doc); S.config.set("budget",doc); toast("Budget salvato"); S.aiu.data=null; aiUsoLoad(S.aiu.mese); render(true); }catch(e){ sb.disabled=false; failSave(e); }
+  }); }
 // ---------- Admin › Chiamate e app: stato dell'app per utente e registro delle chiamate ----------
 function regLoad(){
   const R=S.reg=S.reg||{from:today(),to:today(),uid:""}; const key=R.from+"|"+R.to+"|"+R.uid; R.key=key;
@@ -3837,7 +3856,7 @@ function openNewAz(){
   const C=[["n","Nome"],["c","Cognome"],["t","Ruolo"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]];
   const own=S.isOwner?'<label class="lbl">Assegnata a<select id="naUid"><option value="">Nessuno (libera)</option>'+ownerOpts(false)+'</select></label>':'<label class="lbl">Assegnata a<select id="naUid"><option value="'+esc(S.uid)+'">A me</option><option value="">Nessuno (libera)</option></select></label>';
   m.innerHTML='<div class="box" style="max-width:640px;max-height:90vh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Nuova azienda</h2><button class="btn mini" id="naX" aria-label="Chiudi">✕</button></div>'
-    +(S.tmOn?'<div class="panel stack" style="margin:8px 0"><div class="lbl">🔎 Cerca con l\'Arricchitore e compila da lì</div><div class="adm-row"><input id="tmQ" placeholder="Ragione sociale" maxlength="120"><input id="tmC" placeholder="Comune (facoltativo)" maxlength="80" style="max-width:200px"><button class="btn" id="tmS">Cerca</button></div><div id="tmR" class="list"></div></div>':'')
+    +(S.tmOn&&S.isOwner?'<div class="panel stack" style="margin:8px 0"><div class="lbl">🔎 Cerca con l\'Arricchitore e compila da lì</div><div class="adm-row"><input id="tmQ" placeholder="Ragione sociale" maxlength="120"><input id="tmC" placeholder="Comune (facoltativo)" maxlength="80" style="max-width:200px"><button class="btn" id="tmS">Cerca</button></div><div id="tmR" class="list"></div></div>':'')
     +'<div class="anag-ed">'+F.map(([k,l])=>'<label class="lbl">'+l+'<input data-na="'+k+'" maxlength="300"'+(k==="fisso"?' inputmode="tel"':k==="dip"?' inputmode="numeric"':'')+'></label>').join("")+'<label class="lbl">Regione<select id="naReg"><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro</option></select></label>'+own+'</div>'
     +'<div class="lbl" style="margin-top:12px">Primo contatto (facoltativo)</div><div class="anag-ed">'+C.map(([k,l])=>'<label class="lbl">'+l+'<input data-na="'+k+'" maxlength="300"'+(k==="tel"?' inputmode="tel"':k==="em"?' inputmode="email"':'')+'></label>').join("")+'</div>'
     +'<div class="pager"><button class="btn pri" id="naSave">Crea azienda</button><button class="btn" id="naCancel">Annulla</button></div></div>';
@@ -3913,7 +3932,7 @@ async function boot(){
   if(!db){ app.innerHTML='<div class="panel empty"><h2>Accedi per usare il CRM</h2><p>Per lavorare i contatti devi essere connesso con l\'account Claude a cui è stato condiviso il CRM.</p></div>'; return; }
   S.db=db;
   if(user){
-    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; S.tmOn=!!r.arricchitore; render(true); }).catch(()=>{}); meChip(); }catch(e){}
+    try{ const me=await user.me(); S.uid=me.id; if(me.id&&me.name) S.names[me.id]=me.name.split(" ")[0]; S.me=me; CRM.api("GET","/api/prequal/stato").then(r=>{ S.pqOn=!!r.attiva; S.tmOn=!!r.arricchitore; render(true); }).catch(()=>{}); bdgLoad(); meChip(); }catch(e){}
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
