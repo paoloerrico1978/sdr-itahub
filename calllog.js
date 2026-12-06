@@ -155,7 +155,13 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const { rows } = await pool.query(`SELECT user_id, SUM(n)::int AS n FROM (SELECT user_id, ${D} AS day, COUNT(DISTINCT num) AS n FROM calllog WHERE tipo=2 AND dur>=2 AND ${D} BETWEEN $1 AND $2 GROUP BY 1,2) x GROUP BY 1`, [from, to]);
     const { rows: dv } = await pool.query("SELECT user_id FROM calllog_devices UNION SELECT user_id FROM calllog");
     const calls = {}; for (const r of rows) calls["u" + r.user_id] = r.n;
-    res.json({ from, to, devs: dv.map(r => "u" + r.user_id), calls });
+    // andamento: chiamate fatte per giorno, solo se richiesto (pagina Podio)
+    const perDay = {};
+    if (req.query.giorni === "1") {
+      const { rows: pd } = await pool.query(`SELECT user_id, ${D} AS day, COUNT(DISTINCT num)::int AS n FROM calllog WHERE tipo=2 AND dur>=2 AND ${D} BETWEEN $1 AND $2 GROUP BY 1,2`, [from, to]);
+      for (const r of pd) (perDay["u" + r.user_id] = perDay["u" + r.user_id] || {})[r.day] = r.n;
+    }
+    res.json({ from, to, devs: dv.map(r => "u" + r.user_id), calls, perDay });
   }));
 
   // stato dell'app per la pagina Telefono di Ponte

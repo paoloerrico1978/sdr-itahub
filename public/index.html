@@ -14,6 +14,7 @@
 #chalNews{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}.chalmsg{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:var(--fs-sm);animation:chalin .3s ease-out}.chalmsg span{flex:1}.chalmsg button{border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}@keyframes chalin{from{transform:translateY(20px);opacity:0}}
 .gm{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line-soft);border-radius:10px}.gm input{width:100%}
 .fadm td{min-width:62px;vertical-align:top}table.fadm td input[type=number]{width:58px;height:30px;min-height:30px;padding:2px 4px;font-size:13px;text-align:center;display:block;margin:0 auto 3px}table.fadm td input[data-gu]{opacity:.75}.fadm td b{display:block;text-align:center}
+.andam{width:100%;height:auto;display:block}.andam .ax{stroke:var(--line-soft,#e5e5ea);stroke-width:1}.andam .axt{font-size:11px;fill:var(--muted)}.aleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-sm)}.aleg span{display:inline-flex;align-items:center;gap:6px}.aleg span.me{font-weight:700}.aleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -372,7 +373,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
       <div class="mehd" id="meHd"></div>
@@ -595,7 +596,8 @@ function render(force){
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
   if(r==="aziende") return renderAziende();
   if(r==="contatti"||r==="lista") return renderContatti();
-  if(r==="risultati") return renderRisultati();
+  if(r==="risultati"){ if(!(S.isOwner||S.realOwner)){ location.hash="#podio"; return; } return renderRisultati(); }
+  if(r==="podio") return renderPodio();
   if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
@@ -1496,7 +1498,7 @@ function chalLoad(k){
   S.chal=S.chal||{}; const R=chalRange(k), key=k+R.from+R.to; const c=S.chal[k];
   if(c&&c.key===key&&Date.now()-c.at<90000) return c; if(c&&c.loading) return c;
   S.chal[k]=Object.assign({},c||{},{loading:true});
-  CRM.api("GET","/api/challenge?from="+R.from+"&to="+R.to).then(x=>{ S.chal[k]={key,at:Date.now(),devs:x.devs||[],calls:x.calls||{}}; if(route()==="risultati") renderRisultati(); chalNotify(); }).catch(()=>{ S.chal[k]=Object.assign({},c||{},{loading:false,at:Date.now(),key}); });
+  CRM.api("GET","/api/challenge?from="+R.from+"&to="+R.to+"&giorni=1").then(x=>{ S.chal[k]={key,at:Date.now(),devs:x.devs||[],calls:x.calls||{},perDay:x.perDay||{}}; if(route()==="podio") renderPodio(); chalNotify(); }).catch(()=>{ S.chal[k]=Object.assign({},c||{},{loading:false,at:Date.now(),key}); });
   return S.chal[k];
 }
 function chalRank(k){
@@ -1545,12 +1547,37 @@ function chalNotify(){
 }
 function chalToast(list){
   let box=$("#chalNews"); if(!box){ box=document.createElement("div"); box.id="chalNews"; document.body.appendChild(box); }
-  for(const m of list){ const d=document.createElement("div"); d.className="chalmsg"; d.innerHTML='<span>'+esc(m)+'</span><a href="#risultati">Classifica</a><button type="button" aria-label="Chiudi">×</button>'; d.querySelector("button").addEventListener("click",()=>d.remove()); d.querySelector("a").addEventListener("click",()=>d.remove()); box.appendChild(d); setTimeout(()=>d.remove(),15000); }
+  for(const m of list){ const d=document.createElement("div"); d.className="chalmsg"; d.innerHTML='<span>'+esc(m)+'</span><a href="#podio">Classifica</a><button type="button" aria-label="Chiudi">×</button>'; d.querySelector("button").addEventListener("click",()=>d.remove()); d.querySelector("a").addEventListener("click",()=>d.remove()); box.appendChild(d); setTimeout(()=>d.remove(),15000); }
   if("Notification" in window&&Notification.permission==="granted"&&document.hidden) try{ new Notification("Ponte · challenge",{body:list.join("\n"),icon:"/icon-192.png"}); }catch(e){}
 }
 setInterval(()=>{ if(S.loaded&&S.uid) chalLoad("settimana"); },120000); setTimeout(()=>{ if(S.uid) chalLoad("settimana"); },6000);
+// ---------- Podio: challenge e andamento del mese, per tutti ----------
+const POD_COL=["#703df2","#eb6752","#1f9d74","#2f7fd8","#d4a017","#c2418a","#5b6770","#8a5a2b"];
+function andamentoHTML(){
+  const c=(S.chal||{}).mese||{}, R=chalRange("mese"), sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
+  if(!c.key) return '<div class="panel muted">Carico l\'andamento del mese…</div>';
+  const giorni=[]; { const d=new Date(R.from+"T12:00:00"); while(ymd(d)<=R.to){ giorni.push(ymd(d)); d.setDate(d.getDate()+1); } }
+  const evC=new Map(); for(const ev of allEvents()){ if(!isCall(ev)||!ev.by) continue; const g=dayOf(ev.at); if(g>=R.from&&g<=R.to){ const k=ev.by+"|"+g; evC.set(k,(evC.get(k)||0)+1); } }
+  const dm=new Map(); for(const d of (S.demo||new Map()).values()){ const g=d.creata&&dayOf(d.creata); if(d.sdr&&g>=R.from&&g<=R.to){ const k=d.sdr+"|"+g; dm.set(k,(dm.get(k)||0)+1); } }
+  const devs=c.devs||[];
+  const serie=f=>sdrs.map((t,i)=>{ let tot=0; const pts=giorni.map(g=>{ tot+=f==="calls"?(devs.includes(t.id)?(((c.perDay||{})[t.id]||{})[g]||0):(evC.get(t.id+"|"+g)||0)):(dm.get(t.id+"|"+g)||0); return tot; }); return {uid:t.id,nome:teamName(t.id),col:POD_COL[i%POD_COL.length],pts,tot}; });
+  const graf=(tit,f)=>{ const L=serie(f), W=640,H=220,pl=34,pb=22,pt=10,pr=10, max=Math.max(1,...L.map(x=>x.tot)), n=Math.max(1,giorni.length-1);
+    const X=i=>pl+(W-pl-pr)*i/n, Y=v=>pt+(H-pt-pb)*(1-v/max);
+    let g='<svg viewBox="0 0 '+W+' '+H+'" class="andam" role="img" aria-label="'+esc(tit)+'">';
+    for(const v of [0,Math.round(max/2),max]) g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" class="ax"/><text x="'+(pl-6)+'" y="'+(Y(v)+4)+'" text-anchor="end" class="axt">'+v+'</text>';
+    giorni.forEach((d,i)=>{ if(i===0||i===giorni.length-1||(+d.slice(8))%5===0) g+='<text x="'+X(i)+'" y="'+(H-6)+'" text-anchor="middle" class="axt">'+(+d.slice(8))+'</text>'; });
+    for(const s of L.filter(x=>x.tot>0)) g+='<polyline fill="none" stroke="'+s.col+'" stroke-width="'+(s.uid===S.uid?3.5:2)+'" stroke-linejoin="round" points="'+s.pts.map((v,i)=>X(i).toFixed(1)+","+Y(v).toFixed(1)).join(" ")+'"><title>'+esc(s.nome)+': '+s.tot+'</title></polyline>';
+    g+='</svg>';
+    const leg='<div class="aleg">'+L.slice().sort((a,b)=>b.tot-a.tot).map(s=>'<span'+(s.uid===S.uid?' class="me"':'')+'><i style="background:'+s.col+'"></i>'+esc(s.nome.split(" ")[0])+' <b>'+s.tot+'</b></span>').join("")+'</div>';
+    return '<div class="stack"><h3 style="margin:0">'+tit+'</h3>'+g+leg+'</div>'; };
+  return '<div class="panel stack"><div class="sec-t"><h2>📈 Andamento del mese</h2><span class="muted mini">totale cumulato giorno per giorno, dal '+esc(fmtD(R.from))+' a oggi</span></div><div class="grid2">'+graf("📞 Chiamate fatte","calls")+graf("📅 Demo prese","demo")+'</div></div>';
+}
+function renderPodio(){
+  chalLoad("mese");
+  app.innerHTML='<div class="stack"><h1>🏆 Podio</h1>'+chalHTML()+andamentoHTML()+'</div>';
+  app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderPodio(); }));
+}
 function renderRisultati(){
-  if(!(S.isOwner||S.realOwner)){ app.innerHTML='<div class="stack"><h1>Risultati</h1>'+chalHTML()+'</div>'; wireChal(); return; }
   const R=S.ris||(S.ris={mese:today().slice(0,7),uid:""});
   caricaCallG(R.mese);
   const sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
@@ -1561,10 +1588,9 @@ function renderRisultati(){
   const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
   if(uid==="all"){
     const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
-    h+=chalHTML();
     h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate fatte</span></div><div class="mini muted">'+esc(CALL_DEF)+'. Chi non ha il telefono associato: contano gli esiti delle chiamate.</div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
       +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+' <span class="muted mini">· sui giorni lavorati finora: '+r.goalLav+'</span>'+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+' <span class="muted mini">'+(r.daTel?'📱':'esiti')+'</span></td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
-    if(S.isOwner) h+=goalSettingsHTML(sdrs)+ferieAdmHTML(sdrs,R.mese.slice(0,4));
+    if(S.isOwner) h+='<div class="mini muted">Goal, bonus, ferie e giorni lavorativi si impostano in <a href="#admin/obiettivi">Admin › Obiettivi</a>.</div>';
     h+='</div>'; app.innerHTML=h; wireRis(); return;
   }
   const r=risultatiDi(uid,R.mese);
@@ -1630,27 +1656,35 @@ function ferieAdmHTML(sdrs,anno){
       return '<td><input type="number" min="0" max="31" title="Ferie e permessi" placeholder="0" data-fu="'+esc(t.id)+'" data-fk="'+k+'" value="'+(fe!=null?esc(String(fe)):"")+'"><input type="number" min="0" max="31" title="Giorni lavorativi" placeholder="'+feriali(y,m-1)+'" data-gu="'+esc(t.id)+'" data-gk="'+k+'" value="'+(gi!=null?esc(String(gi)):"")+'"><b class="mini">'+giorniMese(t,k)+'</b></td>'; }).join("")+'</tr>').join("")
     +'</tbody></table></div><div><button class="btn pri" id="fSave">Salva ferie e giorni</button></div></div>';
 }
-function wireRis(){
-  wireChal();
+function goalRerender(){ if(route()==="risultati") renderRisultati(); else renderAdmin("obiettivi"); }
+function goalAdmHTML(){
+  const sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr"), anno=S.ferAnno||today().slice(0,4), y=+today().slice(0,4);
+  return goalSettingsHTML(sdrs)+'<div class="toolbar"><span class="mini muted">Anno</span><select id="ferAnno" style="width:auto">'+[y-1,y,y+1].map(a=>'<option'+(String(a)===anno?' selected':'')+'>'+a+'</option>').join("")+'</select></div>'+ferieAdmHTML(sdrs,anno);
+}
+function wireGoalAdm(){
+  const fa=$("#ferAnno"); if(fa) fa.addEventListener("change",()=>{ S.ferAnno=fa.value; goalRerender(); });
   const fs=$("#fSave"); if(fs) fs.addEventListener("click",async()=>{
     const per={}; const get=u=>per[u]||(per[u]={giorni:{},ferie:{}});
     app.querySelectorAll("[data-fu]").forEach(i=>get(i.dataset.fu).ferie[i.dataset.fk]=i.value);
     app.querySelectorAll("[data-gu]").forEach(i=>get(i.dataset.gu).giorni[i.dataset.gk]=i.value);
     fs.disabled=true;
     try{ for(const [u,b] of Object.entries(per)) await CRM.api("PATCH","/api/users/"+encodeURIComponent(u.replace(/^u/,"")),b);
-      S.team=await CRM.api("GET","/api/team"); toast("Ferie e giorni salvati"); renderRisultati(); }catch(e){ fs.disabled=false; failSave(e); }
+      S.team=await CRM.api("GET","/api/team"); toast("Ferie e giorni salvati"); goalRerender(); }catch(e){ fs.disabled=false; failSave(e); }
   });
+  const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
+    const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
+    const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
+    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0.5),modo:$("#gModo").value,demoGg:num("gGg",2.3),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
+    try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); goalRerender(); }catch(e){ failSave(e); }
+  });
+}
+function wireRis(){
+  wireChal();
   const R=S.ris;
   const m=$("#risM"); if(m) m.addEventListener("change",()=>{ R.mese=m.value; renderRisultati(); });
   const u=$("#risU"); if(u) u.addEventListener("change",()=>{ R.uid=u.value; renderRisultati(); });
   app.querySelectorAll("[data-risu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.risu; renderRisultati(); }));
   app.querySelectorAll("[data-rifissa]").forEach(a=>a.addEventListener("click",()=>{ const d=S.demo&&S.demo.get("d_"+a.dataset.rifissa); if(!d) return; const txt=[d.contatto&&d.contatto.nome,d.azienda,d.contatto&&d.contatto.email,d.contatto&&d.contatto.tel,(d.prodotti||[])[0]?"Prodotto: "+d.prodotti[0]:""].filter(Boolean).join("\n"); try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati copiati: incollali in Calic")).catch(()=>{}); }catch(e){} }));
-  const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
-    const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
-    const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
-    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0.5),modo:$("#gModo").value,demoGg:num("gGg",2.3),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
-    try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); renderRisultati(); }catch(e){ failSave(e); }
-  });
 }
 function renderReport(){
   const day=S.repDay||today();
@@ -2580,7 +2614,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Aziende da lavorare al giorno e giorni speciali"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI","Richieste e costo di OpenRouter per giorno, mese, utente e funzione"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2593,7 +2627,8 @@ function renderAdmin(sub){
     app.innerHTML=h+'</div></div>'; return;
   }
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin">← Admin</a></div>'+admNav(sub);
-  if(sub==="obiettivi"||sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
+  if(sub==="obiettivi"){ h+=goalAdmHTML()+adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); wireGoalAdm(); return; }
+  if(sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
   if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }
   h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
@@ -2674,7 +2709,7 @@ function adminCoreHTML(sub){
   const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];
   let h='';
   if(sub==="obiettivi"){
-  h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno</h2><span class="muted mini">per ogni SDR, da lunedì a venerdì</span></div><div class="adm-week">';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno (lista di Oggi)</h2><span class="muted mini">per ogni SDR, da lunedì a venerdì</span></div><div class="adm-week">';
   for(const [k,l] of days) h+='<label>'+l+'<input type="number" min="0" max="500" inputmode="numeric" data-wd="'+k+'" value="'+(Number.isFinite(w[k])?w[k]:"")+'" placeholder="'+goalFor("default")+'"></label>';
   h+='</div><div class="mini muted">Il sabato e la domenica non si crea nessuna lista. Un giorno lasciato vuoto usa il valore predefinito ('+goalFor("default")+').</div>';
   h+='<div class="adm-row"><span class="mini">Valore predefinito</span><input type="number" min="0" max="500" inputmode="numeric" id="defGoal" style="width:90px" value="'+goalFor("default")+'"></div></div>';
@@ -3724,7 +3759,7 @@ async function boot(){
     // admin: "Vedi come" un SDR, in sola lettura (nessun salvataggio parte con il suo nome)
     let va=null; try{ va=sessionStorage.getItem("ponteVediCome"); }catch(e){}
     if(S.isOwner&&va&&va!==S.uid){ S.realUid=S.uid; S.realOwner=true; S.uid=va; S.isOwner=false; S.canWrite=false; window.PONTE_SOLO_LETTURA=true; $("#t-admin").hidden=true; $("#t-report").hidden=true; }
-    $("#t-risultati").hidden=false; // SDR: solo la challenge; goal e bonus restano agli admin
+    $("#t-risultati").hidden=!(S.isOwner||S.realOwner); // Risultati (goal e bonus) solo admin; la challenge sta in Podio, per tutti
   }
   const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
   db.collection("contatti").onSnapshot(snap=>{
