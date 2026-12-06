@@ -1440,7 +1440,10 @@ function voceScan(){ if(!S.canWrite) return; for(const id of VOCE_IDS){ const ta
 try{ new MutationObserver(()=>voceScan()).observe(document.getElementById("app"),{childList:true,subtree:true}); }catch(e){}
 
 // ---------- Risultati: goal sulle demo svolte, giorni lavorati (almeno N chiamate) e bonus ----------
-function goalCfg(){ const g=S.config.get("goal")||{}; return {demo:Number.isFinite(+g.demo)?+g.demo:20,per:g.per||{},minCall:Number.isFinite(+g.minCall)&&+g.minCall>0?+g.minCall:50,euroGiorno:+g.euroGiorno||0,euroExtra:+g.euroExtra||0}; }
+const SCAL_DEF="100:15,110:17.5,120:20,130:22.5,140:25,150:30";
+function goalCfg(){ const g=S.config.get("goal")||{}; const n=(v,d)=>Number.isFinite(+v)&&v!==""&&v!=null?+v:d;
+  const scal=String(g.scal||SCAL_DEF).split(",").map(x=>x.split(":").map(Number)).filter(x=>x.length===2&&x.every(Number.isFinite)).sort((a,b)=>a[0]-b[0]);
+  return {demo:n(g.demoMin,50),per:g.per||{},minCall:n(g.minCall,50)>0?n(g.minCall,50):50,annuo:n(g.annuo,6600),franch:n(g.franch,25),scal:scal.length?scal:SCAL_DEF.split(",").map(x=>x.split(":").map(Number)),scalTxt:String(g.scal||SCAL_DEF),peso:n(g.peso,0)}; }
 function goalOf(uid){ const g=goalCfg(); return Number.isFinite(+g.per[uid])&&g.per[uid]!==""?+g.per[uid]:g.demo; }
 function demoRecuperata(d,inM){ const st=d.storia||[]; for(let i=1;i<st.length;i++){ if(/saltata|annullata|riprogrammare/.test(st[i-1].stato)&&/attiva|fatta/.test(st[i].stato)&&inM(dayOf(st[i].at))) return true; } return false; }
 function risultatiDi(uid,mese){
@@ -1457,10 +1460,19 @@ function risultatiDi(uid,mese){
   else for(const ev of allEvents()){ if(ev.by!==uid||!isCall(ev)) continue; const day=dayOf(ev.at); if(!inM(day)) continue; perDay.set(day,(perDay.get(day)||0)+1); }
   const lavorati=[...perDay.values()].filter(n=>n>=g.minCall).length;
   const tm=(S.team||[]).find(x=>x.id===uid)||{}; const previsti=giorniMese({giorni:tm.giorni},mese)||1;
-  const goal=goalOf(uid), alGiorno=goal/previsti, goalLav=Math.ceil(alGiorno*lavorati-1e-9);
-  const ok=svolte.length>=goalLav&&lavorati>0;
-  const bonus=ok?g.euroGiorno*lavorati+g.euroExtra*Math.max(0,svolte.length-goalLav):0;
-  return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,daTel,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall};
+  // carico del mese = giorni lavorativi assegnati nel mese / media mensile dell'anno (agosto pesa meno di maggio)
+  const anno=mese.slice(0,4); let gAnno=0; for(let i=1;i<=12;i++) gAnno+=giorniMese({giorni:tm.giorni},anno+"-"+String(i).padStart(2,"0"))||0; gAnno=gAnno||previsti*12;
+  const carico=previsti/(gAnno/12);
+  const goal=Math.max(1,Math.round(goalOf(uid)*carico)), alGiorno=goal/previsti, goalLav=Math.ceil(alGiorno*lavorati-1e-9);
+  // no show: tollerati fino alla franchigia (% delle demo prese), oltre si tolgono dalle svolte
+  const noShow=dm.filter(d=>d.stato==="saltata"&&inM(d.meeting||dayOf(d.statoAt||d.creata))).length, tollerati=Math.floor(prese.length*g.franch/100);
+  const valide=Math.max(0,svolte.length-Math.max(0,noShow-tollerati)), ragg=valide/goal;
+  let tier=0; for(const [soglia,eur] of g.scal) if(ragg*100>=soglia) tier=eur;
+  const fattore=g.scal[0]?tier/g.scal[0][1]:0;
+  const quota=g.annuo*previsti/gAnno; // quota del bonus annuo per questo mese, al 100%
+  const molt=1+Math.max(0,lavorati/previsti-1)*g.peso;
+  const ok=tier>0, bonus=ok?Math.round(quota*fattore*molt):0;
+  return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,daTel,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall,carico,noShow,tollerati,valide,ragg,tier,fattore,quota,molt};
 }
 function meseLab(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}); }
 function caricaCallG(mese){
@@ -1557,7 +1569,14 @@ function renderRisultati(){
     +kpiBox("Demo svolte",r.svolte.length+' / '+r.goal,"goal del mese · sui "+r.lavorati+" giorni lavorati finora: "+r.goalLav,true)
     +kpiBox("Demo prese",r.prese.length,"nel mese")
     +kpiBox("Giorni lavorati",r.lavorati+' / '+r.previsti,"con almeno "+r.minCall+" chiamate fatte"+(r.daTel?" (dal telefono)":" (dagli esiti: telefono non associato)"))
-    +kpiBox("Bonus maturato",r.ok?E(r.bonus):"—",r.ok?"goal raggiunto":"mancano "+Math.max(0,r.goalLav-r.svolte.length)+" demo svolte")+'</div>';
+    +kpiBox("Bonus maturato",r.ok?E(r.bonus):"—",Math.round(r.ragg*100)+"% del goal · "+(r.ok?"scaglione "+r.tier+" €":"mancano "+Math.max(0,Math.ceil(r.goal*(goalCfg().scal[0]||[100])[0]/100)-r.valide)+" demo valide"))+'</div>';
+  h+='<div class="panel stack"><h2>Calcolo del bonus</h2><div class="pubcov">'
+    +'<div><div class="lbl">Carico del mese</div><b>'+N(r.carico)+'</b> <span class="muted">'+r.previsti+' giorni</span></div>'
+    +'<div><div class="lbl">Goal del mese</div><b>'+r.goal+'</b> <span class="muted">demo svolte</span></div>'
+    +'<div><div class="lbl">Demo valide</div><b>'+r.valide+'</b> <span class="muted">'+r.svolte.length+' svolte · '+r.noShow+' no show ('+r.tollerati+' in franchigia)</span></div>'
+    +'<div><div class="lbl">Raggiungimento</div><b>'+Math.round(r.ragg*100)+'%</b> <span class="muted">scaglione '+(r.tier||0)+' €</span></div>'
+    +'<div><div class="lbl">Quota del mese al 100%</div><b>'+E(r.quota)+'</b></div>'
+    +'<div><div class="lbl">Moltiplicatori</div><b>× '+N(r.fattore)+' × '+N(r.molt)+'</b> <span class="muted">scaglione · giorni</span></div></div></div>';
   if(R.mese===oggi.slice(0,7)) h+='<div class="panel stack"><h2>Oggi</h2><div class="pubcov">'
     +'<div><div class="lbl">Chiamate fatte</div><b>'+cOggi+'</b> <span class="muted">/ '+r.minCall+'</span>'+progBar(cOggi,r.minCall)+'</div>'
     +'<div><div class="lbl">Demo svolte al giorno (goal)</div><b>'+N(r.alGiorno)+'</b></div>'
@@ -1584,13 +1603,15 @@ function progBar(n,tot){ const p=tot?Math.min(100,100*n/tot):0; return '<span cl
 function kpiBox(l,v,s,hi){ return '<div class="kpi'+(hi?' hi':'')+'"><div class="lbl">'+esc(l)+'</div><div class="n">'+esc(String(v))+'</div><div class="mini">'+esc(s||"")+'</div></div>'; }
 function goalSettingsHTML(sdrs){
   const g=goalCfg();
-  return '<div class="panel stack"><div class="sec-t"><h2>Goal e bonus</h2><span class="muted mini">il goal del mese si riproporziona sui giorni lavorati</span></div><div class="anag-ed">'
-    +'<label class="lbl">Goal demo svolte al mese (vale per tutti gli SDR)<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
-    +'<label class="lbl">Chiamate per contare il giorno come lavorato<input type="number" min="1" id="gMin" value="'+g.minCall+'"></label>'
-    +'<label class="lbl">Bonus per giorno lavorato, se il goal è raggiunto (€)<input type="number" min="0" id="gEG" value="'+g.euroGiorno+'"></label>'
-    +'<label class="lbl">Bonus per ogni demo svolta oltre il goal (€)<input type="number" min="0" id="gEX" value="'+g.euroExtra+'"></label>'
-    +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = '+g.demo+' come tutti)<input type="number" min="0" data-gper="'+esc(t.id)+'" placeholder="'+g.demo+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
-    +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Esempio: goal 20 al mese con 20 giorni previsti = 1 demo svolta per giorno lavorato. Chi lavora 15 giorni (almeno '+g.minCall+' chiamate) deve fare 15 demo svolte; il bonus è 15 × bonus al giorno + l\'extra per ogni demo in più. I giorni previsti di ognuno vengono dal suo profilo.</div></div>';
+  return '<div class="panel stack"><div class="sec-t"><h2>Goal e bonus</h2><span class="muted mini">bonus = quota del mese × scaglione × moltiplicatore giorni</span></div><div class="anag-ed">'
+    +'<label class="lbl">Bonus annuo al 100% (€)<input type="number" min="0" id="gAnn" value="'+g.annuo+'"></label>'
+    +'<label class="lbl">Goal minimo: demo svolte al mese, a carico pieno<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
+    +'<label class="lbl">Franchigia no show (% delle demo prese)<input type="number" min="0" max="100" id="gFr" value="'+g.franch+'"></label>'
+    +'<label class="lbl">Scaglioni (% raggiungimento : € )<input type="text" id="gScal" value="'+esc(g.scalTxt)+'"></label>'
+    +'<label class="lbl">Peso extra giorni lavorati (J29)<input type="number" min="0" step="0.1" id="gPeso" value="'+g.peso+'"></label>'
+    +'<label class="lbl">Chiamate fatte per contare il giorno come lavorato<input type="number" min="1" id="gMin" value="'+g.minCall+'"></label>'
+    +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = '+g.demo+')<input type="number" min="0" data-gper="'+esc(t.id)+'" placeholder="'+g.demo+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
+    +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Come si calcola, mese per mese: <b>carico</b> = giorni lavorativi assegnati nel mese ÷ media mensile dell\'anno (dal profilo di ognuno). <b>Goal del mese</b> = goal × carico. <b>Demo valide</b> = demo svolte meno i no show oltre la franchigia. <b>Raggiungimento</b> = valide ÷ goal: sotto il primo scaglione il bonus è 0. <b>Quota del mese</b> = bonus annuo × giorni del mese ÷ giorni dell\'anno, così a fine anno al 100% fa il bonus annuo. <b>Bonus</b> = quota × (€ dello scaglione ÷ € del primo scaglione) × (1 + giorni lavorati oltre i previsti × peso).</div></div>';
 }
 function wireChal(){ app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderRisultati(); })); }
 function wireRis(){
@@ -1603,7 +1624,7 @@ function wireRis(){
   const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
     const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
     const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
-    const doc={demo:num("gDemo",20),minCall:Math.max(1,num("gMin",50)),euroGiorno:num("gEG",0),euroExtra:num("gEX",0),per,at:new Date().toISOString(),by:S.uid};
+    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
     try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); renderRisultati(); }catch(e){ failSave(e); }
   });
 }
