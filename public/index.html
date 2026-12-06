@@ -2763,7 +2763,7 @@ function regHTML(){
   const Q=S.reg; let h='';
   // stato app
   const sdrs=(S.team||[]).filter(t=>t.active);
-  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.9 · si aggiorna riscaricando l\'app</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.9.1 · si aggiorna riscaricando l\'app</span></div>';
   if(!Q.app) h+='<div class="muted">Carico…</div>';
   else h+='<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>App aperta</th><th>Versione</th><th>Telefono associato</th><th>Ultimo invio chiamate</th><th>Chiamate 7 gg</th><th>Ultimo errore</th></tr></thead><tbody>'
     +Q.app.filter(u=>u.role!=="superadmin"||u.app||u.devices.length).map(u=>{
@@ -2969,6 +2969,8 @@ function setTema(v){ try{ localStorage.setItem("ponte_tema",v); }catch(e){} if(v
 setTema(temaOra());
 document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("#temaBtn")) setTema(temaOra()==="dark"?"light":"dark"); });
 const PONTE_APP=/PonteApp\//.test(navigator.userAgent);
+// dentro l'app Ponte (WebView) il download non parte: l'APK si apre in Chrome
+document.addEventListener("click",e=>{ const l=e.target.closest&&e.target.closest("a[data-apk]"); if(!l||!PONTE_APP) return; e.preventDefault(); location.href="googlechrome://navigate?url="+encodeURIComponent(location.origin+"/app/ponte-chiamate.apk"); },true);
 const STANDALONE=PONTE_APP||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 let installEv=null;
 if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});
@@ -2986,7 +2988,7 @@ function renderInstalla(){
     edge:['<b>Mac o PC con Edge</b>','Clicca i tre puntini <b>⋯</b> in alto a destra.','Scegli <b>App › Installa questo sito come app</b> e conferma.'],
     firefox:['<b>Firefox</b>','Firefox sul computer non installa le web app.','Apri Ponte con <b>Chrome</b> o <b>Safari</b> e segui i passaggi di quel browser.'],
     macsafari:['<b>Mac con Safari</b>','Nella barra dei menu in alto dello schermo clicca <b>File</b>.','Scegli <b>Aggiungi al Dock…</b> e poi <b>Aggiungi</b>. Serve Safari 17 o successivo (macOS Sonoma): se la voce non c\'è, usa Chrome.','L\'icona di Ponte compare nel Dock e si apre come un\'app.'],
-    android:['<b>Android: app Ponte</b>','Dal telefono scarica <a href="/app/ponte-chiamate.apk" download><b>l\'app Ponte</b></a> e aprila (se avevi Ponte Chiamate, si aggiorna sopra).','Se Android chiede, consenti l\'installazione da Chrome; sui Samsung spegni prima Impostazioni › Sicurezza e privacy › <b>Blocco automatico</b>, poi puoi riaccenderlo.','Apri <b>Ponte</b> ed entra con email e password.'],
+    android:['<b>Android: app Ponte</b>','Dal telefono scarica <a href="/app/ponte-chiamate.apk" download data-apk><b>l\'app Ponte</b></a> e aprila (se avevi Ponte Chiamate, si aggiorna sopra).','Se Android chiede, consenti l\'installazione da Chrome; sui Samsung spegni prima Impostazioni › Sicurezza e privacy › <b>Blocco automatico</b>, poi puoi riaccenderlo.','Apri <b>Ponte</b> ed entra con email e password.'],
     ios:['<b>iPhone o iPad con Safari</b>','Tocca il tasto Condividi (il quadrato con la freccia in su).','Scegli <b>Aggiungi alla schermata Home</b> e conferma “Ponte”. Le notifiche su iPhone funzionano solo dall\'app installata così.']
   };
   const order=[dev].concat(["desktop","macsafari","edge","android","ios"].filter(k=>k!==dev));
@@ -3043,7 +3045,7 @@ function noPhoneModal(tel,c){
 // App Android che manda a Ponte durata e risposta delle chiamate
 function appPanel(){
   return '<div class="panel stack"><h2>📲 App Ponte Chiamate (Android)</h2><div class="muted">Registra in automatico <b>durata</b> e <b>risposta</b> delle chiamate che fai col cellulare ai contatti di Ponte. Le chiamate a numeri che non sono in Ponte vengono scartate subito e non si salvano.</div>'
-    +'<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Dal telefono Android scarica l\'app: <a href="/app/ponte-chiamate.apk" download><b>ponte-chiamate.apk</b></a>.</li><li>Aprila dalle notifiche o da File › Download. Android chiede di consentire l\'installazione da Chrome: tocca <b>Impostazioni › Consenti da questa fonte</b>, poi <b>Installa</b>.</li><li>Se compare Play Protect (“app non verificata”) tocca <b>Dettagli › Installa comunque</b>.</li><li>Apri l\'app, entra con email e password di Ponte e consenti l\'accesso al <b>Registro chiamate</b>.</li></ol>'
+    +'<ol style="margin:0;padding-left:20px;line-height:1.7"><li>Dal telefono Android scarica l\'app: <a href="/app/ponte-chiamate.apk" download data-apk><b>ponte-chiamate.apk</b></a>.</li><li>Aprila dalle notifiche o da File › Download. Android chiede di consentire l\'installazione da Chrome: tocca <b>Impostazioni › Consenti da questa fonte</b>, poi <b>Installa</b>.</li><li>Se compare Play Protect (“app non verificata”) tocca <b>Dettagli › Installa comunque</b>.</li><li>Apri l\'app, entra con email e password di Ponte e consenti l\'accesso al <b>Registro chiamate</b>.</li></ol>'
     +'<div id="clDevs" class="mini muted">Controllo i telefoni collegati…</div></div>';
 }
 function wireAppPanel(){

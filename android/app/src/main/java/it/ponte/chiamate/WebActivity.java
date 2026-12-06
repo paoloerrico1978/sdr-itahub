@@ -74,6 +74,7 @@ public class WebActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "PonteNative");
+        web.setDownloadListener((url, ua, cd, mime, len) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Throwable ignored) {} });
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(phoneRx, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), Context.RECEIVER_EXPORTED);
         else registerReceiver(phoneRx, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED));
         setContentView(web);
@@ -129,6 +130,7 @@ public class WebActivity extends Activity {
         String sc = u.getScheme() == null ? "" : u.getScheme();
         if ("/app/associa".equals(u.getPath()) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) { associa(); return true; }
         if ("/app/chiamate".equals(u.getPath()) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) { startActivity(new Intent(this, MainActivity.class)); return true; }
+        if (String.valueOf(u.getPath()).endsWith(".apk")) { try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) {} return true; }
         if ((sc.equals("https") || sc.equals("http")) && Ponte.BASE.endsWith(String.valueOf(u.getHost()))) return false;
         try {
             Intent i = sc.equals("tel") ? new Intent(Intent.ACTION_DIAL, u) : new Intent(Intent.ACTION_VIEW, u);
