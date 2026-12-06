@@ -437,7 +437,7 @@ async function writeDoc(req, col, id, mode, body) {
       await putDoc(col, id, next, client);
     }
     await client.query("COMMIT");
-    attio.onWrite({ col, id, prev, next, user: req.user }).catch(e => console.error("attio enqueue", e.message));
+    isTestDoc(col, id).then(t => { if (!t) return attio.onWrite({ col, id, prev, next, user: req.user }); }).catch(e => console.error("attio enqueue", e.message));
     return { status: 200 };
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }
@@ -494,6 +494,41 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
 
 // Nuova azienda a mano (SDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
 // si salva un segnaposto nascosto che porta i dati dell'azienda.
+// dati di test (contatti con test:true): non vanno su Attio
+let testCache = { at: 0, ids: new Set() };
+async function testIds() {
+  if (Date.now() - testCache.at < 60000) return testCache.ids;
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted");
+  const ids = new Set(); for (const r of rows) for (const x of (r.data.items || [])) if (x.test) { ids.add(x.id); ids.add(x.aid); }
+  testCache = { at: Date.now(), ids }; return ids;
+}
+async function isTestDoc(col, id) { if (col !== "stato" && col !== "aziende") return false; return (await testIds()).has(String(id).split("@")[0]); }
+// Admin: 5 aziende di test con 3 contatti ciascuna, assegnate a chi le crea per oggi (per provare Workflow e piano)
+app.post("/api/admin/dati-test", needAdmin, wrap(async (req, res) => {
+  const tel = String((req.body && req.body.tel) || "").replace(/[^\d+]/g, "");
+  if (tel.replace(/\D/g, "").length < 8) return res.status(400).json({ error: "Scrivi un numero di cellulare valido" });
+  const AZ = [["Test Alfa srl", "Palermo"], ["Test Beta spa", "Catania"], ["Test Gamma srl", "Cagliari"], ["Test Delta srl", "Messina"], ["Test Epsilon srl", "Sassari"]];
+  const P = [["Marco", "Prova", "Marketing Manager"], ["Giulia", "Esempio", "Responsabile Comunicazione"], ["Luca", "Demo", "Direttore Commerciale"]];
+  const client = await pool.connect(); const now = new Date().toISOString(); const uid = "u" + req.user.id; const made = [];
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    let maxC = 0, maxA = 0; const nomi = new Set();
+    for (const bl of blocks) for (const x of (bl.data.items || [])) { maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); maxA = Math.max(maxA, parseInt(String(x.aid || "").replace(/\D/g, ""), 10) || 0); nomi.add(String(x.az || "").toLowerCase()); }
+    const items = [];
+    for (const [nome, cit] of AZ) {
+      const az = "[TEST] " + nome; if (nomi.has(az.toLowerCase())) continue;
+      const aid = "a" + String(++maxA).padStart(4, "0"); made.push(aid);
+      for (const [n, c, t] of P) items.push({ id: "c" + String(++maxC).padStart(4, "0"), aid, az, n, c, t, tel, em: (n + "." + c).toLowerCase() + "@example.com", set: "Test", cit, reg: cit === "Cagliari" || cit === "Sassari" ? "Sardegna" : "Sicilia", nuovo: true, test: true, da: uid, creato: now, fonte: "test" });
+    }
+    if (items.length) await putDoc("contatti", "a00test", { items, n: items.length, test: true }, client);
+    await assignMany(made, uid, uid, client, { campagna: "Generale", giorno: new Date().toLocaleString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 10) });
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  testCache.at = 0;
+  res.json({ ok: true, aziende: made.length });
+}));
 app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const s = (v, n) => String(v || "").trim().slice(0, n || 200);
   const nomeAz = s(b.nome, 160); if (!nomeAz) return res.status(400).json({ error: "Scrivi il nome dell'azienda" });

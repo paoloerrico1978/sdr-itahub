@@ -616,6 +616,7 @@ function allEvents(){
   const out=[]; const seen=new Set();
   const push=(ev,kind,id)=>{
     if(ev.imp) return; // storico arrivato dal file di import: non è attività di oggi
+    if(isTestId(kind,id)) return; // dati di test: fuori da statistiche, podio e risultati
     if(ev.tipo==="chiamata"){ const k=kind+"|"+id+"|"+dayOf(ev.at); if(seen.has(k)) return; seen.add(k); }
     out.push({...ev,kind,id});
   };
@@ -625,6 +626,7 @@ function allEvents(){
   return out;
 }
 function isCall(ev){ return ev.tipo==="chiamata"; }
+function isTestId(kind,id){ if(kind==="c"){ const c=S.byId.get(id); return !!(c&&c.test); } const a=S.az.get(id); return !!(a&&a.contacts&&a.contacts.some(x=>x.test)); }
 
 // ---------- dashboard ----------
 function bars(order,cnt,tot,lab){
@@ -1606,15 +1608,17 @@ function renderWorkflow(force){
   if(!force&&W&&(W.phase==="nota"||W.phase==="call")&&$("#wf")) return;
   let h='<div class="stack" id="wf"><div><h1>Workflow <sup class="beta">beta</sup></h1><div class="muted">Sequenza di '+WF_N+' chiamate: chiami, metti giù, detti la nota, scegli l\'esito e parte la prossima.</div></div>';
   if(!S.canWrite){ app.innerHTML=h+'<div class="panel muted">Accesso in sola lettura.</div></div>'; return; }
-  if(!NATIVE) h+='<div class="banner">Funziona al meglio nell\'app Ponte sul telefono (versione 1.9): chiama da sola e sa quando metti giù. Da qui il numero si apre col telefono e premi tu "Ho finito".</div>';
+  if(!NATIVE) h+='<div class="banner">Funziona al meglio nell\'app Ponte sul telefono (versione 1.9.1): chiama da sola e sa quando metti giù. Da qui il numero si apre col telefono e premi tu "Ho finito".</div>';
   if(!W||W.phase==="fine"){
     const q=wfBuild();
     if(W&&W.phase==="fine") h+='<div class="panel"><h2>Sequenza finita 🎉</h2><p>'+(W.fatte||0)+' chiamate esitate.</p></div>';
     h+='<div class="panel stack"><div class="sec-t"><h2>Prossime chiamate</h2><span class="muted mini">dal tuo piano di oggi, solo contatti con cellulare</span></div>'
       +(q.length?'<ol class="wfq">'+q.map(x=>{ const c=S.byId.get(x.cid); return '<li><b>'+esc(nome(c))+'</b> <span class="muted mini">'+esc(c.az||"")+'</span></li>'; }).join("")+'</ol><div><button class="btn pri callbtn" id="wfGo">'+TEL_ICO+' Avvia la sequenza ('+q.length+')</button></div>':'<div class="muted">Niente da chiamare: prepara il piano in <a href="#oggi">Oggi</a>.</div>')+'</div>';
-    if(S.isOwner) h+='<div class="panel stack"><h2>Impostazioni (admin)</h2><label class="chkline"><input type="checkbox" id="wfNR"'+(wfCfg().autoNR?' checked':'')+'> Chiamata sotto i 2 secondi = "Non risponde" in automatico, senza nota, e passa alla prossima</label></div>';
+    if(S.isOwner) h+='<div class="panel stack"><h2>Impostazioni (admin)</h2><label class="chkline"><input type="checkbox" id="wfNR"'+(wfCfg().autoNR?' checked':'')+'> Chiamata sotto i 2 secondi = "Non risponde" in automatico, senza nota, e passa alla prossima</label>'
+      +'<div class="lbl">Dati di test per provare</div><div class="mini muted">Crea 5 aziende "[TEST]" con 3 contatti ciascuna, assegnate a te per oggi. Tutti i contatti hanno il numero che scrivi qui (il tuo cellulare). Restano fuori da statistiche, podio e Attio.</div><div class="adm-row"><input type="tel" id="wfTel" placeholder="Il tuo cellulare" style="max-width:220px"><button class="btn" id="wfTest">Crea i dati di test</button></div></div>';
     app.innerHTML=h+'</div>';
     const g=$("#wfGo"); if(g) g.addEventListener("click",()=>{ S.wf={q,i:0,run:true,fatte:0,phase:"pronto"}; wfChiama(); });
+    const wt=$("#wfTest"); if(wt) wt.addEventListener("click",async()=>{ wt.disabled=true; try{ const r=await CRM.api("POST","/api/admin/dati-test",{tel:$("#wfTel").value}); await CRM.sync(); toast(r.aziende?r.aziende+" aziende di test create: ora prepara il piano in Oggi":"Le aziende di test ci sono già"); renderWorkflow(true); }catch(e){ wt.disabled=false; toast(e.message); } });
     const nr=$("#wfNR"); if(nr) nr.addEventListener("change",async()=>{ const d={autoNR:nr.checked,at:new Date().toISOString(),by:S.uid}; try{ await S.db.collection("config").doc("workflow").set(d); S.config.set("workflow",d); toast("Salvato"); }catch(e){ failSave(e); } });
     return;
   }
