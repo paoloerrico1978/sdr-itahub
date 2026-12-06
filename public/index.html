@@ -1094,7 +1094,7 @@ function renderAzienda(arg){
     +(prev?'<a class="btn mini" href="#a-'+esc(prev.aid)+'" aria-label="Azienda precedente">◀<span class="lg"> Azienda prec.</span></a>':'<button class="btn mini" disabled aria-label="Azienda precedente">◀<span class="lg"> Azienda prec.</span></button>')
     +(next?'<a class="btn mini" href="#a-'+esc(next.aid)+'" aria-label="Azienda successiva"><span class="lg">Azienda succ. </span>▶</a>':'<button class="btn mini" disabled aria-label="Azienda successiva"><span class="lg">Azienda succ. </span>▶</button>')+'</div>';
   // ① l'azienda
-  h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>L\'azienda · '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="facts">'+[a.set,a.cit,a.dip!=null?'<b>'+esc(String(a.dip))+'</b> dip.':'',a.web?'<a href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'',a.lia?'<a href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':''].filter(Boolean).map(x=>/^</.test(x)||/<b>/.test(x)?'<span>'+x+'</span>':'<span>'+esc(x)+'</span>').join("")+'</div></div><div class="hdside">'+pillA(k)+demoBtn()+'</div></div>';
+  h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>L\'azienda · '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="facts">'+[a.set,a.cit,a.dip!=null?'<b>'+esc(String(a.dip))+'</b> dip.':'',a.web?'<a href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'',a.lia?'<a href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':''].filter(Boolean).map(x=>/^</.test(x)||/<b>/.test(x)?'<span>'+x+'</span>':'<span>'+esc(x)+'</span>').join("")+'</div></div><div class="hdside">'+pillA(k)+demoBtn()+tmQuick(aid,a)+'</div></div>';
   h+=pqMini(aid);
   h+=fissoBox(aid,s);
   h+='<div class="facts"><span><b>'+a.contacts.length+'</b> contatti · '+lav+' lavorati</span>'+(callsA(aid)?'<span><b>'+callsA(aid)+'</b> chiamate'+(s.chiamate?' ('+s.chiamate+' al centralino)':'')+'</span>':'')+telSumm(telAz(aid,a))+'<span>'+(campOf(aid)!=="generale"?esc(campName(campOf(aid)))+' · ':'')+ownerTag(aid)+'</span></div></div>';
@@ -1954,9 +1954,20 @@ function tmBox(aid,a){
   if(S.canWrite) h+='<div class="adm-row"><input id="tmPiva" maxlength="16" placeholder="Partita IVA'+(a.web?' (facoltativa: c\'è il sito)':'')+'" value="'+esc((tm&&tm.piva)||"")+'" style="max-width:220px"><button class="btn'+(tm?'':' pri')+'" id="tmGo" data-aid="'+esc(aid)+'"'+(busy?' disabled':'')+'>'+(busy?'Cerco…':tm?'↻ Aggiorna':'Arricchisci')+'</button>'+(tm&&(tm.web||tm.email||a.web)?'<button class="btn" data-apgo="'+esc(aid)+'">👥 Trova i contatti su Apollo</button>':'')+'</div>';
   return h+'</div>';
 }
-async function tmEnrich(aid){
-  S.tmBusy=aid; const piva=($("#tmPiva")||{}).value||"", fin=!!($("#tmFin")||{}).checked; render(true);
-  try{ const r=await CRM.api("POST","/api/aziende/"+encodeURIComponent(aid)+"/arricchisci",{piva,finanza:fin}); const d=Object.assign({},S.astatoRaw.get(aid)||{aid}); d.tm=r.tm; if(r.fisso) d.fisso=r.fisso; S.astatoRaw.set(aid,d); derive(); toast(r.fisso?"Dati aggiunti, anche il fisso aziendale":"Dati aggiunti"); }
+// tasto in testa alla scheda azienda: un clic e l'azienda si arricchisce (consuma credito)
+function tmQuick(aid,a){
+  if(!S.tmOn||!S.canWrite) return "";
+  const tm=(S.astatoRaw.get(aid)||{}).tm, busy=S.tmBusy===aid;
+  return '<button class="btn mini" data-tmq="'+esc(aid)+'"'+(busy?' disabled':'')+' title="Ragione sociale, P.IVA, fisso, email, PEC, fatturato, dipendenti: un clic, consuma credito">'+(busy?'⏳ Arricchisco…':tm?'🏷️ Aggiorna dati':'🏷️ Arricchisci')+'</button>';
+}
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-tmq]"); if(!b) return; e.preventDefault();
+  const aid=b.dataset.tmq, a=S.az.get(aid), d=S.astatoRaw.get(aid)||{}, ax=(a&&a.contacts[0]&&a.contacts[0].ax)||{};
+  const piva=(d.tm&&d.tm.piva)||ax["P.IVA"]||"";
+  if(!piva&&!(a&&a.web)){ S.moreOpen=S.moreOpen||{}; S.moreOpen["az-dati"]=true; render(true); setTimeout(()=>{ const i=$("#tmPiva"); if(i){ i.scrollIntoView({behavior:"smooth",block:"center"}); i.focus(); } },200); toast("Scrivi la partita IVA e premi Arricchisci"); return; }
+  tmEnrich(aid,piva); },true);
+async function tmEnrich(aid,pivaIn){
+  S.tmBusy=aid; const piva=pivaIn||($("#tmPiva")||{}).value||"", fin=!!($("#tmFin")||{}).checked; render(true);
+  try{ const r=await CRM.api("POST","/api/aziende/"+encodeURIComponent(aid)+"/arricchisci",{piva,finanza:fin}); const d=Object.assign({},S.astatoRaw.get(aid)||{aid}); d.tm=r.tm; if(r.fisso) d.fisso=r.fisso; S.astatoRaw.set(aid,d); derive(); await CRM.sync(); toast("Azienda arricchita: dati aggiunti nella scheda"+(r.fisso?", anche il fisso":"")); }
   catch(e){ toast(e.message||"L'Arricchitore non ha risposto"); }
   finally{ S.tmBusy=null; render(true); }
 }

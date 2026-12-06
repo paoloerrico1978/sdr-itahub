@@ -906,6 +906,38 @@ function tmList(j) {
 }
 const tmVat = v => { const d = String(v || "").replace(/\s/g, "").toUpperCase().replace(/^IT/, ""); return /^\d{11}$/.test(d) ? "IT" + d : ""; };
 const tmDomain = u => { try { return new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.replace(/^www\./i, "").toLowerCase(); } catch (e) { return ""; } };
+// Scrive i dati dell'Arricchitore nei campi dell'azienda: riempie quelli vuoti (settore, città, indirizzo, sito, dipendenti)
+// e mette il resto nei campi personalizzati dell'azienda (ragione sociale, P.IVA, email, PEC, fatturato...), aggiornandoli.
+async function tmInAnagrafica(aid, tm, uid) {
+  const eur = v => isFinite(+v) && v !== "" ? Number(v).toLocaleString("it-IT", { style: "currency", currency: /^[A-Z]{3}$/.test(tm.valuta || "") ? tm.valuta : "EUR", maximumFractionDigits: 0 }) : v;
+  const base = { set: tm.atecoDescr, cit: tm.cit, ind: tm.ind, web: tm.web };
+  const dip = parseInt(String(tm.dip || "").replace(/\D/g, ""), 10);
+  const extra = { "Ragione sociale": tm.nome, "P.IVA": tm.piva ? String(tm.piva).replace(/^IT/i, "") : "", "Forma giuridica": tm.forma, "Email aziendale": tm.email, "PEC": tm.pec,
+    "Telefono (Arricchitore)": tm.tel, "ATECO": [tm.ateco, tm.atecoDescr].filter(Boolean).join(" · "), "Provincia": tm.prov,
+    "Fatturato": tm.fatturato ? eur(tm.fatturato) + (tm.annoBil ? " (" + tm.annoBil + ")" : "") : "", "Dipendenti (bilancio)": tm.dip, "Credit score": tm.score, "Rating": tm.rating };
+  const client = await pool.connect(); let n = 0;
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    const now = new Date().toISOString();
+    for (const bl of blocks) {
+      let ch = false;
+      const items = (bl.data.items || []).map(x => {
+        if (x.aid !== aid) return x;
+        const y = Object.assign({}, x);
+        for (const [k, v] of Object.entries(base)) if (v && !y[k]) { y[k] = String(v).slice(0, 300); n++; }
+        if (Number.isFinite(dip) && y.dip == null) { y.dip = dip; n++; }
+        const ax = Object.assign({}, y.ax || {});
+        for (const [k, v] of Object.entries(extra)) if (v != null && String(v).trim()) { ax[k] = String(v).trim().slice(0, 500); n++; }
+        y.ax = ax; y.amod = now; y.amodBy = uid; ch = true; return y;
+      });
+      if (ch) await putDoc("contatti", bl.id, Object.assign({}, bl.data, { items, n: items.length }), client);
+    }
+    await client.query("COMMIT");
+  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  return n;
+}
 async function tmEnrichAid(aid, pivaIn, uid, finanza) {
   const info = await aziendaInfo(aid); if (!info) throw aiErr("Azienda non trovata", 404);
   const prev = (await getDoc("aziende", aid)) || {};
@@ -922,7 +954,8 @@ async function tmEnrichAid(aid, pivaIn, uid, finanza) {
      ON CONFLICT (col,id) DO UPDATE SET data=docs.data || $3::jsonb, deleted=false, seq=nextval('docs_seq'), updated_at=now()`,
     [aid, JSON.stringify(Object.assign({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, upd)), JSON.stringify(upd)]);
   console.log("arricchitore enrich", aid, Object.keys(tmFlat(raw)).join(","));
-  return { tm, fisso: upd.fisso || null };
+  const campi = await tmInAnagrafica(aid, tm, uid).catch(e => { console.error("arricchitore anagrafica", e.message); return 0; });
+  return { tm, fisso: upd.fisso || null, campi };
 }
 // Dominio per Apollo: sito o email aziendale salvati dall'Arricchitore; se c'è solo la P.IVA, prima si arricchisce
 async function domainForApollo(aid, uid) {
