@@ -1443,7 +1443,7 @@ try{ new MutationObserver(()=>voceScan()).observe(document.getElementById("app")
 const SCAL_DEF="100:15,110:17.5,120:20,130:22.5,140:25,150:30";
 function goalCfg(){ const g=S.config.get("goal")||{}; const n=(v,d)=>Number.isFinite(+v)&&v!==""&&v!=null?+v:d;
   const scal=String(g.scal||SCAL_DEF).split(",").map(x=>x.split(":").map(Number)).filter(x=>x.length===2&&x.every(Number.isFinite)).sort((a,b)=>a[0]-b[0]);
-  return {demo:n(g.demoMin,50),per:g.per||{},minCall:n(g.minCall,50)>0?n(g.minCall,50):50,annuo:n(g.annuo,6600),franch:n(g.franch,25),scal:scal.length?scal:SCAL_DEF.split(",").map(x=>x.split(":").map(Number)),scalTxt:String(g.scal||SCAL_DEF),peso:n(g.peso,0)}; }
+  return {demo:n(g.demoMin,50),per:g.per||{},minCall:n(g.minCall,50)>0?n(g.minCall,50):50,annuo:n(g.annuo,6600),franch:n(g.franch,25),scal:scal.length?scal:SCAL_DEF.split(",").map(x=>x.split(":").map(Number)),scalTxt:String(g.scal||SCAL_DEF),peso:n(g.peso,0.5)}; }
 function goalOf(uid){ const g=goalCfg(); return Number.isFinite(+g.per[uid])&&g.per[uid]!==""?+g.per[uid]:g.demo; }
 function demoRecuperata(d,inM){ const st=d.storia||[]; for(let i=1;i<st.length;i++){ if(/saltata|annullata|riprogrammare/.test(st[i-1].stato)&&/attiva|fatta/.test(st[i].stato)&&inM(dayOf(st[i].at))) return true; } return false; }
 function risultatiDi(uid,mese){
@@ -1470,7 +1470,9 @@ function risultatiDi(uid,mese){
   let tier=0; for(const [soglia,eur] of g.scal) if(ragg*100>=soglia) tier=eur;
   const fattore=g.scal[0]?tier/g.scal[0][1]:0;
   const quota=g.annuo*previsti/gAnno; // quota del bonus annuo per questo mese, al 100%
-  const molt=1+Math.max(0,lavorati/previsti-1)*g.peso;
+  // moltiplicatore di merito: chi ha un obiettivo più alto della media del team prende di più (peso = J29)
+  const sq=(S.team||[]).filter(t=>t.active&&t.role==="sdr"), media=sq.length?sq.reduce((n,t)=>n+goalOf(t.id),0)/sq.length:goalOf(uid);
+  const molt=1+Math.max(0,(media?goalOf(uid)/media:1)-1)*g.peso;
   const ok=tier>0, bonus=ok?Math.round(quota*fattore*molt):0;
   return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,daTel,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall,carico,noShow,tollerati,valide,ragg,tier,fattore,quota,molt};
 }
@@ -1576,7 +1578,7 @@ function renderRisultati(){
     +'<div><div class="lbl">Demo valide</div><b>'+r.valide+'</b> <span class="muted">'+r.svolte.length+' svolte · '+r.noShow+' no show ('+r.tollerati+' in franchigia)</span></div>'
     +'<div><div class="lbl">Raggiungimento</div><b>'+Math.round(r.ragg*100)+'%</b> <span class="muted">scaglione '+(r.tier||0)+' €</span></div>'
     +'<div><div class="lbl">Quota del mese al 100%</div><b>'+E(r.quota)+'</b></div>'
-    +'<div><div class="lbl">Moltiplicatori</div><b>× '+N(r.fattore)+' × '+N(r.molt)+'</b> <span class="muted">scaglione · giorni</span></div></div></div>';
+    +'<div><div class="lbl">Moltiplicatori</div><b>× '+N(r.fattore)+' × '+N(r.molt)+'</b> <span class="muted">scaglione · merito</span></div></div></div>';
   if(R.mese===oggi.slice(0,7)) h+='<div class="panel stack"><h2>Oggi</h2><div class="pubcov">'
     +'<div><div class="lbl">Chiamate fatte</div><b>'+cOggi+'</b> <span class="muted">/ '+r.minCall+'</span>'+progBar(cOggi,r.minCall)+'</div>'
     +'<div><div class="lbl">Demo svolte al giorno (goal)</div><b>'+N(r.alGiorno)+'</b></div>'
@@ -1608,10 +1610,10 @@ function goalSettingsHTML(sdrs){
     +'<label class="lbl">Goal minimo: demo svolte al mese, a carico pieno<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
     +'<label class="lbl">Franchigia no show (% delle demo prese)<input type="number" min="0" max="100" id="gFr" value="'+g.franch+'"></label>'
     +'<label class="lbl">Scaglioni (% raggiungimento : € )<input type="text" id="gScal" value="'+esc(g.scalTxt)+'"></label>'
-    +'<label class="lbl">Peso extra giorni lavorati (J29)<input type="number" min="0" step="0.1" id="gPeso" value="'+g.peso+'"></label>'
+    +'<label class="lbl">Peso del merito: obiettivo proprio oltre la media del team (J29)<input type="number" min="0" step="0.1" id="gPeso" value="'+g.peso+'"></label>'
     +'<label class="lbl">Chiamate fatte per contare il giorno come lavorato<input type="number" min="1" id="gMin" value="'+g.minCall+'"></label>'
     +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = '+g.demo+')<input type="number" min="0" data-gper="'+esc(t.id)+'" placeholder="'+g.demo+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
-    +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Come si calcola, mese per mese: <b>carico</b> = giorni lavorativi assegnati nel mese ÷ media mensile dell\'anno (dal profilo di ognuno). <b>Goal del mese</b> = goal × carico. <b>Demo valide</b> = demo svolte meno i no show oltre la franchigia. <b>Raggiungimento</b> = valide ÷ goal: sotto il primo scaglione il bonus è 0. <b>Quota del mese</b> = bonus annuo × giorni del mese ÷ giorni dell\'anno, così a fine anno al 100% fa il bonus annuo. <b>Bonus</b> = quota × (€ dello scaglione ÷ € del primo scaglione) × (1 + giorni lavorati oltre i previsti × peso).</div></div>';
+    +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Come si calcola, mese per mese: <b>carico</b> = giorni lavorativi assegnati nel mese ÷ media mensile dell\'anno (dal profilo di ognuno). <b>Goal del mese</b> = goal × carico. <b>Demo valide</b> = demo svolte meno i no show oltre la franchigia. <b>Raggiungimento</b> = valide ÷ goal: sotto il primo scaglione il bonus è 0. <b>Quota del mese</b> = bonus annuo × giorni del mese ÷ giorni dell\'anno, così a fine anno al 100% fa il bonus annuo. <b>Bonus</b> = quota × (€ dello scaglione ÷ € del primo scaglione) × (1 + quanto il proprio obiettivo supera la media del team × peso).</div></div>';
 }
 function wireChal(){ app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderRisultati(); })); }
 function wireRis(){
@@ -1624,7 +1626,7 @@ function wireRis(){
   const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
     const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
     const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
-    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
+    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0.5),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
     try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); renderRisultati(); }catch(e){ failSave(e); }
   });
 }
