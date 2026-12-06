@@ -8,6 +8,10 @@
 .memenu .mi-out{color:var(--bad);border-top:1px solid var(--line-soft);border-radius:0 0 8px 8px;margin-top:4px}
 #meVc .vcsel{width:100%;margin:4px 0 6px}#meVc:empty{display:none}
 @media (max-width:640px){.me{width:auto!important;order:0!important;margin-left:auto}.memenu{position:fixed;left:12px;right:12px;top:56px;min-width:0}}
+.podio{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-items:end;margin-top:6px}.pod{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}.pod .pav{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--brand);color:#fff;font-weight:700}.pod.p1 .pav{width:52px;height:52px;background:var(--accent);box-shadow:0 0 0 4px rgba(235,103,82,.25)}.pod.me b::after{content:" (tu)";color:var(--muted);font-weight:400}
+.pbar{width:100%;border-radius:10px 10px 0 0;background:linear-gradient(180deg,var(--brand),rgba(112,61,242,.55));display:grid;place-items:start center;padding-top:6px;font-size:22px}.pod.p1 .pbar{background:linear-gradient(180deg,#f5b73b,#eb6752)}
+.plode{padding:8px 12px;border-radius:10px;background:var(--accent-soft,rgba(235,103,82,.12));font-size:var(--fs-sm)}.chal .seg{display:flex;gap:6px}
+#chalNews{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}.chalmsg{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:var(--fs-sm);animation:chalin .3s ease-out}.chalmsg span{flex:1}.chalmsg button{border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}@keyframes chalin{from{transform:translateY(20px);opacity:0}}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -589,7 +593,7 @@ function render(force){
   if(r.startsWith("c-")) return renderContatto(r.slice(2));
   if(r==="aziende") return renderAziende();
   if(r==="contatti"||r==="lista") return renderContatti();
-  if(r==="risultati"){ if(!(S.isOwner||S.realOwner)){ location.hash="#dashboard"; return; } return renderRisultati(); }
+  if(r==="risultati") return renderRisultati();
   if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
@@ -626,19 +630,22 @@ function bars(order,cnt,tot,lab){
 }
 function renderDash(){
   const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
+  // SDR: solo i propri dati (aziende assegnate a sé, contatti di quelle aziende, chiamate e richiami propri)
+  const solo=!S.isOwner; const myAz=solo?S.azList.filter(a=>((S.assignAll&&S.assignAll.get(a.aid))||[]).some(x=>x.uid===S.uid)):S.azList;
+  const myAid=new Set(myAz.map(a=>a.aid)); const myC=solo?S.contacts.filter(c=>myAid.has(c.aid)):S.contacts;
   const cc={nuovo:0}; ESITI_C.forEach(e=>cc[e.k]=0);
-  for(const c of S.contacts){ const k=stC(c.id); cc[k]=(cc[k]||0)+1; }
+  for(const c of myC){ const k=stC(c.id); cc[k]=(cc[k]||0)+1; }
   const ca={nuovo:0,in:0}; ESITI_A.forEach(e=>ca[e.k]=0);
   const reg={};
-  for(const a of S.azList){ const k=stA(a.aid); ca[k]=(ca[k]||0)+1; const r=a.reg||"Altro"; reg[r]=reg[r]||{tot:0,lav:0}; reg[r].tot++; if(k!=="nuovo") reg[r].lav++; }
-  const totC=S.contacts.length, totA=S.azList.length;
+  for(const a of myAz){ const k=stA(a.aid); ca[k]=(ca[k]||0)+1; const r=a.reg||"Altro"; reg[r]=reg[r]||{tot:0,lav:0}; reg[r].tot++; if(k!=="nuovo") reg[r].lav++; }
+  const totC=myC.length, totA=myAz.length;
   const per={}; let callsToday=0, callsTot=0;
-  for(const ev of allEvents()){ if(!isCall(ev)) continue; callsTot++; const u=ev.by||"?"; per[u]=per[u]||{oggi:0,sett:0,tot:0,demo:0}; const d=dayOf(ev.at); per[u].tot++; if(d===t){per[u].oggi++;callsToday++;} if(d>=wk) per[u].sett++; if(ev.esito==="demo"||ev.esito==="app") per[u].demo++; }
+  for(const ev of allEvents()){ if(!isCall(ev)||(solo&&ev.by!==S.uid)) continue; callsTot++; const u=ev.by||"?"; per[u]=per[u]||{oggi:0,sett:0,tot:0,demo:0}; const d=dayOf(ev.at); per[u].tot++; if(d===t){per[u].oggi++;callsToday++;} if(d>=wk) per[u].sett++; if(ev.esito==="demo"||ev.esito==="app") per[u].demo++; }
   resolveNames(Object.keys(per));
-  const richiami=[]; for(const [id,s] of S.stato){ if(s.esito==="ric"&&s.richiamo&&s.richiamo<=t){ const c=S.byId.get(id); if(c) richiami.push({c,s}); } }
+  const richiami=[]; for(const [id,s] of S.stato){ if(s.esito==="ric"&&s.richiamo&&s.richiamo<=t){ const c=S.byId.get(id); if(c&&(!solo||s.by===S.uid||myAid.has(c.aid))) richiami.push({c,s}); } }
   richiami.sort((a,b)=>a.s.richiamo.localeCompare(b.s.richiamo));
   const lavA=totA-ca.nuovo, lavC=totC-cc.nuovo;
-  let h='<div class="stack"><div><h1>Dashboard</h1><div class="muted">Aggiornata in tempo reale. Aziende lavorate '+(totA?Math.round(lavA/totA*100):0)+'%, contatti lavorati '+(totC?Math.round(lavC/totC*100):0)+'%.</div></div>';
+  let h='<div class="stack"><div><h1>Dashboard</h1><div class="muted">'+(solo?'I tuoi numeri: solo le aziende assegnate a te e le tue chiamate. ':'')+'Aggiornata in tempo reale. Aziende lavorate '+(totA?Math.round(lavA/totA*100):0)+'%, contatti lavorati '+(totC?Math.round(lavC/totC*100):0)+'%.</div></div>';
   h+='<div class="kpis">'
    +'<a class="kpi hi" href="#aziende" data-fa="nuovo"><span class="lbl">Aziende da lavorare</span><b>'+ca.nuovo+'</b><span class="mini">su '+totA+' aziende</span></a>'
    +'<a class="kpi" href="#contatti" data-fc="nuovo"><span class="lbl">Contatti da lavorare</span><b>'+cc.nuovo+'</b><span class="mini muted">su '+totC+' contatti</span></a>'
@@ -649,11 +656,11 @@ function renderDash(){
   if(S.isOwner) h+=demoPanel(); else h+=myDemoPanel()+myProdPanel();
   h+='<div class="grid2"><div class="panel stack"><div class="sec-t"><h2>Aziende</h2><span class="muted mini">'+lavA+' lavorate su '+totA+'</span></div>'+bars(["nuovo","in",...ESITI_A.map(e=>e.k)],ca,totA,labA)+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti</h2><span class="muted mini">'+lavC+' lavorati su '+totC+'</span></div>'+bars(["nuovo",...ESITI_C.map(e=>e.k)],cc,totC,labC)+'</div></div>';
-  h+='<div class="grid2"><div class="panel stack"><h2>Chiamate per SDR</h2>';
+  h+='<div class="grid2"><div class="panel stack"><h2>'+(solo?'Le mie chiamate':'Chiamate per SDR')+'</h2>';
   const us=Object.keys(per);
   if(!us.length) h+='<div class="muted">Ancora nessuna chiamata registrata.</div>';
   else { h+='<table class="tbl"><thead><tr><th>SDR</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Totali</th><th class="r">Demo</th></tr></thead><tbody>'; for(const u of us){ const p=per[u]; h+='<tr><td>'+esc(whoFull(u))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.demo+'</td></tr>'; } h+='</tbody></table>'; }
-  if(S.assign&&S.assign.size){
+  if(!solo&&S.assign&&S.assign.size){
     const port=new Map(); let free=0, freeLav=0;
     for(const a of S.azList){ const o=ownerOf(a.aid); const lav=stA(a.aid)!=="nuovo"; if(!o){ free++; if(lav) freeLav++; continue; } const p=port.get(o)||{tot:0,lav:0,demo:0}; p.tot++; if(lav) p.lav++; if(stA(a.aid)==="demo") p.demo++; port.set(o,p); }
     h+='<h3>Aziende assegnate</h3><table class="tbl"><thead><tr><th>Persona</th><th class="r">Assegnate</th><th class="r">Lavorate</th><th class="r">Da fare</th><th class="r">Demo</th></tr></thead><tbody>';
@@ -1467,7 +1474,67 @@ function demoDateHTML(d){
   const steps=st.map(x=>'<span style="white-space:nowrap">'+esc((DSTATO[x.stato]||[x.stato])[0])+' '+esc(fmtD(dayOf(x.at)))+(x.meeting?' <span class="muted">(demo '+esc(fmtD(x.meeting))+')</span>':'')+'</span>');
   return steps.length?steps.join(' → '):'<span class="muted">—</span>';
 }
+// ---------- Challenge tra SDR: chi fa più chiamate e chi prende più demo, settimana e mese ----------
+function chalRange(k){ const d=new Date(); const to=today(); if(k==="mese") return {from:to.slice(0,8)+"01",to}; const g=(d.getDay()+6)%7; d.setDate(d.getDate()-g); return {from:ymd(d),to}; }
+function chalLoad(k){
+  S.chal=S.chal||{}; const R=chalRange(k), key=k+R.from+R.to; const c=S.chal[k];
+  if(c&&c.key===key&&Date.now()-c.at<90000) return c; if(c&&c.loading) return c;
+  S.chal[k]=Object.assign({},c||{},{loading:true});
+  CRM.api("GET","/api/challenge?from="+R.from+"&to="+R.to).then(x=>{ S.chal[k]={key,at:Date.now(),devs:x.devs||[],calls:x.calls||{}}; if(route()==="risultati") renderRisultati(); chalNotify(); }).catch(()=>{ S.chal[k]=Object.assign({},c||{},{loading:false,at:Date.now(),key}); });
+  return S.chal[k];
+}
+function chalRank(k){
+  const R=chalRange(k), c=(S.chal||{})[k]||{}, devs=c.devs||[], in_=d=>!!d&&d>=R.from&&d<=R.to;
+  const sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
+  const evC=new Map(); for(const ev of allEvents()){ if(!isCall(ev)||!ev.by) continue; if(in_(dayOf(ev.at))) evC.set(ev.by,(evC.get(ev.by)||0)+1); }
+  const dem=new Map(); for(const d of (S.demo||new Map()).values()){ if(d.sdr&&d.creata&&in_(dayOf(d.creata))) dem.set(d.sdr,(dem.get(d.sdr)||0)+1); }
+  const rows=sdrs.map(t=>({uid:t.id,nome:teamName(t.id),calls:devs.includes(t.id)?((c.calls||{})[t.id]||0):(evC.get(t.id)||0),demo:dem.get(t.id)||0}));
+  const by=f=>rows.slice().sort((a,b)=>b[f]-a[f]||b[f==="calls"?"demo":"calls"]-a[f==="calls"?"demo":"calls"]||a.nome.localeCompare(b.nome,"it"));
+  return {R,calls:by("calls"),demo:by("demo"),ready:!!c.key};
+}
+const CHAL_LODI=["Che ritmo! 🔥","Inarrestabile 🚀","Sul podio con merito 💪","Grande lavoro 👏","Continua così ⭐"];
+function podio(list,f,lab){
+  const top=list.filter(x=>x[f]>0).slice(0,3);
+  if(!top.length) return '<div class="muted">Ancora nessuno in classifica: la prima '+(f==="calls"?"chiamata":"demo")+' vale il primo posto!</div>';
+  const ord=[top[1],top[0],top[2]], M=["🥈","🥇","🥉"], H=[70,100,52];
+  let h='<div class="podio">'+ord.map((x,i)=>x?'<div class="pod p'+i+(x.uid===S.uid?' me':'')+'"><div class="pav">'+esc(initials(x.nome))+'</div><b>'+esc(x.nome.split(" ")[0])+'</b><span class="mini">'+x[f]+' '+lab+'</span><div class="pbar" style="height:'+H[i]+'px">'+M[i]+'</div></div>':'<div class="pod"></div>').join("")+'</div>';
+  const first=top[0]; h+='<div class="plode">🏆 '+(first.uid===S.uid?'Complimenti, sei in testa!':'Complimenti a <b>'+esc(first.nome)+'</b>')+' '+CHAL_LODI[(first.nome.length+first[f])%CHAL_LODI.length]+'</div>';
+  const rest=list.slice(3).filter(x=>x[f]>0||x.uid===S.uid);
+  const me=list.findIndex(x=>x.uid===S.uid);
+  if(rest.length) h+='<div class="mini muted">'+rest.map(x=>(list.indexOf(x)+1)+'° '+(x.uid===S.uid?'<b>tu</b>':esc(x.nome.split(" ")[0]))+' '+x[f]).join(" · ")+'</div>';
+  if(me>0&&list[me-1]) { const gap=list[me-1][f]-list[me][f]+1; if(gap>0&&me<6) h+='<div class="mini">Ti mancano <b>'+gap+'</b> '+lab+' per superare '+esc(list[me-1].nome.split(" ")[0])+'.</div>'; }
+  return h;
+}
+function chalHTML(){
+  const k=S.chalK||"settimana"; chalLoad(k); const C=chalRank(k);
+  const per=k==="mese"?"del mese":"della settimana";
+  return '<div class="panel stack chal"><div class="toolbar"><h2 style="margin:0">🏁 Challenge '+per+'</h2><span class="sp"></span><div class="seg"><button class="chip" data-chalk="settimana" aria-pressed="'+(k==="settimana")+'">Settimana</button><button class="chip" data-chalk="mese" aria-pressed="'+(k==="mese")+'">Mese</button></div></div>'
+    +'<div class="mini muted">dal '+esc(fmtD(C.R.from))+' a oggi · chiamate fatte = risposte, almeno 2 secondi, una per numero al giorno (dagli esiti per chi non ha l\'app) · demo prese</div>'
+    +'<div class="grid2"><div class="stack"><h3 style="margin:0">📞 Più chiamate</h3>'+podio(C.calls,"calls","chiamate")+'</div><div class="stack"><h3 style="margin:0">📅 Più demo</h3>'+podio(C.demo,"demo","demo")+'</div></div></div>';
+}
+// notifiche della challenge: confronta con l'ultima volta che l'utente ha guardato (per settimana)
+function chalNotify(){
+  if(!S.uid||!(S.chal||{}).settimana||!S.chal.settimana.key) return;
+  const C=chalRank("settimana"); let prev=null; const K="ponteChal:"+S.uid;
+  try{ prev=JSON.parse(localStorage.getItem(K)||"null"); }catch(e){}
+  const cur={wk:C.R.from,lc:(C.calls[0]&&C.calls[0].calls?C.calls[0].uid:""),ld:(C.demo[0]&&C.demo[0].demo?C.demo[0].uid:""),dem:Object.fromEntries(C.demo.map(x=>[x.uid,x.demo])),rc:C.calls.findIndex(x=>x.uid===S.uid)};
+  try{ localStorage.setItem(K,JSON.stringify(cur)); }catch(e){}
+  if(!prev||prev.wk!==cur.wk) return;
+  const nm=u=>teamName(u).split(" ")[0], msg=[];
+  for(const x of C.demo) if(x.uid!==S.uid&&x.demo>(prev.dem[x.uid]||0)) msg.push("🎉 "+nm(x.uid)+" ha preso una demo! Ora è a "+x.demo+" questa settimana");
+  if(cur.ld&&cur.ld!==prev.ld) msg.push(cur.ld===S.uid?"👑 Sei in testa alle demo della settimana!":"👑 "+nm(cur.ld)+" è in testa alle demo della settimana");
+  if(cur.lc&&cur.lc!==prev.lc) msg.push(cur.lc===S.uid?"🔥 Sei in testa alle chiamate della settimana!":"🔥 "+nm(cur.lc)+" è in testa alle chiamate della settimana");
+  else if(prev.rc>=0&&cur.rc>prev.rc&&cur.rc>0) msg.push("⚡ "+nm(C.calls[cur.rc-1].uid)+" ti ha superato nelle chiamate: sei "+(cur.rc+1)+"°");
+  if(msg.length) chalToast(msg.slice(0,3));
+}
+function chalToast(list){
+  let box=$("#chalNews"); if(!box){ box=document.createElement("div"); box.id="chalNews"; document.body.appendChild(box); }
+  for(const m of list){ const d=document.createElement("div"); d.className="chalmsg"; d.innerHTML='<span>'+esc(m)+'</span><a href="#risultati">Classifica</a><button type="button" aria-label="Chiudi">×</button>'; d.querySelector("button").addEventListener("click",()=>d.remove()); d.querySelector("a").addEventListener("click",()=>d.remove()); box.appendChild(d); setTimeout(()=>d.remove(),15000); }
+  if("Notification" in window&&Notification.permission==="granted"&&document.hidden) try{ new Notification("Ponte · challenge",{body:list.join("\n"),icon:"/icon-192.png"}); }catch(e){}
+}
+setInterval(()=>{ if(S.loaded&&S.uid) chalLoad("settimana"); },120000); setTimeout(()=>{ if(S.uid) chalLoad("settimana"); },6000);
 function renderRisultati(){
+  if(!(S.isOwner||S.realOwner)){ app.innerHTML='<div class="stack"><h1>Risultati</h1>'+chalHTML()+'</div>'; wireChal(); return; }
   const R=S.ris||(S.ris={mese:today().slice(0,7),uid:""});
   caricaCallG(R.mese);
   const sdrs=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
@@ -1478,6 +1545,7 @@ function renderRisultati(){
   const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
   if(uid==="all"){
     const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
+    h+=chalHTML();
     h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate fatte</span></div><div class="mini muted">'+esc(CALL_DEF)+'. Chi non ha il telefono associato: contano gli esiti delle chiamate.</div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
       +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+' <span class="muted mini">· sui giorni lavorati finora: '+r.goalLav+'</span>'+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+' <span class="muted mini">'+(r.daTel?'📱':'esiti')+'</span></td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
     if(S.isOwner) h+=goalSettingsHTML(sdrs);
@@ -1524,7 +1592,9 @@ function goalSettingsHTML(sdrs){
     +sdrs.map(t=>'<label class="lbl">Goal di '+esc(teamName(t.id))+' (vuoto = '+g.demo+' come tutti)<input type="number" min="0" data-gper="'+esc(t.id)+'" placeholder="'+g.demo+'" value="'+(g.per[t.id]!=null?esc(String(g.per[t.id])):"")+'"></label>').join("")
     +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Esempio: goal 20 al mese con 20 giorni previsti = 1 demo svolta per giorno lavorato. Chi lavora 15 giorni (almeno '+g.minCall+' chiamate) deve fare 15 demo svolte; il bonus è 15 × bonus al giorno + l\'extra per ogni demo in più. I giorni previsti di ognuno vengono dal suo profilo.</div></div>';
 }
+function wireChal(){ app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderRisultati(); })); }
 function wireRis(){
+  wireChal();
   const R=S.ris;
   const m=$("#risM"); if(m) m.addEventListener("change",()=>{ R.mese=m.value; renderRisultati(); });
   const u=$("#risU"); if(u) u.addEventListener("change",()=>{ R.uid=u.value; renderRisultati(); });
@@ -1611,7 +1681,7 @@ async function buildList(adjust,extra){
   catch(e){ failSave(e); }
 }
 function goalsSummary(){
-  const day=today(); const lists=[...S.oggiAll().values()].filter(l=>l.day===day);
+  const day=today(); const lists=[...S.oggiAll().values()].filter(l=>l.day===day&&(S.isOwner||l.uid===S.uid));
   if(!lists.length) return '<div class="panel"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa · nessuna lista ancora creata</span></div></div>';
   resolveNames(lists.map(l=>l.uid));
   let h='<div class="panel stack"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa</span></div><div class="rows">';
@@ -3601,7 +3671,7 @@ async function boot(){
     // admin: "Vedi come" un SDR, in sola lettura (nessun salvataggio parte con il suo nome)
     let va=null; try{ va=sessionStorage.getItem("ponteVediCome"); }catch(e){}
     if(S.isOwner&&va&&va!==S.uid){ S.realUid=S.uid; S.realOwner=true; S.uid=va; S.isOwner=false; S.canWrite=false; window.PONTE_SOLO_LETTURA=true; $("#t-admin").hidden=true; $("#t-report").hidden=true; }
-    $("#t-risultati").hidden=!(S.isOwner||S.realOwner); // per ora Risultati solo per admin (anche in "Vedi come")
+    $("#t-risultati").hidden=false; // SDR: solo la challenge; goal e bonus restano agli admin
   }
   const timer=setTimeout(()=>{ if(!S.loaded) app.innerHTML='<div class="panel empty">I dati non rispondono ancora. Controlla la connessione: la pagina si aggiorna da sola appena arrivano.</div>'; },10000);
   db.collection("contatti").onSnapshot(snap=>{

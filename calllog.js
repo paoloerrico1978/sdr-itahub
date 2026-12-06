@@ -146,6 +146,18 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     res.json({ mese, devs: dv.map(r => "u" + r.user_id), days });
   }));
 
+  // challenge: solo conteggi (nessuna durata) delle chiamate fatte per persona nel periodo, visibili a tutti
+  app.get("/api/challenge", wrap(async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
+    const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const from = ok(req.query.from) ? req.query.from : new Date().toISOString().slice(0, 10), to = ok(req.query.to) ? req.query.to : from;
+    const D = "to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
+    const { rows } = await pool.query(`SELECT user_id, SUM(n)::int AS n FROM (SELECT user_id, ${D} AS day, COUNT(DISTINCT num) AS n FROM calllog WHERE tipo=2 AND dur>=2 AND ${D} BETWEEN $1 AND $2 GROUP BY 1,2) x GROUP BY 1`, [from, to]);
+    const { rows: dv } = await pool.query("SELECT user_id FROM calllog_devices UNION SELECT user_id FROM calllog");
+    const calls = {}; for (const r of rows) calls["u" + r.user_id] = r.n;
+    res.json({ from, to, devs: dv.map(r => "u" + r.user_id), calls });
+  }));
+
   // stato dell'app per la pagina Telefono di Ponte
   app.get("/api/calllog/devices", wrap(async (req, res) => {
     if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
