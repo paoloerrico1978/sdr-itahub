@@ -10,6 +10,16 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.CallLog;
+import android.telephony.TelephonyManager;
+import org.json.JSONObject;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -22,7 +32,7 @@ import android.webkit.WebViewClient;
 public class WebActivity extends Activity {
     WebView web;
     ValueCallback<Uri[]> fileCb;
-    static final int FILE_REQ = 41, MIC_REQ = 42;
+    static final int FILE_REQ = 41, MIC_REQ = 42, CALL_REQ = 43;
     PermissionRequest micReq;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -63,6 +73,9 @@ public class WebActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Bridge(), "PonteNative");
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(phoneRx, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), Context.RECEIVER_EXPORTED);
+        else registerReceiver(phoneRx, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED));
         setContentView(web);
         if (b != null) web.restoreState(b);
         else web.loadUrl(Ponte.BASE + "/");
@@ -100,6 +113,7 @@ public class WebActivity extends Activity {
         requestPermissions(new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
     }
     @Override public void onRequestPermissionsResult(int rq, String[] p, int[] g) {
+        if (rq == CALL_REQ) return;
         if (rq == MIC_REQ) {
             if (micReq != null) {
                 if (g.length > 0 && g[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) micReq.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else micReq.deny();
@@ -127,6 +141,90 @@ public class WebActivity extends Activity {
         if (req == FILE_REQ && fileCb != null) { fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); fileCb = null; return; }
         super.onActivityResult(req, res, data);
     }
+    // ---------- Workflow (sequenza di chiamate): Ponte chiede la chiamata, l'app la fa e dice a Ponte quando finisce ----------
+    final Handler ui = new Handler(Looper.getMainLooper());
+    String seqNum = null, seqId = null, pendingJs = null; long seqStart = 0; boolean seqOffhook = false;
+
+    boolean mineUrl() { String u = web.getUrl(); return u != null && Uri.parse(u).getHost() != null && Ponte.BASE.endsWith(Uri.parse(u).getHost()); }
+
+    class Bridge {
+        @JavascriptInterface public String ver() { return App.versione(WebActivity.this); }
+        /** Chiama subito il numero (permesso CALL_PHONE); senza permesso apre il compositore. Risponde "call", "dial" o "no". */
+        @JavascriptInterface public String chiama(String num, String id) { return chiamaInfo(num, id, null, null); }
+        /** Come chiama, e durante la chiamata una notifica dice chi è, l'azienda e perché lo chiami. */
+        @JavascriptInterface public String chiamaInfo(String num, String id, final String titolo, final String testo) {
+            final String[] out = {"no"};
+            if (num == null || num.replaceAll("[^0-9+]", "").length() < 5) return "no";
+            final String n = num.replaceAll("[^0-9+*#]", "");
+            final boolean can = checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            ui.post(() -> {
+                if (!mineUrl()) return;
+                seqNum = n; seqId = id; seqStart = System.currentTimeMillis(); seqOffhook = false; pendingJs = null;
+                if (titolo != null) avviso(titolo, testo);
+                try {
+                    if (can) startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(n))));
+                    else { requestPermissions(android.os.Build.VERSION.SDK_INT >= 33 ? new String[]{android.Manifest.permission.CALL_PHONE, "android.permission.POST_NOTIFICATIONS"} : new String[]{android.Manifest.permission.CALL_PHONE}, CALL_REQ); startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(n)))); }
+                } catch (Throwable e) { Ponte.problem(WebActivity.this, "workflow chiama", e); seqNum = null; }
+            });
+            return can ? "call" : "dial";
+        }
+        @JavascriptInterface public void annulla() { ui.post(() -> { seqNum = null; seqId = null; pendingJs = null; togliAvviso(); }); }
+        @JavascriptInterface public void ricevuto(String id) { ui.post(() -> { if (pendingJs != null && pendingJs.contains("\"" + id + "\"")) pendingJs = null; }); }
+    }
+
+    final BroadcastReceiver phoneRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            try {
+                String st = i.getStringExtra(TelephonyManager.EXTRA_STATE);
+                if (seqNum == null) return;
+                if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(st)) seqOffhook = true;
+                else if (TelephonyManager.EXTRA_STATE_IDLE.equals(st) && seqOffhook) {
+                    final String num = seqNum, id = seqId; final long t0 = seqStart; seqNum = null; seqId = null; seqOffhook = false;
+                    ui.postDelayed(() -> fineChiamata(num, id, t0), 1500); // il registro si aggiorna un attimo dopo
+                }
+            } catch (Throwable e) { Ponte.problem(WebActivity.this, "workflow stato", e); }
+        }
+    };
+
+    static final int NOTIF_ID = 7101;
+    void avviso(String titolo, String testo) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("workflow", "Chiamata in corso", android.app.NotificationManager.IMPORTANCE_HIGH));
+            Intent back = new Intent(this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, back, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(this, "workflow") : new android.app.Notification.Builder(this);
+            b.setSmallIcon(android.R.drawable.sym_action_call).setContentTitle(titolo).setContentText(testo == null ? "" : testo)
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(testo == null ? "" : testo)).setOngoing(true).setContentIntent(pi)
+                .setCategory(android.app.Notification.CATEGORY_CALL).setPriority(android.app.Notification.PRIORITY_HIGH);
+            nm.notify(NOTIF_ID, b.build());
+        } catch (Throwable e) { Ponte.problem(this, "workflow avviso", e); }
+    }
+    void togliAvviso() { try { ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(NOTIF_ID); } catch (Throwable ignored) {} }
+
+    void fineChiamata(String num, String id, long t0) {
+        togliAvviso();
+        long dur = -1;
+        try {
+            if (Ponte.canRead(this)) {
+                String tail = num.replaceAll("[^0-9]", ""); if (tail.length() > 9) tail = tail.substring(tail.length() - 9);
+                String[] cols = {CallLog.Calls.NUMBER, CallLog.Calls.DURATION};
+                try (Cursor cur = getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, CallLog.Calls.DATE + ">? AND " + CallLog.Calls.TYPE + "=?",
+                        new String[]{String.valueOf(t0 - 10000), String.valueOf(CallLog.Calls.OUTGOING_TYPE)}, CallLog.Calls.DATE + " DESC")) {
+                    while (cur != null && cur.moveToNext()) { String n = String.valueOf(cur.getString(0)).replaceAll("[^0-9]", ""); if (n.endsWith(tail)) { dur = cur.getLong(1); break; } }
+                }
+            }
+        } catch (Throwable e) { Ponte.problem(this, "workflow registro", e); }
+        try {
+            JSONObject o = new JSONObject(); o.put("id", id); o.put("dur", dur); o.put("fine", System.currentTimeMillis());
+            pendingJs = "window.ponteFineChiamata&&window.ponteFineChiamata(" + o + ")";
+            web.evaluateJavascript(pendingJs, null);
+        } catch (Throwable e) { Ponte.problem(this, "workflow fine", e); }
+        new Thread(() -> Ponte.sync(this, "workflow")).start();
+    }
+    @Override protected void onResume() { super.onResume(); if (pendingJs != null) web.evaluateJavascript(pendingJs, null); }
+    @Override protected void onDestroy() { try { unregisterReceiver(phoneRx); } catch (Throwable ignored) {} super.onDestroy(); }
+
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
     @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }

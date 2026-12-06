@@ -15,6 +15,7 @@
 .gm{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line-soft);border-radius:10px}.gm input{width:100%}
 .fadm td{min-width:62px;vertical-align:top}table.fadm td input[type=number]{width:58px;height:30px;min-height:30px;padding:2px 4px;font-size:13px;text-align:center;display:block;margin:0 auto 3px}table.fadm td input[data-gu]{opacity:.75}.fadm td b{display:block;text-align:center}
 .andam{width:100%;height:auto;display:block}.andam .ax{stroke:var(--line-soft,#e5e5ea);stroke-width:1}.andam .axt{font-size:11px;fill:var(--muted)}.aleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-sm)}.aleg span{display:inline-flex;align-items:center;gap:6px}.aleg span.me{font-weight:700}.aleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+sup.beta{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);margin-left:2px}.wfq{margin:0;padding-left:20px;display:grid;gap:4px}.wfcard .dtitle{font-size:22px}.wfwhy{margin:0;padding-left:18px;display:grid;gap:4px;font-size:var(--fs-sm)}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -373,7 +374,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
-  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
+  <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#workflow" id="t-workflow">Workflow <sup class="beta">beta</sup></a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
       <div class="mehd" id="meHd"></div>
@@ -578,7 +579,7 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 function render(force){
   const r=route();
   const tab = r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
-  ["oggi","task","demo","dashboard","aziende","contatti","report","admin"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
+  ["oggi","task","demo","dashboard","aziende","contatti","report","admin","workflow","podio","risultati"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
   derive();
@@ -598,6 +599,7 @@ function render(force){
   if(r==="contatti"||r==="lista") return renderContatti();
   if(r==="risultati"){ if(!(S.isOwner||S.realOwner)){ location.hash="#podio"; return; } return renderRisultati(); }
   if(r==="podio") return renderPodio();
+  if(r==="workflow") return renderWorkflow(force);
   if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
@@ -1358,7 +1360,7 @@ function adminReport(){
 }
 
 // ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce dell'SDR, poi trascrizione + riassunto ----------
-const VOCE_IDS=["aNota","nota","dNota","deNota","nNew","qNota"], VOCE_MAX=120;
+const VOCE_IDS=["aNota","nota","dNota","deNota","nNew","qNota","wfNota"], VOCE_MAX=120;
 function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
   const d=buf.getChannelData(0), n=d.length, out=new DataView(new ArrayBuffer(44+n*2)), w=(o,t)=>{ for(let i=0;i<t.length;i++) out.setUint8(o+i,t.charCodeAt(i)); };
   w(0,"RIFF"); out.setUint32(4,36+n*2,true); w(8,"WAVE"); w(12,"fmt "); out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,1,true);
@@ -1550,6 +1552,96 @@ function chalToast(list){
   if("Notification" in window&&Notification.permission==="granted"&&document.hidden) try{ new Notification("Ponte · challenge",{body:list.join("\n"),icon:"/icon-192.png"}); }catch(e){}
 }
 setInterval(()=>{ if(S.loaded&&S.uid) chalLoad("settimana"); },120000); setTimeout(()=>{ if(S.uid) chalLoad("settimana"); },6000);
+// ---------- Workflow (beta): sequenza di chiamate. Chiama → metti giù → nota vocale → esito → la prossima ----------
+const WF_N=10, NATIVE=window.PonteNative||null;
+function wfCfg(){ const c=S.config.get("workflow")||{}; return {autoNR:!!c.autoNR}; }
+function wfPick(t){ const {a,list}=taskContacts(t); const camp=t.campagna||"";
+  const ok=c=>c.tel&&!isSopp(c.id)&&!(camp&&noCampOf(c.id)[camp])&&!ESITI_CHIUSI.includes(stC(c.id));
+  const c=(t.cid&&list.find(x=>x.id===t.cid&&x.tel&&!isSopp(x.id)))||list.find(x=>ok(x)&&isPrio(x))||list.find(ok); return c?{c,a}:null; }
+function wfBuild(){ const q=[]; for(const [id,t] of dialQueue()){ if(t.fatto||tipoOf(t)==="sopprimere") continue; const p=wfPick(t); if(p) q.push({tid:id,cid:p.c.id}); if(q.length>=WF_N) break; } return q; }
+function wfMotivo(it){
+  const t=allTasks().get(it.tid)||{}, c=S.byId.get(it.cid), a=c&&S.az.get(c.aid), pq=a&&pqOf(a.aid);
+  const s=S.stato.get(it.cid)||{}, last=(s.storico||[]).filter(e=>e.nota).slice(-1)[0];
+  const r=[]; if(t.testo) r.push(t.testo+(t.campagna?" ("+t.campagna+")":""));
+  if(pq){ const chi=String(pq.testo).split("\n").find(x=>/^chi sono/i.test(x)); if(chi) r.push(chi.replace(/^chi sono:\s*/i,"")); }
+  if(last) r.push("Ultima nota "+fmtDT(last.at)+": "+String(last.nota).slice(0,160));
+  return r;
+}
+function wfCur(){ const W=S.wf; return W&&W.q[W.i]; }
+function wfChiama(){
+  const W=S.wf, it=wfCur(); if(!it) return; const c=S.byId.get(it.cid); if(!c||!c.tel){ wfNext(); return; }
+  const a=S.az.get(c.aid); W.phase="call"; W.dur=null; W.esito=""; W.nota=""; W.key=it.tid+"|"+Date.now();
+  logDial({c},c.tel);
+  let how="tel";
+  try{ if(NATIVE) how=NATIVE.chiamaInfo(c.tel,W.key,nome(c)+(a?" · "+a.nome:""),wfMotivo(it).join(" · ")); }catch(e){ how="tel"; }
+  if(how==="tel"||how==="no") location.href=telHref(c.tel);
+  W.native=how==="call"||how==="dial"; renderWorkflow(true);
+}
+window.ponteFineChiamata=function(o){
+  try{ if(NATIVE) NATIVE.ricevuto(o.id); }catch(e){}
+  const W=S.wf; if(!W||W.phase!=="call"||o.id!==W.key) return;
+  W.dur=Number.isFinite(+o.dur)?+o.dur:null;
+  if(wfCfg().autoNR&&W.dur!=null&&W.dur<2){ wfSave(true); return; }
+  W.phase="nota"; W.autoVoce=true; if(route()==="workflow") renderWorkflow(true);
+};
+function wfNext(){ const W=S.wf; W.i++; W.phase="pronto"; W.esito=""; W.nota=""; W.dur=null; if(W.i>=W.q.length){ W.phase="fine"; renderWorkflow(true); return; } if(W.run) wfChiama(); else renderWorkflow(true); }
+async function wfSave(auto){
+  const W=S.wf, it=wfCur(); if(!it||W.saving) return; const c=S.byId.get(it.cid), t=allTasks().get(it.tid);
+  const nota=auto?"Non risponde (chiamata sotto i 2 secondi, segnata da Ponte)":(W.nota||"").trim(), esito=auto?"nr":W.esito;
+  if(!esito){ toast("Scegli l'esito della chiamata"); return; }
+  if(!nota){ toast("Detta o scrivi la nota: è obbligatoria"); const n=$("#wfNota"); if(n) n.focus(); return; }
+  W.saving=true; const now=new Date().toISOString(), camp=(t&&t.campagna)||"";
+  let ric=""; if(esito==="ric"){ ric=W.ric||""; if(!ric){ const d=new Date(); d.setDate(d.getDate()+1); while(d.getDay()===0||d.getDay()===6) d.setDate(d.getDate()+1); ric=ymd(d); } }
+  try{
+    const ev={at:now,by:S.uid||null,tipo:"chiamata",esito,nota:nota.slice(0,4000),task:it.tid,wf:true}; if(camp) ev.campagna=camp; if(W.dur!=null) ev.dur=W.dur; if(ric) ev.richiamo=ric;
+    await writeStato(c,ev,prev=>{ const x={esito,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:ric}; if(esito==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
+    if(esito!=="nr"){ await closeOldRic(c.id,it.tid); if(t&&!t.fatto) await closeTask(it.tid); }
+    if(ric) await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:ric,ora:W.ricOra||"",momento:W.ricOra?(W.ricOra<"13:00"?"mattina":"pomeriggio"):"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
+    W.fatte=(W.fatte||0)+1; W.saving=false; toast(auto?"Non risponde: passo al prossimo":"Salvato"); wfNext();
+  }catch(e){ W.saving=false; failSave(e); }
+}
+function renderWorkflow(force){
+  const W=S.wf;
+  // durante la nota non ridisegno per gli aggiornamenti dei dati: perderei la registrazione in corso
+  if(!force&&W&&(W.phase==="nota"||W.phase==="call")&&$("#wf")) return;
+  let h='<div class="stack" id="wf"><div><h1>Workflow <sup class="beta">beta</sup></h1><div class="muted">Sequenza di '+WF_N+' chiamate: chiami, metti giù, detti la nota, scegli l\'esito e parte la prossima.</div></div>';
+  if(!S.canWrite){ app.innerHTML=h+'<div class="panel muted">Accesso in sola lettura.</div></div>'; return; }
+  if(!NATIVE) h+='<div class="banner">Funziona al meglio nell\'app Ponte sul telefono (versione 1.9): chiama da sola e sa quando metti giù. Da qui il numero si apre col telefono e premi tu "Ho finito".</div>';
+  if(!W||W.phase==="fine"){
+    const q=wfBuild();
+    if(W&&W.phase==="fine") h+='<div class="panel"><h2>Sequenza finita 🎉</h2><p>'+(W.fatte||0)+' chiamate esitate.</p></div>';
+    h+='<div class="panel stack"><div class="sec-t"><h2>Prossime chiamate</h2><span class="muted mini">dal tuo piano di oggi, solo contatti con cellulare</span></div>'
+      +(q.length?'<ol class="wfq">'+q.map(x=>{ const c=S.byId.get(x.cid); return '<li><b>'+esc(nome(c))+'</b> <span class="muted mini">'+esc(c.az||"")+'</span></li>'; }).join("")+'</ol><div><button class="btn pri callbtn" id="wfGo">'+TEL_ICO+' Avvia la sequenza ('+q.length+')</button></div>':'<div class="muted">Niente da chiamare: prepara il piano in <a href="#oggi">Oggi</a>.</div>')+'</div>';
+    if(S.isOwner) h+='<div class="panel stack"><h2>Impostazioni (admin)</h2><label class="chkline"><input type="checkbox" id="wfNR"'+(wfCfg().autoNR?' checked':'')+'> Chiamata sotto i 2 secondi = "Non risponde" in automatico, senza nota, e passa alla prossima</label></div>';
+    app.innerHTML=h+'</div>';
+    const g=$("#wfGo"); if(g) g.addEventListener("click",()=>{ S.wf={q,i:0,run:true,fatte:0,phase:"pronto"}; wfChiama(); });
+    const nr=$("#wfNR"); if(nr) nr.addEventListener("change",async()=>{ const d={autoNR:nr.checked,at:new Date().toISOString(),by:S.uid}; try{ await S.db.collection("config").doc("workflow").set(d); S.config.set("workflow",d); toast("Salvato"); }catch(e){ failSave(e); } });
+    return;
+  }
+  const it=wfCur(), c=S.byId.get(it.cid), a=c&&S.az.get(c.aid);
+  h+='<div class="pager"><span class="mini muted">Chiamata '+(W.i+1)+' di '+W.q.length+' · '+(W.fatte||0)+' esitate</span><span class="sp"></span><button class="btn mini" id="wfStop">⏸ Pausa</button><button class="btn mini" id="wfSkip">Salta ▶</button></div>';
+  h+='<div class="panel stack wfcard"><div class="lbl">'+(W.phase==="call"?'📞 In chiamata':W.phase==="nota"?'✍️ Nota ed esito':'Prossima chiamata')+'</div><div class="dtitle">'+esc(nome(c))+'</div><div>'+(a?'<a href="#a-'+esc(a.aid)+'"><b>'+esc(a.nome)+'</b></a> ':'')+'<span class="muted mini">'+esc([c.t,c.tel].filter(Boolean).join(" · "))+'</span></div>'
+    +'<ul class="wfwhy">'+wfMotivo(it).map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>';
+  if(W.phase==="pronto") h+='<div><button class="btn pri callbtn" id="wfCall">'+TEL_ICO+' Chiama</button></div>';
+  if(W.phase==="call") h+='<div class="panel stack"><div>Metti giù quando hai finito: '+(W.native?'Ponte se ne accorge da solo e apre la nota.':'poi premi qui.')+'</div><div><button class="btn'+(W.native?'':' pri')+'" id="wfEnd">Ho finito la chiamata</button></div></div>';
+  if(W.phase==="nota"){
+    h+='<div class="panel stack">'+(W.dur!=null?'<div class="mini muted">Durata '+fmtDur(W.dur)+'</div>':'')
+      +'<div class="chips" id="wfChips">'+ESITI_C.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(W.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div>'
+      +(W.esito==="ric"?'<div class="adm-row"><label class="lbl">Richiamare il <input type="date" id="wfRic" min="'+today()+'" value="'+esc(W.ric||"")+'"></label><label class="lbl">alle <input type="time" id="wfRicT" value="'+esc(W.ricOra||"")+'"></label></div>':'')
+      +'<textarea id="wfNota" placeholder="Nota obbligatoria: parte la registrazione, parla e premi Fine">'+esc(W.nota||"")+'</textarea>'
+      +'<div><button class="btn pri callbtn" id="wfSave">Salva e chiama il prossimo ▶</button></div></div>';
+  }
+  app.innerHTML=h+'</div>';
+  $("#wfStop").addEventListener("click",()=>{ W.run=false; try{ if(NATIVE) NATIVE.annulla(); }catch(e){} if(W.phase==="call") W.phase="nota"; renderWorkflow(true); toast("In pausa: la prossima chiamata parte quando premi Chiama"); });
+  $("#wfSkip").addEventListener("click",()=>{ try{ if(NATIVE) NATIVE.annulla(); }catch(e){} wfNext(); });
+  const cl=$("#wfCall"); if(cl) cl.addEventListener("click",()=>{ W.run=true; wfChiama(); });
+  const en=$("#wfEnd"); if(en) en.addEventListener("click",()=>{ try{ if(NATIVE) NATIVE.annulla(); }catch(e){} W.phase="nota"; W.autoVoce=true; renderWorkflow(true); });
+  const ch=$("#wfChips"); if(ch) ch.addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; W.esito=W.esito===b.dataset.k?"":b.dataset.k; ch.querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===W.esito))); if(W.esito==="ric"||$("#wfRic")) renderWorkflow(true); });
+  const rc=$("#wfRic"); if(rc){ rc.addEventListener("change",()=>W.ric=rc.value); $("#wfRicT").addEventListener("change",e=>W.ricOra=e.target.value); }
+  const ta=$("#wfNota"); if(ta){ ta.addEventListener("input",()=>W.nota=ta.value);
+    if(W.autoVoce){ W.autoVoce=false; setTimeout(()=>{ voceScan(); const vb=app.querySelector(".voce:not(.voce-task)"); if(vb&&!vb.classList.contains("pri")) vb.click(); },150); } }
+  const sv=$("#wfSave"); if(sv) sv.addEventListener("click",()=>{ W.run=true; wfSave(false); });
+}
 // ---------- Podio: challenge e andamento del mese, per tutti ----------
 const POD_COL=["#703df2","#eb6752","#1f9d74","#2f7fd8","#d4a017","#c2418a","#5b6770","#8a5a2b"];
 function andamentoHTML(){
