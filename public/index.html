@@ -2794,16 +2794,27 @@ function aiUsoHTML(){
   h+=tab("Per giorno",["Giorno","Richieste","Costo"],D.giorni.map(r=>'<tr><td>'+esc(fmtD(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
   h+=tab("Per mese",["Mese","Richieste","Costo"],D.mesi.map(r=>'<tr><td>'+esc(meseLab(r.k))+'</td><td>'+r.n+err(r)+'</td><td>'+$$(r.costo)+'</td></tr>'));
   // Arricchitore e Apollo: crediti e registro delle azioni
-  const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1});
+  const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), eu=n=>"€ "+Number(n||0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
   for(const sv of ["Arricchitore","Apollo"]){
     const R=ext.filter(r=>r.servizio===sv), tot=R.reduce((a,r)=>({n:a.n+r.n,c:a.c+r.crediti}),{n:0,c:0}), og=(D.extOggi||[]).find(x=>x.servizio===sv)||{n:0,crediti:0};
-    const by=(f)=>{ const m=new Map(); for(const r of R){ const k=f(r); const x=m.get(k)||{n:0,c:0,e:0}; x.n+=r.n; x.c+=r.crediti; x.e+=r.errori; m.set(k,x); } return [...m.entries()].sort((a,b)=>b[1].c-a[1].c||b[1].n-a[1].n); };
-    h+='<div class="panel stack"><div class="sec-t"><h2>'+(sv==="Apollo"?"👥 Apollo":"🏷️ Arricchitore")+' · crediti</h2><span class="muted mini">'+(sv==="Apollo"?"le ricerche sono gratis, i crediti si consumano aggiungendo le persone":"crediti comunicati dall\'Arricchitore a ogni richiesta")+'</span></div>'
-      +'<div class="kpis">'+kpiBox("Oggi",cr(og.crediti)+" crediti",og.n+" azioni",true)+kpiBox("Mese",cr(tot.c)+" crediti",tot.n+" azioni")+'</div>'
-      +(R.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Azione</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.azione).map(([k,x])=>'<tr><td>'+esc(k||"")+'</td><td>'+x.n+(x.e?' <span class="muted mini">('+x.e+' errori)</span>':'')+'</td><td><b>'+cr(x.c)+'</b></td></tr>').join("")+'</tbody></table></div>'
-        +'<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.user_id).map(([k,x])=>'<tr><td>'+esc(uname(k))+'</td><td>'+x.n+'</td><td><b>'+cr(x.c)+'</b></td></tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessuna azione questo mese.</div>')+'</div>';
+    const by=(f)=>{ const m=new Map(); for(const r of R){ const k=f(r); const x=m.get(k)||{n:0,c:0,e:0}; x.n+=r.n; x.c+=r.crediti; x.e+=r.errori; x.eu=(x.eu||0)+(r.euro||0); m.set(k,x); } return [...m.entries()].sort((a,b)=>b[1].c-a[1].c||b[1].n-a[1].n); };
+    h+='<div class="panel stack"><div class="sec-t"><h2>'+(sv==="Apollo"?"👥 Apollo · crediti":"🏷️ Arricchitore · crediti e spesa")+'</h2><span class="muted mini">'+(sv==="Apollo"?"le ricerche sono gratis, i crediti si consumano aggiungendo le persone":"crediti comunicati dall\'Arricchitore a ogni richiesta")+'</span></div>'
+      +'<div class="kpis">'+kpiBox("Oggi",cr(og.crediti)+" crediti",og.n+" azioni",true)+kpiBox("Mese",cr(tot.c)+" crediti",tot.n+" azioni")+(sv==="Arricchitore"?arrNuoveKpi():"")+'</div>'
+      +(sv==="Arricchitore"?arrListeHTML():"")
+      +(R.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Azione</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.azione).map(([k,x])=>'<tr><td>'+esc(k||"")+'</td><td>'+x.n+(x.e?' <span class="muted mini">('+x.e+' errori)</span>':'')+'</td><td><b>'+(x.eu?eu(x.eu):cr(x.c))+'</b></td></tr>').join("")+'</tbody></table></div>'
+        +'<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>Volte</th><th>Crediti</th></tr></thead><tbody>'+by(r=>r.user_id).map(([k,x])=>'<tr><td>'+esc(uname(k))+'</td><td>'+x.n+'</td><td><b>'+cr(x.c)+'</b>'+(x.eu?' <span class="muted mini">+ '+eu(x.eu)+'</span>':'')+'</td></tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessuna azione questo mese.</div>')+'</div>';
   }
-  h+=tab("Registro azioni Arricchitore e Apollo",["Quando","Servizio","Azione","Chi","Azienda","Dettaglio","Crediti"],log.map(r=>{ const a=r.aid&&S.az.get(r.aid); return '<tr><td class="mini">'+esc(fmtDT(r.at))+'</td><td>'+esc(r.servizio)+'</td><td>'+esc(r.azione||"")+(r.ok?'':' <span class="pill s-no" style="font-size:11px">errore</span>')+'</td><td>'+esc(uname(r.user_id))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':esc(r.aid||"—"))+'</td><td class="mini">'+esc(r.rif||r.errore||"")+'</td><td><b>'+cr(r.crediti)+'</b></td></tr>'; }));
+  function arrNuoveKpi(){
+    const L=(D.liste||[]).filter(o=>o.pagato), spesa=L.reduce((a,o)=>a+o.euro,0), az=L.reduce((a,o)=>a+o.aziende,0);
+    const R=ext.filter(r=>r.servizio==="Arricchitore"), ins=R.filter(r=>r.azione==="Nuova azienda inserita").reduce((a,r)=>a+r.n,0), dati=R.filter(r=>r.azione==="Dati per nuova azienda").reduce((a,r)=>a+r.crediti,0);
+    return kpiBox("Spesa liste del mese",eu(spesa),L.length+" liste · "+az.toLocaleString("it-IT")+" aziende")+kpiBox("Aziende nuove inserite",String(ins),"una a una · "+cr(dati)+" crediti per i dati");
+  }
+  function arrListeHTML(){
+    const L=D.liste||[]; if(!L.length) return '<div class="muted mini">Nessuna lista comprata o preventivata questo mese.</div>';
+    return '<h3 style="margin:6px 0 0">Liste per inserire aziende nuove</h3><div class="tscroll"><table class="rtab"><thead><tr><th>Quando</th><th>Lista</th><th>Aziende</th><th>Importo</th><th>Chi</th><th>Stato</th></tr></thead><tbody>'
+      +L.map(o=>'<tr><td class="mini">'+esc(fmtDT(o.pagatoAt||o.creato))+'</td><td>'+esc(o.descr||o.id)+'</td><td>'+Number(o.aziende||0).toLocaleString("it-IT")+(o.righe?' <span class="muted mini">('+o.righe+' righe importate)</span>':'')+'</td><td><b>'+eu(o.euro)+'</b></td><td>'+esc(uname(o.user_id))+'</td><td>'+(o.importato?'<span class="pill s-demo">Importata</span>':o.pagato?'<span class="pill s-int">Comprata</span>':'<span class="pill">Preventivo</span>')+'</td></tr>').join("")+'</tbody></table></div><div class="muted mini">Nel totale contano solo le liste comprate; i preventivi non pagati non costano.</div>';
+  }
+  h+=tab("Registro azioni Arricchitore e Apollo",["Quando","Servizio","Azione","Chi","Azienda","Dettaglio","Crediti / spesa"],log.map(r=>{ const a=r.aid&&S.az.get(r.aid); return '<tr><td class="mini">'+esc(fmtDT(r.at))+'</td><td>'+esc(r.servizio)+'</td><td>'+esc(r.azione||"")+(r.ok?'':' <span class="pill s-no" style="font-size:11px">errore</span>')+'</td><td>'+esc(uname(r.user_id))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':esc(r.aid||"—"))+'</td><td class="mini">'+esc(r.rif||r.errore||"")+'</td><td><b>'+(r.euro?eu(r.euro):cr(r.crediti))+'</b></td></tr>'; }));
   return h;
 }
 function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); }); }
@@ -3651,7 +3662,7 @@ function wireOrd(){
       let txt; try{ txt=new TextDecoder("utf-8",{fatal:true}).decode(buf); }catch(e){ txt=new TextDecoder("windows-1252").decode(buf); }
       const wb=XLSX.read(txt.replace(/^\uFEFF/,""),{type:"string"}); const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});
       if(!rows.length) throw new Error("Il file della lista è vuoto");
-      CRM.api("POST","/api/arricchitore/ordini/"+encodeURIComponent(id)+"/importato").catch(()=>{});
+      CRM.api("POST","/api/arricchitore/ordini/"+encodeURIComponent(id)+"/importato",{n:rows.length}).catch(()=>{});
       P.ordBusy=""; S.impRes=null; startImportMap("Arricchitore - "+(o.targetDescription||o.descr||id)+".csv",rows); location.hash="#importmap";
     }catch(e){ toast(e.message); P.ordBusy=""; render(true); }
   }));

@@ -90,6 +90,7 @@ async function migrate() {
     CREATE TABLE IF NOT EXISTS ext_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), servizio TEXT NOT NULL, azione TEXT, user_id INT, aid TEXT, cid TEXT, rif TEXT, crediti NUMERIC NOT NULL DEFAULT 0, ok BOOLEAN NOT NULL DEFAULT true, errore TEXT);
     CREATE TABLE IF NOT EXISTS ai_uso (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, funzione TEXT, modello TEXT, costo NUMERIC NOT NULL DEFAULT 0, tok_in INT, tok_out INT, secondi NUMERIC, ok BOOLEAN NOT NULL DEFAULT true);
     CREATE INDEX IF NOT EXISTS ai_uso_at ON ai_uso(at);
+    ALTER TABLE ext_uso ADD COLUMN IF NOT EXISTS euro NUMERIC NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS tm_ordini (quote_id TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
     CREATE TABLE IF NOT EXISTS import_log (id SERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), user_id INT, file TEXT, righe INT, esito JSONB, dettagli JSONB);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
@@ -196,8 +197,9 @@ async function logExt(servizio, azione, crediti, ok, extra) {
   try {
     const st = reqCtx.getStore(), req = st && st.req, b = (req && req.body) || {}, pr = (req && req.params) || {};
     const aid = String((extra && extra.aid) || pr.aid || b.aid || "").slice(0, 60) || null, cid = String((extra && extra.cid) || b.cid || "").slice(0, 60) || null;
-    await pool.query("INSERT INTO ext_uso(servizio,azione,user_id,aid,cid,rif,crediti,ok,errore) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-      [servizio, azione, req && req.user ? req.user.id : null, aid, cid, extra && extra.rif ? String(extra.rif).slice(0, 200) : null, Number(crediti) || 0, !!ok, extra && extra.errore ? String(extra.errore).slice(0, 300) : null]);
+    const uidX = extra && extra.uid != null ? parseInt(String(extra.uid).replace(/\D/g, ""), 10) : NaN;
+    await pool.query("INSERT INTO ext_uso(servizio,azione,user_id,aid,cid,rif,crediti,ok,errore,euro) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [servizio, azione, Number.isFinite(uidX) ? uidX : req && req.user ? req.user.id : null, aid, cid, extra && extra.rif ? String(extra.rif).slice(0, 200) : null, Number(crediti) || 0, !!ok, extra && extra.errore ? String(extra.errore).slice(0, 300) : null, Number(extra && extra.euro) || 0]);
   } catch (e) { console.error("logExt", e.message); }
 }
 app.use((req, res, next) => { try { if (req.user && typeof calllogApi !== "undefined" && calllogApi.appSeen) calllogApi.appSeen(req); } catch (e) {} next(); });
@@ -603,6 +605,7 @@ app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
     if (fisso || piva) await putDoc("aziende", aid, Object.assign({ aid, storico: [], esito: "", chiamate: 0, ultimo: "", by: null }, fisso ? { fisso } : {}, piva ? { tm: Object.assign({}, ((tmCache.get(piva.replace(/^(?!IT)/, "IT")) || {}).tm) || {}, { piva: piva.replace(/^(?!IT)/, "IT"), at: new Date().toISOString(), by: "u" + req.user.id, da: "ricerca" }) } : {}), client);
     if (uid) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: s(b.campagna, 60) || "Generale" });
     await client.query("COMMIT");
+    if (piva) logExt("Arricchitore", "Nuova azienda inserita", 0, true, { aid, rif: nomeAz + " · P.IVA " + piva });
     res.json({ ok: true, aid, cid: hasC ? item.id : null });
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
@@ -801,9 +804,9 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const M = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM')", D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
   const meseOra = mese || (await pool.query(`SELECT ${M.replace("at ", "now() ")} AS m`)).rows[0].m;
   // Arricchitore e Apollo: crediti per servizio/azione/utente nel mese e registro delle azioni
-  const { rows: ext } = await pool.query(`SELECT servizio, azione, user_id, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti, COUNT(*) FILTER (WHERE NOT ok)::int errori FROM ext_uso WHERE ${M}=$1 GROUP BY 1,2,3`, [meseOra]);
-  const { rows: extLog } = await pool.query(`SELECT at, servizio, azione, user_id, aid, cid, rif, crediti::float, ok, errore FROM ext_uso WHERE ${M}=$1 ORDER BY at DESC LIMIT 500`, [meseOra]);
-  const { rows: extOggi } = await pool.query(`SELECT servizio, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti FROM ext_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') GROUP BY 1`);
+  const { rows: ext } = await pool.query(`SELECT servizio, azione, user_id, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti, COALESCE(SUM(euro),0)::float euro, COUNT(*) FILTER (WHERE NOT ok)::int errori FROM ext_uso WHERE ${M}=$1 GROUP BY 1,2,3`, [meseOra]);
+  const { rows: extLog } = await pool.query(`SELECT at, servizio, azione, user_id, aid, cid, rif, crediti::float, euro::float, ok, errore FROM ext_uso WHERE ${M}=$1 ORDER BY at DESC LIMIT 500`, [meseOra]);
+  const { rows: extOggi } = await pool.query(`SELECT servizio, COUNT(*)::int n, COALESCE(SUM(crediti),0)::float crediti, COALESCE(SUM(euro),0)::float euro FROM ext_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') GROUP BY 1`);
   const q = async (sel, where, args) => (await pool.query(`SELECT ${sel}, COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo, COUNT(*) FILTER (WHERE NOT ok)::int AS errori FROM ai_uso ${where} GROUP BY 1${sel.includes(" AS f") ? ",2" : ""} ORDER BY 1 DESC`, args)).rows;
   const mesi = await q(M + " AS k", "WHERE at > now() - interval '370 days'", []);
   const giorni = await q(D + " AS k", "WHERE " + M + "=$1", [meseOra]);
@@ -811,7 +814,12 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const funzioni = await q("funzione AS k", "WHERE " + M + "=$1", [meseOra]);
   const utFun = await q("user_id AS k, funzione AS f", "WHERE " + M + "=$1", [meseOra]);
   const { rows: oggi } = await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(costo),0)::float AS costo FROM ai_uso WHERE ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`);
-  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0], ext, extLog, extOggi });
+  // liste comprate o preventivate nel mese (spesa per inserire aziende nuove)
+  const { rows: lr } = await pool.query("SELECT user_id, at, data FROM tm_ordini ORDER BY at DESC LIMIT 300");
+  const inMese = d => { if (!d) return false; const x = new Date(d); return !isNaN(x) && x.toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7) === meseOra; };
+  const liste = lr.map(r => ({ id: r.data.id, user_id: r.user_id, creato: r.data.creato || r.at, descr: r.data.descr || r.data.targetDescription || "", aziende: r.data.contactsCount || 0, euro: (Number(r.data.subtotal) || 0) / 100, pagato: !!r.data.pagato, pagatoAt: r.data.purchasedAt || r.data.pagatoVisto || null, importato: r.data.importato || null, righe: r.data.righe || null }))
+    .filter(o => inMese(o.creato) || inMese(o.pagatoAt) || inMese(o.importato));
+  res.json({ mese: meseOra, mesi, giorni, utenti, funzioni, utFun, oggi: oggi[0], ext, extLog, extOggi, liste });
 }));
 
 const prequalBusy = new Set();
@@ -875,7 +883,8 @@ async function tmGet(path, params) {
   const u = new URL(TM_BASE + path); for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.searchParams.set(k, v);
   const r = await fetch(u, { headers: { Authorization: "Bearer " + process.env.TARGETMAIL_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(75000) });
   let j = null; const txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
-  const az = path === "/enrich" ? "Arricchisci azienda" : path === "/search" ? "Cerca aziende" : path;
+  const stx = reqCtx.getStore(), nuova = stx && stx.req && stx.req.path === "/api/arricchitore/dati";
+  const az = path === "/enrich" ? (nuova ? "Dati per nuova azienda" : "Arricchisci azienda") : path === "/search" ? "Cerca aziende" : path;
   const cr = j && (j.credits_charged != null ? j.credits_charged : j.meta && j.meta.credits_charged);
   logExt("Arricchitore", az, r.ok ? (cr != null ? cr : path === "/enrich" ? (params.include_financials ? 3 : 1) : 0) : 0, r.ok, { rif: params.vat_number || params.domain || params.company || params.name || "", errore: r.ok ? "" : "HTTP " + r.status });
   if (!r.ok) { const m = j && (j.error && (j.error.message || j.error) || j.message || j.detail); throw aiErr(r.status === 401 || r.status === 403 ? "Arricchitore: la chiave non è valida" : r.status === 402 ? "Arricchitore: crediti esauriti" : r.status === 404 ? "Nessuna azienda trovata" : "Arricchitore: " + String(m || ("errore " + r.status)).slice(0, 200), r.status === 404 ? 404 : r.status === 400 || r.status === 422 ? 400 : 502); }
@@ -1086,6 +1095,7 @@ app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
     if (!q.id) return res.status(502).json({ error: "L'Arricchitore non ha restituito il preventivo" });
     const rec = tmOrdRec({ creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, descr, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null }, q);
     await tmOrdSave(q.id, rec, req.user.id);
+    logExt("Arricchitore", "Preventivo lista", 0, true, { rif: descr + (rec.contactsCount != null ? " · " + rec.contactsCount + " aziende" : "") + (rec.subtotal != null ? " · preventivo € " + (rec.subtotal / 100).toFixed(2) : "") });
     res.json({ ok: true, ordine: rec });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
@@ -1107,7 +1117,9 @@ app.post("/api/arricchitore/ordini/:id/stato", needAdmin, wrap(async (req, res) 
   const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato in Ponte" });
   try {
     const rec = tmOrdRec(prev, tmQ(await tmOrd("GET", "/quotes/" + encodeURIComponent(id))));
-    rec.controllato = new Date().toISOString(); await tmOrdSave(id, rec);
+    rec.controllato = new Date().toISOString();
+    if (rec.pagato && !prev.pagato) { rec.pagatoVisto = rec.controllato; logExt("Arricchitore", "Lista comprata", 0, true, { uid: prev.by, euro: (Number(rec.subtotal) || 0) / 100, rif: (rec.descr || rec.targetDescription || id) + " · " + (rec.contactsCount || 0) + " aziende" }); }
+    await tmOrdSave(id, rec);
     res.json({ ok: true, ordine: rec });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
@@ -1123,7 +1135,10 @@ app.get("/api/arricchitore/ordini/:id/csv", needAdmin, wrap(async (req, res) => 
 }));
 app.post("/api/arricchitore/ordini/:id/importato", needAdmin, wrap(async (req, res) => {
   const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato" });
-  await tmOrdSave(id, Object.assign({}, prev, { importato: new Date().toISOString(), importatoDa: "u" + req.user.id })); res.json({ ok: true });
+  const n = Math.max(0, parseInt((req.body || {}).n, 10) || 0);
+  await tmOrdSave(id, Object.assign({}, prev, { importato: new Date().toISOString(), importatoDa: "u" + req.user.id, righe: n || prev.righe }));
+  logExt("Arricchitore", "Lista importata in Ponte", 0, true, { rif: (prev.descr || prev.targetDescription || id) + (n ? " · " + n + " righe" : "") });
+  res.json({ ok: true });
 }));
 app.get("/api/arricchitore/liste", needAdmin, wrap(async (req, res) => {
   try { res.json(await getTmListe()); } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
