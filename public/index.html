@@ -2763,7 +2763,7 @@ function regHTML(){
   const Q=S.reg; let h='';
   // stato app
   const sdrs=(S.team||[]).filter(t=>t.active);
-  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.8 · si aggiorna riscaricando l\'app</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.9 · si aggiorna riscaricando l\'app</span></div>';
   if(!Q.app) h+='<div class="muted">Carico…</div>';
   else h+='<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>App aperta</th><th>Versione</th><th>Telefono associato</th><th>Ultimo invio chiamate</th><th>Chiamate 7 gg</th><th>Ultimo errore</th></tr></thead><tbody>'
     +Q.app.filter(u=>u.role!=="superadmin"||u.app||u.devices.length).map(u=>{
