@@ -439,7 +439,7 @@ function toast(m){ const t=$("#toast"); t.textContent=m; t.hidden=false; clearTi
 function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function today(){ return ymd(new Date()); }
 function dayOf(iso){ return ymd(new Date(iso)); }
-function fmtDT(iso){ try{ const d=new Date(iso); return d.toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"})+" · "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
+function fmtDT(iso){ try{ const d=new Date(iso); if(isNaN(d)) return String(iso||""); return d.toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short",year:d.getFullYear()!==new Date().getFullYear()?"numeric":undefined})+" · "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
 function fmtT(iso){ try{ return new Date(iso).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
 function fmtD(d){ try{ const [y,m,g]=d.split("-"); return new Date(+y,+m-1,+g).toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"}); }catch(e){ return d; } }
 function telHref(n){ return "tel:"+String(n).replace(/[^\d+]/g,""); }
@@ -806,10 +806,10 @@ function ricNote(c){
   const quando=t0?fmtD(t0.giorno)+(t0.ora?' alle '+t0.ora:''):(s.richiamo?fmtD(s.richiamo):'');
   const righe=[];
   for(const ev of st.slice().reverse()){ if(!ev.nota&&!ev.esito) continue; if(ev.tipo==="click") continue; righe.push(ev); if(righe.length>=3) break; }
-  const notaT=tasks.map(([id,t])=>t.nota).filter(Boolean);
+  const notaTT=tasks.filter(([id,t])=>t.nota).map(([id,t])=>t), notaT=notaTT.map(t=>t.nota);
   if(!quando&&!righe.length&&!notaT.length) return "";
   let h='<details class="ricdet"><summary>Note del richiamo'+(quando?' · <b>'+esc(quando)+'</b>':'')+'</summary><div class="ricbody">';
-  for(const n of notaT) h+='<p class="tnota mini">📝 '+esc(String(n).replace(/\s*\n\s*/g," "))+'</p>';
+  for(const t of notaTT) h+='<p class="tnota mini"><span class="muted">'+esc(t.creato?fmtDT(t.creato):fmtD(t.giorno))+(t.by?' · '+esc(who(t.by)):'')+'</span><br>📝 '+esc(String(t.nota).replace(/\s*\n\s*/g," "))+'</p>';
   for(const ev of righe){ const nt=ev.nota&&!notaT.includes(ev.nota)?ev.nota:""; if(!nt&&!ev.esito) continue;
     h+='<p class="tnota mini"><span class="muted">'+esc(fmtDT(ev.at))+(ev.imp?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+(ev.esito?' · '+esc(labC(ev.esito)):'')+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+'</span>'+(nt?'<br>'+esc(String(nt).replace(/\s*\n\s*/g," ")):'')+'</p>'; }
   return h+'</div></details>';
@@ -1079,7 +1079,7 @@ function renderAzienda(arg){
   if(fa.esito==="vinta") h+='<div class="mini muted">Vinto: si può chiudere anche con contatti ancora aperti. Non verrà più proposta e i suoi task aperti si chiudono.</div>';
   else if(LCH[fa.esito]){ const ap=apertiAz(a); h+=ap.length?'<div class="banner">Per chiudere l\'azienda ogni contatto deve avere un esito negativo (Non interessato, No target, Referente non corretto, Numero errato, Numero privato). Ancora aperti: '+ap.map(c=>'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> ('+esc(labC(stC(c.id)))+')').join(", ")+'.</div>':'<div class="mini muted">Tutti i contatti hanno un esito negativo: puoi chiudere l\'azienda. Non verrà più proposta e i suoi task aperti si chiudono.</div>'; }
   h+='<div class="chips" id="chips">'+(LCH[k]?[{k:"in",t:"Riapri (In lavorazione)"}]:ESITI_A).map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(fa.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div>';
-  h+='<label class="chkline"><input type="checkbox" id="aCall"> Ho chiamato il centralino (conta come chiamata)</label>';
+  // "Ho chiamato il centralino" nascosto su richiesta dell'utente (2026-12-06)
   h+='<div><label class="lbl" for="aNota">Nota (obbligatoria)</label><textarea id="aNota" rows="2" placeholder="Com\'è andata: chi hai sentito, cosa ti hanno detto…"></textarea></div>';
   h+='<div><button class="btn pri" id="aSave">Salva esito azienda</button></div></div>';
   // il resto, chiuso
@@ -1101,9 +1101,8 @@ function renderAzienda(arg){
   }
   wireCampPanel(aid);
   const os=$("#ownSel"); if(os){ os.value=ownerOf(aid)||""; os.addEventListener("change",async()=>{ try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:os.value||null,campagna:campName(campOf(aid))}); await CRM.sync(); toast(os.value?"Assegnata a "+teamName(os.value):"Azienda resa libera"); }catch(e){ toast(e.message); } }); }
-  $("#aNota").value=fa.nota; $("#aCall").checked=fa.call;
+  $("#aNota").value=fa.nota;
   $("#aNota").addEventListener("input",e=>fa.nota=e.target.value);
-  $("#aCall").addEventListener("change",e=>fa.call=e.target.checked);
   $("#chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; fa.esito=fa.esito===b.dataset.k?"":b.dataset.k; $("#chips").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.k===fa.esito))); render(true); });
   $("#aSave").addEventListener("click",()=>saveAzienda(a,pt&&!pt.fatto?tid:null));
   if(!S.canWrite) app.querySelectorAll("#aSave,.chip,#aNota,#aCall").forEach(x=>x.disabled=true);
@@ -1133,7 +1132,7 @@ function renderContatto(id){
   if(s.soppresso) h+='<div class="banner">Contatto soppresso'+(s.soppressoAt?' il '+esc(fmtDT(s.soppressoAt)):'')+': non viene più proposto. <button class="btn mini" id="restoreC">Ripristina</button></div>';
   if(noCampTxt(c.id)) h+='<div class="mini">Non interessato a: '+noCampTxt(c.id)+'</div>';
   { const last=(s.storico||[]).filter(e=>e.tipo!=="click").slice(-1)[0];
-    h+='<div class="facts"><span><b>'+(s.tentativi||0)+'</b> chiamate</span>'+telSumm(telOf(c.id))+(s.ultimo?'<span>ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')</span>':'')+(k==="ric"&&s.richiamo?'<span>richiamo '+esc(fmtD(s.richiamo))+'</span>':'')+'</div>'+(last&&last.nota?'<div class="mini">Ultima nota: <i>'+esc(String(last.nota).slice(0,200))+'</i></div>':''); }
+    h+='<div class="facts"><span><b>'+(s.tentativi||0)+'</b> chiamate</span>'+telSumm(telOf(c.id))+(s.ultimo?'<span>ultimo contatto '+esc(fmtDT(s.ultimo))+' ('+esc(who(s.by))+')</span>':'')+(k==="ric"&&s.richiamo?'<span>richiamo '+esc(fmtD(s.richiamo))+'</span>':'')+'</div>'+(last&&last.nota?'<div class="mini">Ultima nota'+(last.at?' <span class="muted">('+esc(fmtDT(last.at))+')</span>':'')+': <i>'+esc(String(last.nota).slice(0,200))+'</i></div>':''); }
   h+='</div>';
   const azChiusa=isChiusa(c.aid);
   // ② esito
@@ -1214,7 +1213,7 @@ async function saveContatto(c,tipo){
 }
 async function saveAzienda(a,tid){
   if(saving) return; const nota=fa.nota.trim();
-  if(!fa.esito&&!fa.call){ toast("Scegli l'esito dell'azienda o segna la chiamata al centralino"); return; }
+  if(!fa.esito&&!fa.call){ toast("Scegli l'esito dell'azienda"); return; }
   if(!nota){ toast("Scrivi la nota: per esitare è obbligatoria"); $("#aNota").focus(); return; }
   if(LCH[fa.esito]&&fa.esito!=="vinta"){ const ap=apertiAz(a); if(ap.length){ toast("Non puoi chiudere: "+ap.length+(ap.length===1?" contatto è ancora aperto":" contatti sono ancora aperti")); render(true); return; } }
   lock(true); const now=new Date().toISOString(); const ref=S.db.collection("aziende").doc(sidA(a.aid));
@@ -2116,7 +2115,7 @@ function taskInfo(t){
   if(t.tel) bits.push('<a href="'+esc(telHref(t.tel))+'">'+TEL_ICO+' '+esc(t.tel)+'</a>');
   if(t.em) bits.push('<a href="'+esc(mailHref(t.em,""))+'" target="_blank" rel="noopener">✉ '+esc(t.em)+'</a>');
   let h=bits.length?'<div class="tinfo">'+bits.join("")+'</div>':"";
-  if(t.nota) h+='<p class="tnota mini muted">📝 '+esc(String(t.nota).replace(/\s*\n\s*/g," "))+'</p>';
+  if(t.nota) h+='<p class="tnota mini muted">📝 '+(t.creato?'<b>'+esc(fmtDT(t.creato))+'</b> · ':'')+esc(String(t.nota).replace(/\s*\n\s*/g," "))+'</p>';
   return h;
 }
 // Scheda contatto: i task del contatto. Scheda azienda: i task dell'azienda e di tutti i suoi contatti.
