@@ -12,6 +12,7 @@
 .pbar{width:100%;border-radius:10px 10px 0 0;background:linear-gradient(180deg,var(--brand),rgba(112,61,242,.55));display:grid;place-items:start center;padding-top:6px;font-size:22px}.pod.p1 .pbar{background:linear-gradient(180deg,#f5b73b,#eb6752)}
 .plode{padding:8px 12px;border-radius:10px;background:var(--accent-soft,rgba(235,103,82,.12));font-size:var(--fs-sm)}.chal .seg{display:flex;gap:6px}
 #chalNews{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}.chalmsg{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:var(--fs-sm);animation:chalin .3s ease-out}.chalmsg span{flex:1}.chalmsg button{border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}@keyframes chalin{from{transform:translateY(20px);opacity:0}}
+.gm{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line-soft);border-radius:10px}.gm input{width:100%}
 </style></head><body>
 <title>Ponte</title>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ffffff"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ponte"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="application-name" content="Ponte">
@@ -336,7 +337,7 @@ nav.tabs a:not(.on):hover{color:var(--fg)}
 .av{display:inline-grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;overflow:hidden;flex:none}.av img{width:100%;height:100%;object-fit:cover}
 #me.mechip{display:inline-flex;align-items:center;gap:8px;min-height:var(--h-sm);padding:2px 12px 2px 3px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);font-size:var(--fs-sm);font-weight:600;color:var(--fg)}#me.mechip:hover{border-color:var(--accent)}#me .rl{color:var(--muted);font-weight:500}
 .prof{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:start}@media (max-width:640px){.prof{grid-template-columns:1fr}}
-.gmesi{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}.gmesi label{display:flex;flex-direction:column;gap:6px}
+.gmesi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.gmesi label{display:flex;flex-direction:column;gap:6px}
 /* testata: i controlli vanno a capo, niente scorrimento orizzontale */
 .me{flex-wrap:wrap;gap:6px;margin-left:auto;justify-content:flex-end}#me{order:9}#logout{order:10}
 header.top .btn.mini{min-height:var(--h-sm)}
@@ -1443,7 +1444,7 @@ try{ new MutationObserver(()=>voceScan()).observe(document.getElementById("app")
 const SCAL_DEF="100:15,110:17.5,120:20,130:22.5,140:25,150:30";
 function goalCfg(){ const g=S.config.get("goal")||{}; const n=(v,d)=>Number.isFinite(+v)&&v!==""&&v!=null?+v:d;
   const scal=String(g.scal||SCAL_DEF).split(",").map(x=>x.split(":").map(Number)).filter(x=>x.length===2&&x.every(Number.isFinite)).sort((a,b)=>a[0]-b[0]);
-  return {demo:n(g.demoMin,50),per:g.per||{},minCall:n(g.minCall,50)>0?n(g.minCall,50):50,annuo:n(g.annuo,6600),franch:n(g.franch,25),scal:scal.length?scal:SCAL_DEF.split(",").map(x=>x.split(":").map(Number)),scalTxt:String(g.scal||SCAL_DEF),peso:n(g.peso,0.5)}; }
+  return {demo:n(g.demoMin,50),per:g.per||{},minCall:n(g.minCall,50)>0?n(g.minCall,50):50,annuo:n(g.annuo,6600),franch:n(g.franch,25),scal:scal.length?scal:SCAL_DEF.split(",").map(x=>x.split(":").map(Number)),scalTxt:String(g.scal||SCAL_DEF),peso:n(g.peso,0.5),modo:["fisso","carico","giorno"].includes(g.modo)?g.modo:"carico",demoGg:n(g.demoGg,2.3)}; }
 function goalOf(uid){ const g=goalCfg(); return Number.isFinite(+g.per[uid])&&g.per[uid]!==""?+g.per[uid]:g.demo; }
 function demoRecuperata(d,inM){ const st=d.storia||[]; for(let i=1;i<st.length;i++){ if(/saltata|annullata|riprogrammare/.test(st[i-1].stato)&&/attiva|fatta/.test(st[i].stato)&&inM(dayOf(st[i].at))) return true; } return false; }
 function risultatiDi(uid,mese){
@@ -1459,11 +1460,11 @@ function risultatiDi(uid,mese){
   if(daTel){ for(const [day,n] of Object.entries(cg.days[uid]||{})) perDay.set(day,n); }
   else for(const ev of allEvents()){ if(ev.by!==uid||!isCall(ev)) continue; const day=dayOf(ev.at); if(!inM(day)) continue; perDay.set(day,(perDay.get(day)||0)+1); }
   const lavorati=[...perDay.values()].filter(n=>n>=g.minCall).length;
-  const tm=(S.team||[]).find(x=>x.id===uid)||{}; const previsti=giorniMese({giorni:tm.giorni},mese)||1;
+  const tm=(S.team||[]).find(x=>x.id===uid)||{}; const previsti=giorniMese(tm,mese)||1;
   // carico del mese = giorni lavorativi assegnati nel mese / media mensile dell'anno (agosto pesa meno di maggio)
-  const anno=mese.slice(0,4); let gAnno=0; for(let i=1;i<=12;i++) gAnno+=giorniMese({giorni:tm.giorni},anno+"-"+String(i).padStart(2,"0"))||0; gAnno=gAnno||previsti*12;
+  const anno=mese.slice(0,4); let gAnno=0; for(let i=1;i<=12;i++) gAnno+=giorniBase(tm,anno+"-"+String(i).padStart(2,"0"))||0; gAnno=gAnno||previsti*12;
   const carico=previsti/(gAnno/12);
-  const goal=Math.max(1,Math.round(goalOf(uid)*carico)), alGiorno=goal/previsti, goalLav=Math.ceil(alGiorno*lavorati-1e-9);
+  const goal=Math.max(1,Math.round(g.modo==="fisso"?goalOf(uid):g.modo==="giorno"?g.demoGg*previsti:goalOf(uid)*carico)), alGiorno=goal/previsti, goalLav=Math.ceil(alGiorno*lavorati-1e-9);
   // no show: tollerati fino alla franchigia (% delle demo prese), oltre si tolgono dalle svolte
   const noShow=dm.filter(d=>d.stato==="saltata"&&inM(d.meeting||dayOf(d.statoAt||d.creata))).length, tollerati=Math.floor(prese.length*g.franch/100);
   const valide=Math.max(0,svolte.length-Math.max(0,noShow-tollerati)), ragg=valide/goal;
@@ -1606,6 +1607,8 @@ function kpiBox(l,v,s,hi){ return '<div class="kpi'+(hi?' hi':'')+'"><div class=
 function goalSettingsHTML(sdrs){
   const g=goalCfg();
   return '<div class="panel stack"><div class="sec-t"><h2>Goal e bonus</h2><span class="muted mini">bonus = quota del mese × scaglione × moltiplicatore giorni</span></div><div class="anag-ed">'
+    +'<label class="lbl">Come si calcola il goal del mese<select id="gModo"><option value="carico"'+(g.modo==="carico"?' selected':'')+'>Goal mensile riproporzionato sul carico del mese</option><option value="fisso"'+(g.modo==="fisso"?' selected':'')+'>Goal fisso al mese</option><option value="giorno"'+(g.modo==="giorno"?' selected':'')+'>Demo per giorno lavorativo × giorni del mese</option></select></label>'
+    +'<label class="lbl">Demo per giorno lavorativo (se scegli "per giorno")<input type="number" min="0" step="0.1" id="gGg" value="'+g.demoGg+'"></label>'
     +'<label class="lbl">Bonus annuo al 100% (€)<input type="number" min="0" id="gAnn" value="'+g.annuo+'"></label>'
     +'<label class="lbl">Goal minimo: demo svolte al mese, a carico pieno<input type="number" min="0" id="gDemo" value="'+g.demo+'"></label>'
     +'<label class="lbl">Franchigia no show (% delle demo prese)<input type="number" min="0" max="100" id="gFr" value="'+g.franch+'"></label>'
@@ -1626,7 +1629,7 @@ function wireRis(){
   const sv=$("#gSave"); if(sv) sv.addEventListener("click",async()=>{
     const num=(id,def)=>{ const v=parseFloat($("#"+id).value); return Number.isFinite(v)&&v>=0?v:def; };
     const per={}; app.querySelectorAll("[data-gper]").forEach(i=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0) per[i.dataset.gper]=v; });
-    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0.5),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
+    const doc={demoMin:num("gDemo",50),annuo:num("gAnn",6600),franch:num("gFr",25),scal:($("#gScal").value||SCAL_DEF).replace(/\s/g,"").replace(/€/g,""),peso:num("gPeso",0.5),modo:$("#gModo").value,demoGg:num("gGg",2.3),minCall:Math.max(1,num("gMin",50)),per,at:new Date().toISOString(),by:S.uid};
     try{ await S.db.collection("config").doc("goal").set(doc); S.config.set("goal",doc); toast("Goal e bonus salvati"); renderRisultati(); }catch(e){ failSave(e); }
   });
 }
@@ -2935,15 +2938,22 @@ function initials(n){ return String(n||"?").trim().split(/\s+/).slice(0,2).map(x
 function avatar(p,name,size){ size=size||28; return '<span class="av" style="width:'+size+'px;height:'+size+'px;font-size:'+Math.round(size*.4)+'px">'+(p&&p.foto?'<img src="'+esc(p.foto)+'" alt="">':esc(initials(name)))+'</span>'; }
 function meChip(){ const me=S.me||{}, el=$("#me"); if(!el) return; el.className="mechip"; el.innerHTML=avatar(me.profilo,me.name||me.username,28); el.title="Il tuo menu"; const hd=$("#meHd"); if(hd) hd.innerHTML='<b>'+esc(me.name||me.username||"")+'</b><span>'+esc(me.role==="superadmin"?"Super admin":me.role==="admin"?"Admin":"SDR")+(me.username?' · '+esc(me.username):'')+'</span>'; }
 const MESI=["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
-function feriali(y,m){ let n=0; const d=new Date(y,m,1); while(d.getMonth()===m){ const g=d.getDay(); if(g&&g!==6) n++; d.setDate(d.getDate()+1); } return n; }
-function giorniMese(p,k){ const g=p&&p.giorni; if(g&&g[k]!=null) return g[k]; const [y,m]=k.split("-").map(Number); return feriali(y,m-1); }
+// festivi nazionali italiani (con Pasquetta): non sono giorni lavorativi
+function pasqua(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
+function festivo(d){ const md=(d.getMonth()+1)*100+d.getDate(); if([101,106,425,501,602,815,1101,1208,1225,1226].includes(md)) return true; const p=pasqua(d.getFullYear()); p.setDate(p.getDate()+1); return d.getMonth()===p.getMonth()&&d.getDate()===p.getDate(); }
+function feriali(y,m){ let n=0; const d=new Date(y,m,1); while(d.getMonth()===m){ const g=d.getDay(); if(g&&g!==6&&!festivo(d)) n++; d.setDate(d.getDate()+1); } return n; }
+function giorniBase(p,k){ const g=p&&p.giorni; if(g&&g[k]!=null) return g[k]; const [y,m]=k.split("-").map(Number); return feriali(y,m-1); }
+function giorniMese(p,k){ const f=(p&&p.ferie&&+p.ferie[k])||0; return Math.max(0,giorniBase(p,k)-f); }
 function renderAccount(){
   const me=S.me||{}, p=me.profilo||{}; const P=S.profDraft||(S.profDraft={});
   const now=new Date(); const mesi=[]; for(let i=0;i<6;i++){ const d=new Date(now.getFullYear(),now.getMonth()+i,1); mesi.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")); }
   let h='<div class="stack"><h1>Il tuo profilo</h1>';
   h+='<div class="panel stack"><div class="prof"><div style="display:flex;flex-direction:column;align-items:center;gap:8px">'+avatar(P.foto!==undefined?{foto:P.foto}:p,P.name!=null?P.name:me.name,96)+'<label class="btn mini" style="cursor:pointer">Cambia foto<input type="file" id="prFoto" accept="image/*" hidden></label>'+((P.foto!==undefined?P.foto:p.foto)?'<button class="btn mini" id="prFotoX">Togli foto</button>':'')+'</div>';
   h+='<div class="anag-ed"><label class="lbl">Nome e cognome<input id="prName" maxlength="80" value="'+esc(P.name!=null?P.name:(me.name||""))+'"></label><label class="lbl">Email di accesso<input value="'+esc(me.username||"")+'" disabled></label><label class="lbl">Ruolo nel team<input id="prRuolo" maxlength="60" placeholder="Es. SDR Sicilia" value="'+esc(P.ruolo!=null?P.ruolo:(p.ruolo||""))+'"></label><label class="lbl">Telefono<input id="prTel" maxlength="30" inputmode="tel" value="'+esc(P.tel!=null?P.tel:(p.tel||""))+'"></label></div></div>';
-  h+='<div><div class="lbl" style="margin-bottom:8px">Giorni lavorativi nei prossimi mesi</div><div class="mini muted" style="margin-bottom:8px">Già compilati con i giorni da lunedì a venerdì: togli ferie, permessi e festivi. Servono per obiettivi e bonus.</div><div class="gmesi">'+mesi.map(k=>{ const [y,m]=k.split("-").map(Number); return '<label class="lbl">'+MESI[m-1]+' '+y+'<input type="number" min="0" max="31" data-gm="'+k+'" value="'+esc(String(P.giorni&&P.giorni[k]!=null?P.giorni[k]:giorniMese(p,k)))+'"></label>'; }).join("")+'</div></div>';
+  { const meseOra=today().slice(0,7), adm=S.isOwner||(S.me&&S.me.role!=="sdr");
+    h+='<div><div class="lbl" style="margin-bottom:8px">Giorni lavorativi, ferie e permessi</div><div class="mini muted" style="margin-bottom:8px">I giorni lavorativi sono già calcolati (da lunedì a venerdì, senza festivi). Scrivi quanti giorni di ferie e permessi prendi: vanno comunicati <b>prima dell\'inizio del mese</b>, poi il mese si blocca. Servono per obiettivi e bonus.</div><div class="gmesi">'
+    +mesi.map(k=>{ const [y,m]=k.split("-").map(Number); const lock=!adm&&k<=meseOra; const base=P.giorni&&P.giorni[k]!=null?P.giorni[k]:giorniBase(p,k); const fe=P.ferie&&P.ferie[k]!=null?P.ferie[k]:((p.ferie||{})[k]||"");
+      return '<div class="gm"><div class="lbl">'+MESI[m-1]+' '+y+(lock?' 🔒':'')+'</div><label class="mini">Lavorativi<input type="number" min="0" max="31" data-gm="'+k+'" value="'+esc(String(base))+'"'+(adm?'':' disabled')+'></label><label class="mini">Ferie e permessi<input type="number" min="0" max="31" data-gf="'+k+'" value="'+esc(String(fe))+'" placeholder="0"'+(lock?' disabled':'')+'></label><div class="mini muted">= '+Math.max(0,(+base||0)-(+fe||0))+' giorni</div></div>'; }).join("")+'</div></div>'; }
   h+='<div><button class="btn pri" id="prSave">Salva profilo</button></div></div>';
   { let tema=temaOra();
     h+='<div class="panel" style="margin-top:12px"><div class="lbl">Aspetto</div><label style="display:flex;gap:10px;align-items:center;margin-top:8px">Tema <select id="prTema"><option value="light"'+(tema==="light"?" selected":"")+'>Chiaro</option><option value="dark"'+(tema==="dark"?" selected":"")+'>Scuro</option></select></label></div>'; }
@@ -2954,13 +2964,14 @@ function renderAccount(){
   h+='<input type="password" id="pNew2" placeholder="Ripeti la nuova password" autocomplete="new-password">';
   h+='<div><button class="btn pri" id="pSave">Cambia password</button></div></div></details></div>';
   app.innerHTML=h;
-  const keep=()=>{ P.name=$("#prName").value; P.ruolo=$("#prRuolo").value; P.tel=$("#prTel").value; P.giorni=P.giorni||{}; app.querySelectorAll("[data-gm]").forEach(i=>P.giorni[i.dataset.gm]=i.value); };
+  const keep=()=>{ P.name=$("#prName").value; P.ruolo=$("#prRuolo").value; P.tel=$("#prTel").value; P.giorni=P.giorni||{}; P.ferie=P.ferie||{}; app.querySelectorAll("[data-gm]:not([disabled])").forEach(i=>P.giorni[i.dataset.gm]=i.value); app.querySelectorAll("[data-gf]:not([disabled])").forEach(i=>P.ferie[i.dataset.gf]=i.value); };
   $("#prFoto").addEventListener("change",e=>{ const f=e.target.files[0]; if(!f) return; const img=new Image(); img.onload=()=>{ const c=document.createElement("canvas"); const z=192; c.width=c.height=z; const k=Math.min(img.width,img.height); c.getContext("2d").drawImage(img,(img.width-k)/2,(img.height-k)/2,k,k,0,0,z,z); keep(); P.foto=c.toDataURL("image/jpeg",.82); URL.revokeObjectURL(img.src); render(true); }; img.src=URL.createObjectURL(f); });
   const fx=$("#prFotoX"); if(fx) fx.addEventListener("click",()=>{ keep(); P.foto=""; render(true); });
   const tSel=$("#prTema"); if(tSel) tSel.addEventListener("change",()=>setTema(tSel.value));
   $("#prSave").addEventListener("click",async ev=>{ keep(); ev.target.disabled=true;
-    const giorni=Object.assign({},p.giorni||{}); for(const [k,v] of Object.entries(P.giorni||{})) giorni[k]=parseInt(v,10)||0;
-    const body={name:P.name,ruolo:P.ruolo,tel:P.tel,giorni}; if(P.foto!==undefined) body.foto=P.foto;
+    const giorni={}; for(const [k,v] of Object.entries(P.giorni||{})) giorni[k]=parseInt(v,10)||0;
+    const ferie=Object.assign({},P.ferie||{});
+    const body={name:P.name,ruolo:P.ruolo,tel:P.tel,giorni,ferie}; if(P.foto!==undefined) body.foto=P.foto;
     try{ const r=await CRM.api("POST","/api/me/profilo",body); me.name=P.name.trim(); me.profilo=r.profilo; S.names[me.id]=me.name.split(" ")[0]; S.profDraft={}; meChip(); toast("Profilo salvato"); render(true); }
     catch(e){ toast(e.message); ev.target.disabled=false; } });
   $("#pSave").addEventListener("click",async()=>{

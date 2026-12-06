@@ -244,7 +244,17 @@ app.post("/api/me/profilo", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const { rows } = await pool.query("SELECT profilo FROM users WHERE id=$1", [req.user.id]);
   const p = Object.assign({}, (rows[0] && rows[0].profilo) || {});
   if (b.foto !== undefined) { const f = String(b.foto || ""); if (f && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 200000)) return res.status(400).json({ error: "Foto non valida o troppo grande" }); p.foto = f || undefined; }
-  if (b.giorni && typeof b.giorni === "object") { const g = {}; for (const [k, v] of Object.entries(b.giorni)) if (/^\d{4}-\d{2}$/.test(k)) { const n = parseInt(v, 10); if (Number.isFinite(n) && n >= 0 && n <= 31) g[k] = n; } p.giorni = g; }
+  // giorni lavorativi e ferie/permessi: l'SDR li cambia solo per i mesi non ancora iniziati (vanno comunicati prima); admin sempre
+  const adm = isAdminRole(req.user.role);
+  const meseOra = new Date().toLocaleString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7);
+  for (const campo of ["giorni", "ferie"]) if (b[campo] && typeof b[campo] === "object") {
+    const g = Object.assign({}, p[campo] || {});
+    for (const [k, v] of Object.entries(b[campo])) if (/^\d{4}-\d{2}$/.test(k)) {
+      if (!adm && k <= meseOra) continue;
+      const n = parseInt(v, 10); if (Number.isFinite(n) && n >= 0 && n <= 31) g[k] = n; else if (v === "" || v == null) delete g[k];
+    }
+    p[campo] = g;
+  }
   if (b.ruolo !== undefined) p.ruolo = String(b.ruolo || "").slice(0, 60) || undefined;
   if (b.tel !== undefined) p.tel = String(b.tel || "").slice(0, 30) || undefined;
   await pool.query("UPDATE users SET profilo=$1 WHERE id=$2", [JSON.stringify(p), req.user.id]);
@@ -268,8 +278,8 @@ app.get("/api/people", needUser, wrap(async (req, res) => {
 
 // Squadra: nomi e ruoli di tutti (per filtri e assegnazioni)
 app.get("/api/team", needUser, wrap(async (req, res) => {
-  const { rows } = await pool.query("SELECT id,name,username,role,active,profilo->'giorni' AS giorni FROM users ORDER BY name");
-  res.json(rows.map(r => ({ id: "u" + r.id, name: r.name, username: r.username, role: r.role, active: r.active, giorni: r.giorni || null })));
+  const { rows } = await pool.query("SELECT id,name,username,role,active,profilo->'giorni' AS giorni,profilo->'ferie' AS ferie FROM users ORDER BY name");
+  res.json(rows.map(r => ({ id: "u" + r.id, name: r.name, username: r.username, role: r.role, active: r.active, giorni: r.giorni || null, ferie: r.ferie || null })));
 }));
 
 // Assegna (o libera, con uid null) un gruppo di aziende
