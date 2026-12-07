@@ -3549,7 +3549,7 @@ function wireSquadra(){
 // Una riga per azienda: "nome", "nome; comune" o la P.IVA. Ogni ricerca dà fino a 5 risultati; si spuntano e si importano.
 // ---------- Admin › Arricchitore: ricerca per pubblico ----------
 const PUB_G=[["regionIds","regioni","Regioni"],["categoryIds","settori","Settori"]];
-function pubState(){ return S.pub||(S.pub={liste:null,lerr:"",lbusy:false,sel:{regionIds:[],categoryIds:[],subcategoryIds:[]},q:{},name:"",busy:false,err:"",res:null,saved:null}); }
+function pubState(){ return S.pub||(S.pub={liste:null,lerr:"",lbusy:false,sel:{regionIds:[],categoryIds:[],subcategoryIds:[]},ext:{},q:{},name:"",busy:false,err:"",res:null,saved:null}); }
 function pubName(lista,id){ const P=pubState(); const l=P.liste&&P.liste[lista]; const o=l&&l.find(x=>x.id===id); return o?o.name:(id==null?"Non indicata":"#"+id); }
 function pubOpts(k,lista){
   const P=pubState(); let l=(P.liste&&P.liste[lista])||[];
@@ -3574,6 +3574,10 @@ function pubHTML(){
     h+='<div class="publist">'+opts.slice(0,150).map(o=>'<label><input type="checkbox" data-pubc="'+k+':'+o.id+'"'+(sel.includes(o.id)?' checked':'')+'> '+esc(o.name)+(o.code?' <span class="muted">('+esc(o.code)+')</span>':'')+'</label>').join("")+(opts.length>150?'<div class="muted mini">… scrivi per restringere</div>':'')+(!opts.length?'<div class="muted mini">Nessuna voce</div>':'')+'</div></div>';
   }
   h+='</div>';
+  P.ext=P.ext||{}; const ex=(k,l,ph,w)=>'<label class="lbl">'+l+' <input data-pubext="'+k+'" inputmode="numeric" placeholder="'+(ph||"")+'" value="'+esc(P.ext[k]||"")+'" style="width:'+(w||100)+'px"></label>';
+  h+='<div class="stack" style="gap:6px"><div class="lbl">Altri filtri <span class="muted mini">(facoltativi, contati dall\'Arricchitore)</span></div><div class="adm-row">'
+    +ex("minEmployees","Dipendenti da")+ex("maxEmployees","a")+ex("minRevenue","Fatturato da (€)","es. 1000000",130)+ex("maxRevenue","a (€)","",130)+ex("minLastBalanceYear","Ultimo bilancio dal","es. 2024",90)
+    +'<label class="lbl">ATECO <input data-pubext="atecoCodes" placeholder="es. 56.10.11, 62.01" value="'+esc(P.ext.atecoCodes||"")+'" style="width:220px"></label></div></div>';
   const nSel=PUB_G.reduce((n,[k])=>n+P.sel[k].length,0);
   h+='<div class="pubsum"><div class="lbl">Selezionati'+(nSel?' · '+nSel:'')+'</div>'+(nSel?PUB_G.filter(([k])=>P.sel[k].length).map(([k,lista,tit])=>'<div class="pubsumr"><span class="muted mini">'+tit+'</span><div class="chips" style="gap:6px">'+P.sel[k].map(id=>'<button class="pill" data-pubx="'+k+':'+id+'" title="Togli">'+esc(pubName(lista,id))+' ×</button>').join("")+'</div></div>').join(""):'<div class="muted mini">Nessun filtro: spunta almeno una regione o un settore.</div>')+'</div>';
   h+='<div class="adm-row"><input id="pubName" maxlength="160" placeholder="Nome della ricerca (facoltativo)" value="'+esc(P.name)+'" style="max-width:360px;text-align:left"><button class="btn pri" id="pubGo"'+(P.busy||!nSel?' disabled':'')+'>'+(P.busy?esc(P.prog||'Conto…'):'Conta le aziende')+'</button>'+(nSel?'<button class="btn" id="pubClear">Azzera filtri</button>':'')+'</div>';
@@ -3582,7 +3586,11 @@ function pubHTML(){
   h+='</div>';
   return h+ordiniHTML()+pubSavedHTML();
 }
-function pubFiltTxt(f){ f=f||{}; const parts=[]; for(const [k,lista,tit] of PUB_G) if((f[k]||[]).length) parts.push(tit+": "+f[k].map(id=>pubName(lista,id)).join(", ")); return parts.join(" · "); }
+function pubExtTxt(f){ f=f||{}; const N=v=>Number(v).toLocaleString("it-IT"), r=(a,b,u)=>a!=null&&b!=null?N(a)+"-"+N(b)+u:a!=null?"da "+N(a)+u:b!=null?"fino a "+N(b)+u:"", p=[];
+  const d=r(f.minEmployees,f.maxEmployees,""); if(d) p.push("Dipendenti "+d); const fa=r(f.minRevenue,f.maxRevenue," €"); if(fa) p.push("Fatturato "+fa);
+  if(f.minLastBalanceYear) p.push("Bilancio dal "+f.minLastBalanceYear); if((f.atecoCodes||[]).length) p.push("ATECO "+f.atecoCodes.join(", ")); return p.join(" · "); }
+function pubExt(P){ const e=P.ext||{}, o={}; for(const k of ["minEmployees","maxEmployees","minRevenue","maxRevenue","minLastBalanceYear"]){ const v=String(e[k]||"").replace(/[^\d]/g,""); if(v) o[k]=+v; } if(String(e.atecoCodes||"").trim()) o.atecoCodes=String(e.atecoCodes).split(/[\s,;]+/).filter(Boolean); return o; }
+function pubFiltTxt(f){ f=f||{}; const parts=[]; for(const [k,lista,tit] of PUB_G) if((f[k]||[]).length) parts.push(tit+": "+f[k].map(id=>pubName(lista,id)).join(", ")); const x=pubExtTxt(f); if(x) parts.push(x); return parts.join(" · "); }
 function pubResHTML(r){
   const N=n=>Number(n||0).toLocaleString("it-IT"), tot=r.totalCompanies||0, pc=n=>tot?Math.round(100*(n||0)/tot)+"%":"–";
   const cv=r.coverage||{}, cp=r.composition||{};
@@ -3605,8 +3613,9 @@ async function pubConta(P){
   if(!reg.length) reg=(L.regioni||[]).map(r=>r.id);
   const chunks=a=>{ const o=[]; for(let i=0;i<a.length;i+=100) o.push(a.slice(i,i+100)); return o.length?o:[[]]; };
   const catC=chunks(cat), subC=chunks(sub);
-  const jobs=[]; for(const r of reg) for(const c of catC) for(const sc of subC) jobs.push({regionIds:[r],categoryIds:c,subcategoryIds:sc});
-  const full={regionIds:P.sel.regionIds,categoryIds:P.sel.categoryIds,subcategoryIds:P.sel.subcategoryIds};
+  const X=pubExt(P);
+  const jobs=[]; for(const r of reg) for(const c of catC) for(const sc of subC) jobs.push(Object.assign({regionIds:[r],categoryIds:c,subcategoryIds:sc},X));
+  const full=Object.assign({regionIds:P.sel.regionIds,categoryIds:P.sel.categoryIds,subcategoryIds:P.sel.subcategoryIds},X);
   if(jobs.length===1) return CRM.api("POST","/api/arricchitore/pubblico",Object.assign({name:P.name},jobs[0]));
   const out=[]; let done=0, i=0; const errs=[];
   const worker=async()=>{ while(i<jobs.length){ const j=jobs[i++];
@@ -3641,8 +3650,8 @@ function ordCompraHTML(r){
     +'<div class="adm-row"><select id="ordProd" style="width:auto">'+ORD_PROD.map(([k,l])=>'<option value="'+k+'"'+(k==="verified"?' selected':'')+'>'+esc(l)+'</option>').join("")+'</select><input id="ordDescr" maxlength="200" value="'+esc(r.name||pubFiltTxt(f))+'" placeholder="Descrizione della lista" style="flex:1;min-width:200px"></div>'
     +'<div class="stack" style="gap:6px"><div class="lbl">Requisiti da finalizzare a mano con l\'Arricchitore <span class="muted mini">(il filtro automatico non li gestisce: finiscono nella descrizione del preventivo)</span></div>'
     +'<div class="facts">'+ORD_TIPI.map(t=>'<label class="mini" style="display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" data-ordtipo value="'+esc(t)+'">'+esc(t)+'</label>').join("")+'</div>'
-    +'<div class="adm-row"><label class="lbl">Dipendenti da <input id="ordDipDa" inputmode="numeric" style="width:90px"></label><label class="lbl">a <input id="ordDipA" inputmode="numeric" style="width:90px"></label>'
-    +'<label class="lbl">Fatturato da (mila €) <input id="ordFatDa" inputmode="numeric" style="width:100px"></label><label class="lbl">a <input id="ordFatA" inputmode="numeric" style="width:100px"></label></div></div>'
+    +(pubExtTxt(f)?'<div class="mini muted">Dipendenti, fatturato, ATECO e bilancio sono già nel conteggio: '+esc(pubExtTxt(f))+'</div>':'<div class="adm-row"><label class="lbl">Dipendenti da <input id="ordDipDa" inputmode="numeric" style="width:90px"></label><label class="lbl">a <input id="ordDipA" inputmode="numeric" style="width:90px"></label>'
+    +'<label class="lbl">Fatturato da (mila €) <input id="ordFatDa" inputmode="numeric" style="width:100px"></label><label class="lbl">a <input id="ordFatA" inputmode="numeric" style="width:100px"></label></div>')+'</div>'
     +'<div><button class="btn pri" id="ordGo"'+(P.ordBusy||off?' disabled':'')+'>'+(P.ordBusy==="new"?'Preparo…':man?'Prepara la richiesta':'Crea il preventivo')+'</button></div></div>';
 }
 function ordCopia(o){ const t=o.testo||o.descr||""; (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Richiesta copiata: incollala nella mail all\'Arricchitore")).catch(()=>toast("Copia non riuscita: seleziona il testo della richiesta")); }
@@ -3730,7 +3739,8 @@ function wirePub(){
   app.querySelectorAll("[data-puball]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.puball; const g=PUB_G.find(x=>x[0]===k); const ids=pubOpts(k,g[1]).map(o=>o.id); const all=ids.every(id=>P.sel[k].includes(id)); P.sel[k]=all?P.sel[k].filter(id=>!ids.includes(id)):[...new Set(P.sel[k].concat(ids))]; render(true); }));
   app.querySelectorAll("[data-pubx]").forEach(b=>b.addEventListener("click",()=>{ const [k,id]=b.dataset.pubx.split(":"); P.sel[k]=P.sel[k].filter(x=>x!==+id); render(true); }));
   const nm=$("#pubName"); if(nm) nm.addEventListener("input",()=>P.name=nm.value);
-  const cl=$("#pubClear"); if(cl) cl.addEventListener("click",()=>{ for(const [k] of PUB_G) P.sel[k]=[]; P.res=null; render(true); });
+  app.querySelectorAll("[data-pubext]").forEach(i=>i.addEventListener("input",()=>{ P.ext=P.ext||{}; P.ext[i.dataset.pubext]=i.value; }));
+  const cl=$("#pubClear"); if(cl) cl.addEventListener("click",()=>{ for(const [k] of PUB_G) P.sel[k]=[]; P.ext={}; P.res=null; render(true); });
   const go=$("#pubGo"); if(go) go.addEventListener("click",async()=>{
     P.busy=true; P.err=""; render(true);
     try{ P.res=await pubConta(P); P.saved=[P.res].concat((P.saved||[]).filter(x=>x.searchId!==P.res.searchId)); }

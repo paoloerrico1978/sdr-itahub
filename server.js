@@ -1144,6 +1144,7 @@ app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
     const id = "man" + Date.now(), cnt = Number.isFinite(+b.conteggio) ? Math.round(+b.conteggio) : null;
     const testo = ["Richiesta lista aziende" + (Number.isFinite(uidTm) ? " (cliente " + uidTm + ")" : ""), "Target: " + (String(b.descr || "").trim() || "—"), "Prodotto: " + TM_PRODOTTI[prod],
       reqTxt ? "Requisiti: " + reqTxt : "", cnt != null ? "Aziende contate in Ponte: " + cnt : "", b.searchId ? "Ricerca audience: " + b.searchId : "",
+      (() => { const x = pubExtra(f, {}), p = []; if (x.minEmployees != null || x.maxEmployees != null) p.push("dipendenti " + (x.minEmployees ?? "") + "-" + (x.maxEmployees ?? "")); if (x.minRevenue != null || x.maxRevenue != null) p.push("fatturato EUR " + (x.minRevenue ?? "") + "-" + (x.maxRevenue ?? "")); if (x.minLastBalanceYear) p.push("ultimo bilancio dal " + x.minLastBalanceYear); if (x.atecoCodes) p.push("ATECO " + x.atecoCodes.join(",")); return p.length ? "Filtri già contati: " + p.join("; ") : ""; })(),
       "Filtri (id): regioni " + (reg.join(",") || "—") + (zone.length ? "; province " + zone.join(",") : "") + "; settori " + (cat.join(",") || "tutti")].filter(Boolean).join("\n");
     const rec = { id, manuale: true, creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, dataProductCode: prod, descr, targetDescription: descr, extra: reqTxt ? extra : null, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null, contactsCount: cnt, testo, pagato: false, pronto: false };
     await tmOrdSave(id, rec, req.user.id);
@@ -1231,9 +1232,22 @@ async function tmAudience(method, path, body) {
   return j;
 }
 const idList = v => (Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
+// filtri aggiuntivi dell'Arricchitore (2026-12-07): dipendenti, fatturato (euro), ATECO esatti, anno dell'ultimo bilancio
+function pubExtra(b, out) {
+  const n = v => v === "" || v == null || !Number.isFinite(+v) ? null : Math.max(0, Math.round(+v));
+  for (const k of ["minEmployees", "maxEmployees", "minRevenue", "maxRevenue", "minLastBalanceYear"]) { const v = n(b && b[k]); if (v != null) out[k] = v; }
+  // ATECO: l'Arricchitore vuole i codici esatti senza punti (es. 561011, 6201): per ogni codice provo anche le varianti con e senza zeri finali
+  const raw = Array.isArray(b && b.atecoCodes) ? b.atecoCodes : String((b && b.atecoCodes) || "").split(/[\s,;]+/);
+  const set = new Set();
+  for (const c of raw) { const d = String(c || "").replace(/\D/g, "").slice(0, 6); if (d.length < 2) continue; set.add(d);
+    let t = d; while (t.length > 4 && t.endsWith("0")) { t = t.slice(0, -1); set.add(t); } if (d.length < 6) set.add(d.padEnd(6, "0")); if (d.length === 4) set.add(d + "0"); }
+  if (set.size) out.atecoCodes = [...set].slice(0, 100);
+  return out;
+}
 app.post("/api/arricchitore/pubblico", needAdmin, wrap(async (req, res) => {
   const b = req.body || {}, filters = {};
   for (const k of ["regionIds", "zoneIds", "categoryIds"]) { const l = idList(b[k]); if (l.length) filters[k] = l; }
+  pubExtra(b, filters);
   if (!Object.keys(filters).length) return res.status(400).json({ error: "Scegli almeno una regione, provincia o settore" });
   const name = String(b.name || "").trim().slice(0, 160);
   try {
@@ -1249,6 +1263,7 @@ app.post("/api/arricchitore/pubblico-salva", needAdmin, wrap(async (req, res) =>
   const num = v => Math.max(0, Math.round(+v || 0));
   const comp = x => (Array.isArray(x) ? x : []).slice(0, 400).map(o => ({ id: o && o.id != null ? +o.id : null, companies: num(o && o.companies) }));
   const filters = {}; for (const k of ["regionIds", "zoneIds", "categoryIds"]) { const l = (Array.isArray((b.filters || {})[k]) ? b.filters[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 400); if (l.length) filters[k] = l; }
+  pubExtra(b.filters || {}, filters);
   const cv = b.coverage || {};
   const rec = { searchId: id, name: String(b.name || "").trim().slice(0, 160), filters, totalCompanies: num(b.totalCompanies), coverage: { email: num(cv.email), phone: num(cv.phone), website: num(cv.website) }, composition: { byProvince: comp((b.composition || {}).byProvince), bySector: comp((b.composition || {}).bySector) }, parts: (Array.isArray(b.parts) ? b.parts : []).slice(0, 200).map(String), countedAt: new Date().toISOString(), by: req.user.id, byName: req.user.name || "", at: new Date().toISOString() };
   await putDoc("pubblici", id, rec); res.json(rec);
