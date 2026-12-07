@@ -1134,11 +1134,16 @@ app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
   if (reg.length) and.push({ regionId: { $in: reg } });
   if (zone.length) and.push({ zoneId: { $in: zone } });
   if (cat.length) and.push({ categoryId: { $in: cat } });
-  const descr = String(b.descr || "").trim().slice(0, 200) || "Lista da Ponte";
+  // requisiti non filtrabili dall'API (tipo azienda, dipendenti, fatturato): vanno nella descrizione e si finalizzano a mano
+  const x0 = b.extra || {}, num = v => v === "" || v == null || !Number.isFinite(+v) ? null : Math.max(0, Math.round(+v));
+  const extra = { tipi: (Array.isArray(x0.tipi) ? x0.tipi : []).map(t => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 15), dipDa: num(x0.dipDa), dipA: num(x0.dipA), fatDa: num(x0.fatDa), fatA: num(x0.fatA) };
+  const rng = (a, z, u) => a != null && z != null ? a + "-" + z + u : a != null ? "da " + a + u : z != null ? "fino a " + z + u : "";
+  const reqTxt = [extra.tipi.length ? "Tipo: " + extra.tipi.join(", ") : "", rng(extra.dipDa, extra.dipA, "") ? "Dipendenti " + rng(extra.dipDa, extra.dipA, "") : "", rng(extra.fatDa, extra.fatA, " mila EUR") ? "Fatturato " + rng(extra.fatDa, extra.fatA, " mila EUR") : ""].filter(Boolean).join("; ");
+  const descr = ((String(b.descr || "").trim() || "Lista da Ponte") + (reqTxt ? " | Requisiti: " + reqTxt : "")).slice(0, 400);
   try {
     const q = tmQ(await tmOrd("POST", "/quotes", { userId: uidTm, searchQuery: { $or: [{ $and: and }] }, dataProductCode: prod, targetDescription: descr }));
     if (!q.id) return res.status(502).json({ error: "L'Arricchitore non ha restituito il preventivo" });
-    const rec = tmOrdRec({ creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, descr, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null }, q);
+    const rec = tmOrdRec({ creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, descr, extra: reqTxt ? extra : null, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null }, q);
     await tmOrdSave(q.id, rec, req.user.id);
     logExt("Arricchitore", "Preventivo lista", 0, true, { rif: descr + (rec.contactsCount != null ? " · " + rec.contactsCount + " aziende" : "") + (rec.subtotal != null ? " · preventivo € " + (rec.subtotal / 100).toFixed(2) : "") });
     res.json({ ok: true, ordine: rec });
