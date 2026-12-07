@@ -3636,14 +3636,14 @@ function ordEuro(c){ return c==null?"—":(Number(c)/100).toLocaleString("it-IT"
 function ordCompraHTML(r){
   const P=pubState(); const f=r.filters||{};
   if(!(f.regionIds||[]).length&&!(f.zoneIds||[]).length) return '<div class="banner mini">Per comprare la lista scegli almeno una regione e rifai il conteggio.</div>';
-  if(P.ordAttivo===false) return '<div class="banner mini">Per comprare le liste servono il token di login dell\'Arricchitore (TARGETMAIL_JWT) e il tuo id cliente (TARGETMAIL_USER_ID) su Railway.</div>';
-  return '<div class="panel stack" style="box-shadow:none;border:1px solid var(--line)"><h3 style="margin:0">Compra questa lista</h3><div class="mini muted">Il preventivo è gratis: l\'Arricchitore ricalcola quante aziende sono acquistabili e il prezzo. Paghi solo aprendo il link di acquisto.</div>'
+  const off=P.ordAttivo===false;
+  return '<div class="panel stack" style="box-shadow:none;border:1px solid var(--line)"><h3 style="margin:0">Compra questa lista</h3>'+(off?'<div class="banner mini">Per creare il preventivo servono il token di login dell\'Arricchitore (TARGETMAIL_JWT) e il tuo id cliente (TARGETMAIL_USER_ID) su Railway.</div>':'')+'<div class="mini muted">Il preventivo è gratis: l\'Arricchitore ricalcola quante aziende sono acquistabili e il prezzo. Paghi solo aprendo il link di acquisto.</div>'
     +'<div class="adm-row"><select id="ordProd" style="width:auto">'+ORD_PROD.map(([k,l])=>'<option value="'+k+'"'+(k==="verified"?' selected':'')+'>'+esc(l)+'</option>').join("")+'</select><input id="ordDescr" maxlength="200" value="'+esc(r.name||pubFiltTxt(f))+'" placeholder="Descrizione della lista" style="flex:1;min-width:200px"></div>'
     +'<div class="stack" style="gap:6px"><div class="lbl">Requisiti da finalizzare a mano con l\'Arricchitore <span class="muted mini">(il filtro automatico non li gestisce: finiscono nella descrizione del preventivo)</span></div>'
     +'<div class="facts">'+ORD_TIPI.map(t=>'<label class="mini" style="display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" data-ordtipo value="'+esc(t)+'">'+esc(t)+'</label>').join("")+'</div>'
     +'<div class="adm-row"><label class="lbl">Dipendenti da <input id="ordDipDa" inputmode="numeric" style="width:90px"></label><label class="lbl">a <input id="ordDipA" inputmode="numeric" style="width:90px"></label>'
     +'<label class="lbl">Fatturato da (mila €) <input id="ordFatDa" inputmode="numeric" style="width:100px"></label><label class="lbl">a <input id="ordFatA" inputmode="numeric" style="width:100px"></label></div></div>'
-    +'<div><button class="btn pri" id="ordGo"'+(P.ordBusy?' disabled':'')+'>'+(P.ordBusy==="new"?'Creo il preventivo…':'Crea il preventivo')+'</button></div></div>';
+    +'<div><button class="btn pri" id="ordGo"'+(P.ordBusy||off?' disabled':'')+'>'+(P.ordBusy==="new"?'Creo il preventivo…':'Crea il preventivo')+'</button></div></div>';
 }
 function ordStato(o){
   if(o.importato) return ['Importata il '+fmtDT(o.importato),'s-demo'];
