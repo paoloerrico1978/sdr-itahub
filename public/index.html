@@ -1949,7 +1949,7 @@ function dayPlan(uid){
   return {items:out,done:doneItems,cap:slots.length,nowM,step};
 }
 // ---------- Arricchitore (fornitore dati, nome non mostrato) ----------
-const TM_L=[["piva","P.IVA"],["forma","Forma giuridica"],["ateco","ATECO"],["atecoDescr","Attività"],["ind","Indirizzo"],["cit","Comune"],["prov","Provincia"],["tel","Telefono"],["email","Email"],["pec","PEC"],["web","Sito"],["dip","Dipendenti"],["fatturato","Fatturato"],["annoBil","Anno di bilancio"],["score","Credit score"],["rating","Rating"]];
+const TM_L=[["piva","P.IVA"],["forma","Forma giuridica"],["ateco","ATECO"],["atecoDescr","Attività"],["macro","Macrocategoria"],["micro","Microcategoria"],["ind","Indirizzo"],["cit","Comune"],["prov","Provincia"],["tel","Telefono"],["email","Email"],["pec","PEC"],["web","Sito"],["dip","Dipendenti"],["fatturato","Fatturato"],["annoBil","Ultimo bilancio"],["fonte","Fonte del dato"],["score","Credit score"],["rating","Rating"]];
 function tmBox(aid,a){
   if(!S.tmOn) return "";
   const d=S.astatoRaw.get(aid)||{}, tm=d.tm, busy=S.tmBusy===aid;

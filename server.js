@@ -953,12 +953,22 @@ const TM_F = {
   ateco: ["ateco", "ateco_code", "ateco_2007", "codice_ateco"],
   atecoDescr: ["ateco_description", "ateco_desc", "activity", "attivita", "sector", "settore", "description"],
   forma: ["legal_form", "forma_giuridica"],
-  dip: ["employees", "dipendenti", "employee_count", "n_employees"],
-  fatturato: ["revenue", "fatturato", "turnover"],
+  dip: ["employee_count", "employees", "dipendenti", "n_employees", "employees_count", "employee_range", "employees_range"],
+  fatturato: ["revenue", "fatturato", "turnover", "annual_revenue", "revenue_amount"],
+  macro: ["macro_category", "macrocategory", "macrocategoria", "category", "category_name", "categoria"],
+  micro: ["micro_category", "microcategory", "microcategoria", "subcategory", "sub_category", "subcategory_name", "sottocategoria"],
+  fonte: ["source", "data_source", "sources", "fonte", "origin"], verificato: ["verified_at", "updated_at"],
   valuta: ["currency", "valuta"], annoBil: ["last_balance_year", "balance_year", "anno_bilancio"],
-  score: ["credit_score", "score"], rating: ["risk_rating", "rating"]
+  score: ["credit_score", "score"], rating: ["risk_band", "risk_rating", "rating"]
 };
-function tmNorm(o) { const f = tmFlat(o), out = {}; for (const [k, al] of Object.entries(TM_F)) for (const a of al) if (f[a]) { out[k] = f[a].slice(0, 300); break; } return out; }
+function tmNorm(o) {
+  const f = tmFlat(o), out = {}; for (const [k, al] of Object.entries(TM_F)) for (const a of al) if (f[a]) { out[k] = f[a].slice(0, 300); break; }
+  // categorie come oggetti {id, name}: prendi il nome
+  const nm = v => v && typeof v === "object" && !Array.isArray(v) ? (v.name || v.nome || v.label || v.description || "") : "";
+  if (o && typeof o === "object") { for (const [k, al] of [["macro", ["macro_category", "macrocategory", "category"]], ["micro", ["micro_category", "microcategory", "subcategory", "sub_category"]]]) for (const a of al) if (nm(o[a])) { out[k] = String(nm(o[a])).slice(0, 300); break; }
+    if (Array.isArray(o.sources) && o.sources.length) out.fonte = o.sources.map(x => typeof x === "object" ? nm(x) || x.type || "" : x).filter(Boolean).join(", ").slice(0, 300); }
+  return out;
+}
 function tmList(j) {
   if (Array.isArray(j)) return j;
   if (j && typeof j === "object") { for (const k of ["results", "data", "items", "companies", "list"]) if (Array.isArray(j[k])) return j[k]; for (const v of Object.values(j)) if (Array.isArray(v) && v.length && typeof v[0] === "object") return v; if (j.data && typeof j.data === "object") return tmList(j.data); }
@@ -974,7 +984,10 @@ async function tmInAnagrafica(aid, tm, uid) {
   const dip = parseInt(String(tm.dip || "").replace(/\D/g, ""), 10);
   const extra = { "Ragione sociale": tm.nome, "P.IVA": tm.piva ? String(tm.piva).replace(/^IT/i, "") : "", "Forma giuridica": tm.forma, "Email aziendale": tm.email, "PEC": tm.pec,
     "Telefono (Arricchitore)": tm.tel, "ATECO": [tm.ateco, tm.atecoDescr].filter(Boolean).join(" · "), "Provincia": tm.prov,
-    "Fatturato": tm.fatturato ? eur(tm.fatturato) + (tm.annoBil ? " (" + tm.annoBil + ")" : "") : "", "Dipendenti (bilancio)": tm.dip, "Credit score": tm.score, "Rating": tm.rating };
+    "Fatturato": tm.fatturato ? eur(tm.fatturato) + (tm.annoBil ? " (" + tm.annoBil + ")" : "") : "", "Ultimo bilancio": tm.annoBil, "Dipendenti (bilancio)": tm.dip,
+    "Macrocategoria": tm.macro, "Microcategoria": tm.micro, "Credit score": tm.score, "Rating": tm.rating,
+    "Fonte del dato": (tm.fonte || "Arricchitore") + (tm.verificato && !isNaN(new Date(tm.verificato)) ? " · verificato il " + new Date(tm.verificato).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" }) : "") };
+  if (!base.set && (tm.micro || tm.macro)) base.set = tm.micro || tm.macro;
   const client = await pool.connect(); let n = 0;
   try {
     await client.query("BEGIN");
