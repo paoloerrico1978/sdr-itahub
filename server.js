@@ -1124,7 +1124,6 @@ async function tmOrdSave(id, data, uid) {
 async function tmOrdGet(id) { const { rows } = await pool.query("SELECT data FROM tm_ordini WHERE quote_id=$1", [String(id)]); return rows[0] ? rows[0].data : null; }
 app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
   const uidTm = parseInt(process.env.TARGETMAIL_USER_ID || "", 10);
-  if (!Number.isFinite(uidTm)) return res.status(503).json({ error: "Acquisto liste non attivo: manca TARGETMAIL_USER_ID su Railway" });
   const b = req.body || {}, f = b.filters || {};
   const ids = k => (Array.isArray(f[k]) ? f[k] : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
   const reg = ids("regionIds"), zone = ids("zoneIds"), cat = ids("categoryIds");
@@ -1140,6 +1139,17 @@ app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
   const rng = (a, z, u) => a != null && z != null ? a + "-" + z + u : a != null ? "da " + a + u : z != null ? "fino a " + z + u : "";
   const reqTxt = [extra.tipi.length ? "Tipo: " + extra.tipi.join(", ") : "", rng(extra.dipDa, extra.dipA, "") ? "Dipendenti " + rng(extra.dipDa, extra.dipA, "") : "", rng(extra.fatDa, extra.fatA, " mila EUR") ? "Fatturato " + rng(extra.fatDa, extra.fatA, " mila EUR") : ""].filter(Boolean).join("; ");
   const descr = ((String(b.descr || "").trim() || "Lista da Ponte") + (reqTxt ? " | Requisiti: " + reqTxt : "")).slice(0, 400);
+  // senza token di login: richiesta preparata in Ponte, da mandare e finalizzare a mano col fornitore
+  if (!process.env.TARGETMAIL_JWT || !Number.isFinite(uidTm)) {
+    const id = "man" + Date.now(), cnt = Number.isFinite(+b.conteggio) ? Math.round(+b.conteggio) : null;
+    const testo = ["Richiesta lista aziende" + (Number.isFinite(uidTm) ? " (cliente " + uidTm + ")" : ""), "Target: " + (String(b.descr || "").trim() || "—"), "Prodotto: " + TM_PRODOTTI[prod],
+      reqTxt ? "Requisiti: " + reqTxt : "", cnt != null ? "Aziende contate in Ponte: " + cnt : "", b.searchId ? "Ricerca audience: " + b.searchId : "",
+      "Filtri (id): regioni " + (reg.join(",") || "—") + (zone.length ? "; province " + zone.join(",") : "") + "; settori " + (cat.join(",") || "tutti")].filter(Boolean).join("\n");
+    const rec = { id, manuale: true, creato: new Date().toISOString(), by: "u" + req.user.id, prodotto: prod, dataProductCode: prod, descr, targetDescription: descr, extra: reqTxt ? extra : null, filtri: { regionIds: reg, zoneIds: zone, categoryIds: cat }, searchId: b.searchId || null, contactsCount: cnt, testo, pagato: false, pronto: false };
+    await tmOrdSave(id, rec, req.user.id);
+    logExt("Arricchitore", "Richiesta lista (a mano)", 0, true, { rif: descr });
+    return res.json({ ok: true, ordine: rec });
+  }
   try {
     const q = tmQ(await tmOrd("POST", "/quotes", { userId: uidTm, searchQuery: { $or: [{ $and: and }] }, dataProductCode: prod, targetDescription: descr }));
     if (!q.id) return res.status(502).json({ error: "L'Arricchitore non ha restituito il preventivo" });
@@ -1149,9 +1159,20 @@ app.post("/api/arricchitore/preventivo", needAdmin, wrap(async (req, res) => {
     res.json({ ok: true, ordine: rec });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
+// richiesta a mano: l'admin segna l'acquisto fatto col fornitore (importo e aziende) per la spesa in Uso AI e crediti
+app.post("/api/arricchitore/ordini/:id/manuale", needAdmin, wrap(async (req, res) => {
+  const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev || !prev.manuale) return res.status(404).json({ error: "Richiesta non trovata" });
+  const euro = Number(String((req.body || {}).euro || "").replace(",", ".")), az = parseInt((req.body || {}).aziende, 10);
+  if (!Number.isFinite(euro) || euro < 0) return res.status(400).json({ error: "Scrivi l'importo pagato" });
+  const now = new Date().toISOString();
+  const rec = Object.assign({}, prev, { pagato: true, purchasedAt: now, pagatoVisto: now, subtotal: Math.round(euro * 100), contactsCount: Number.isFinite(az) && az >= 0 ? az : prev.contactsCount });
+  await tmOrdSave(id, rec);
+  logExt("Arricchitore", "Lista comprata", 0, true, { uid: prev.by, euro, rif: (prev.descr || id) + " · " + (rec.contactsCount || 0) + " aziende · a mano" });
+  res.json({ ok: true, ordine: rec });
+}));
 app.get("/api/arricchitore/ordini", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT data FROM tm_ordini ORDER BY at DESC LIMIT 100");
-  res.json({ ordini: rows.map(r => r.data), attivo: !!(process.env.TARGETMAIL_JWT && process.env.TARGETMAIL_USER_ID) });
+  res.json({ ordini: rows.map(r => r.data), attivo: !!(process.env.TARGETMAIL_JWT && process.env.TARGETMAIL_USER_ID), manuale: !process.env.TARGETMAIL_JWT });
 }));
 app.post("/api/arricchitore/ordini/:id/link", needAdmin, wrap(async (req, res) => {
   const id = String(req.params.id || ""); const prev = await tmOrdGet(id); if (!prev) return res.status(404).json({ error: "Preventivo non trovato in Ponte" });

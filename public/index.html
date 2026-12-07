@@ -3636,16 +3636,19 @@ function ordEuro(c){ return c==null?"—":(Number(c)/100).toLocaleString("it-IT"
 function ordCompraHTML(r){
   const P=pubState(); const f=r.filters||{};
   if(!(f.regionIds||[]).length&&!(f.zoneIds||[]).length) return '<div class="banner mini">Per comprare la lista scegli almeno una regione e rifai il conteggio.</div>';
-  const off=P.ordAttivo===false;
-  return '<div class="panel stack" style="box-shadow:none;border:1px solid var(--line)"><h3 style="margin:0">Compra questa lista</h3>'+(off?'<div class="banner mini">Per creare il preventivo servono il token di login dell\'Arricchitore (TARGETMAIL_JWT) e il tuo id cliente (TARGETMAIL_USER_ID) su Railway.</div>':'')+'<div class="mini muted">Il preventivo è gratis: l\'Arricchitore ricalcola quante aziende sono acquistabili e il prezzo. Paghi solo aprendo il link di acquisto.</div>'
+  const man=P.ordAttivo===false, off=false;
+  return '<div class="panel stack" style="box-shadow:none;border:1px solid var(--line)"><h3 style="margin:0">Compra questa lista</h3><div class="mini muted">'+(man?'Ponte prepara la richiesta con filtri e requisiti: la copi e la mandi all\'Arricchitore, che la finalizza a mano. Quando la paghi, segna qui l\'importo.':'Il preventivo è gratis: l\'Arricchitore ricalcola quante aziende sono acquistabili e il prezzo. Paghi solo aprendo il link di acquisto.')+'</div>'
     +'<div class="adm-row"><select id="ordProd" style="width:auto">'+ORD_PROD.map(([k,l])=>'<option value="'+k+'"'+(k==="verified"?' selected':'')+'>'+esc(l)+'</option>').join("")+'</select><input id="ordDescr" maxlength="200" value="'+esc(r.name||pubFiltTxt(f))+'" placeholder="Descrizione della lista" style="flex:1;min-width:200px"></div>'
     +'<div class="stack" style="gap:6px"><div class="lbl">Requisiti da finalizzare a mano con l\'Arricchitore <span class="muted mini">(il filtro automatico non li gestisce: finiscono nella descrizione del preventivo)</span></div>'
     +'<div class="facts">'+ORD_TIPI.map(t=>'<label class="mini" style="display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" data-ordtipo value="'+esc(t)+'">'+esc(t)+'</label>').join("")+'</div>'
     +'<div class="adm-row"><label class="lbl">Dipendenti da <input id="ordDipDa" inputmode="numeric" style="width:90px"></label><label class="lbl">a <input id="ordDipA" inputmode="numeric" style="width:90px"></label>'
     +'<label class="lbl">Fatturato da (mila €) <input id="ordFatDa" inputmode="numeric" style="width:100px"></label><label class="lbl">a <input id="ordFatA" inputmode="numeric" style="width:100px"></label></div></div>'
-    +'<div><button class="btn pri" id="ordGo"'+(P.ordBusy||off?' disabled':'')+'>'+(P.ordBusy==="new"?'Creo il preventivo…':'Crea il preventivo')+'</button></div></div>';
+    +'<div><button class="btn pri" id="ordGo"'+(P.ordBusy||off?' disabled':'')+'>'+(P.ordBusy==="new"?'Preparo…':man?'Prepara la richiesta':'Crea il preventivo')+'</button></div></div>';
 }
+function ordCopia(o){ const t=o.testo||o.descr||""; (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Richiesta copiata: incollala nella mail all\'Arricchitore")).catch(()=>toast("Copia non riuscita: seleziona il testo della richiesta")); }
 function ordStato(o){
+  if(o.manuale&&!o.pagato) return ['Da finalizzare a mano · richiesta pronta','s-ric'];
+  if(o.manuale) return ['Comprata (a mano) · importa il file da Importa contatti','s-demo'];
   if(o.importato) return ['Importata il '+fmtDT(o.importato),'s-demo'];
   if(o.pronto) return ['Pagata · file pronto','s-demo'];
   if(o.pagato) return ['Pagata · file in preparazione','s-int'];
@@ -3656,9 +3659,11 @@ function ordiniHTML(){
   const P=pubState(); const L=P.ordini||[]; if(!L.length) return '';
   return '<div class="panel stack"><div class="sec-t"><h2>Liste comprate e preventivi</h2><span class="mini muted">controlla l\'ordine dopo il pagamento: il file arriva quando è pronto</span></div><div class="list">'
     +L.map(o=>{ const [st,cl]=ordStato(o); const b=P.ordBusy===String(o.id);
-      return '<div class="item" style="grid-template-columns:1fr auto;align-items:center"><span><span class="nm">'+esc(o.targetDescription||o.descr||("Preventivo "+o.id))+'</span><span class="sub" style="display:block"><span class="pill '+cl+'">'+esc(st)+'</span> '+esc(((ORD_PROD.find(x=>x[0]===(o.dataProductCode||o.prodotto))||[])[1])||"")+' · '+(o.contactsCount!=null?Number(o.contactsCount).toLocaleString("it-IT")+' aziende · ':'')+ordEuro(o.subtotal)+' + IVA · creato '+esc(fmtDT(o.creato))+(ordExtraTxt(o.extra)?'<br><span class="pill s-ric">Da finalizzare a mano</span> '+esc(ordExtraTxt(o.extra)):'')+(o.controllato?' · controllato '+esc(fmtDT(o.controllato)):'')+'</span></span>'
-        +'<span class="facts">'+(!o.pagato?'<button class="btn mini pri" data-ordlink="'+esc(o.id)+'"'+(b?' disabled':'')+'>Apri l\'acquisto</button>':'')
-        +'<button class="btn mini" data-ordstato="'+esc(o.id)+'"'+(b?' disabled':'')+'>'+(b?'…':'Controlla l\'ordine')+'</button>'
+      return '<div class="item" style="grid-template-columns:1fr auto;align-items:center"><span><span class="nm">'+esc(o.targetDescription||o.descr||("Preventivo "+o.id))+'</span><span class="sub" style="display:block"><span class="pill '+cl+'">'+esc(st)+'</span> '+esc(((ORD_PROD.find(x=>x[0]===(o.dataProductCode||o.prodotto))||[])[1])||"")+' · '+(o.contactsCount!=null?Number(o.contactsCount).toLocaleString("it-IT")+' aziende · ':'')+ordEuro(o.subtotal)+' + IVA · creato '+esc(fmtDT(o.creato))+(ordExtraTxt(o.extra)?'<br>'+(o.pagato?'Requisiti: ':'<span class="pill s-ric">Da finalizzare a mano</span> ')+'+esc(ordExtraTxt(o.extra)):'')+(o.controllato?' · controllato '+esc(fmtDT(o.controllato)):'')+'</span></span>'
+        +(o.manuale?'<details class="mini"><summary>Testo della richiesta</summary><pre style="white-space:pre-wrap;margin:4px 0">'+esc(o.testo||"")+'</pre></details>':'')
+        +'<span class="facts">'+(o.manuale?'<button class="btn mini" data-ordcopy="'+esc(o.id)+'">Copia la richiesta</button>'+(!o.pagato?'<input data-ordeur="'+esc(o.id)+'" placeholder="€ pagati" inputmode="decimal" style="width:90px"><input data-ordaz="'+esc(o.id)+'" placeholder="aziende" inputmode="numeric" style="width:80px" value="'+esc(o.contactsCount!=null?o.contactsCount:"")+'"><button class="btn mini pri" data-ordman="'+esc(o.id)+'"'+(b?' disabled':'')+'>Segna comprata</button>':''):'')
+        +(o.manuale?'':(!o.pagato?'<button class="btn mini pri" data-ordlink="'+esc(o.id)+'"'+(b?' disabled':'')+'>Apri l\'acquisto</button>':'')
+        +'<button class="btn mini" data-ordstato="'+esc(o.id)+'"'+(b?' disabled':'')+'>'+(b?'…':'Controlla l\'ordine')+'</button>')
         +(o.pronto?'<button class="btn mini'+(o.importato?'':' pri')+'" data-ordimp="'+esc(o.id)+'"'+(b?' disabled':'')+'>'+(o.importato?'Importa di nuovo':'Scarica e importa')+'</button>':'')+'</span></div>'; }).join("")+'</div></div>';
 }
 async function ordLoad(){ const P=pubState(); try{ const r=await CRM.api("GET","/api/arricchitore/ordini"); P.ordini=r.ordini||[]; P.ordAttivo=r.attivo; }catch(e){} if(route().startsWith("admin")) render(true); }
@@ -3667,7 +3672,7 @@ function wireOrd(){
   if(P.ordini==null&&!P.ordLoading){ P.ordLoading=true; ordLoad(); }
   const go=$("#ordGo"); if(go) go.addEventListener("click",async()=>{
     const r=P.res; if(!r) return; P.ordBusy="new"; render(true);
-    try{ const x=await CRM.api("POST","/api/arricchitore/preventivo",{filters:r.filters,prodotto:$("#ordProd")?$("#ordProd").value:"verified",descr:($("#ordDescr")||{}).value||"",extra:ordExtra(),searchId:r.searchId}); P.ordini=[x.ordine].concat((P.ordini||[]).filter(o=>String(o.id)!==String(x.ordine.id))); toast("Preventivo creato: "+(x.ordine.contactsCount!=null?Number(x.ordine.contactsCount).toLocaleString("it-IT")+" aziende, ":"")+ordEuro(x.ordine.subtotal)+" + IVA"); }
+    try{ const x=await CRM.api("POST","/api/arricchitore/preventivo",{filters:r.filters,prodotto:$("#ordProd")?$("#ordProd").value:"verified",descr:($("#ordDescr")||{}).value||"",extra:ordExtra(),searchId:r.searchId,conteggio:r.totalCompanies!=null?r.totalCompanies:r.total}); P.ordini=[x.ordine].concat((P.ordini||[]).filter(o=>String(o.id)!==String(x.ordine.id))); if(x.ordine.manuale){ ordCopia(x.ordine); } else toast("Preventivo creato: "+(x.ordine.contactsCount!=null?Number(x.ordine.contactsCount).toLocaleString("it-IT")+" aziende, ":"")+ordEuro(x.ordine.subtotal)+" + IVA"); }
     catch(e){ toast(e.message); }
     P.ordBusy=""; render(true);
   });
@@ -3680,6 +3685,15 @@ function wireOrd(){
   app.querySelectorAll("[data-ordstato]").forEach(b=>b.addEventListener("click",async()=>{
     const id=b.dataset.ordstato; P.ordBusy=id; render(true);
     try{ const x=await CRM.api("POST","/api/arricchitore/ordini/"+encodeURIComponent(id)+"/stato"); P.ordini=(P.ordini||[]).map(o=>String(o.id)===id?x.ordine:o); toast(ordStato(x.ordine)[0]); }
+    catch(e){ toast(e.message); }
+    P.ordBusy=""; render(true);
+  }));
+  app.querySelectorAll("[data-ordcopy]").forEach(b=>b.addEventListener("click",()=>{ const o=(P.ordini||[]).find(o=>String(o.id)===b.dataset.ordcopy); if(o) ordCopia(o); }));
+  app.querySelectorAll("[data-ordman]").forEach(b=>b.addEventListener("click",async()=>{
+    const id=b.dataset.ordman, eur=(app.querySelector('[data-ordeur="'+id+'"]')||{}).value||"", az=(app.querySelector('[data-ordaz="'+id+'"]')||{}).value||"";
+    if(!String(eur).trim()){ toast("Scrivi quanto hai pagato"); return; }
+    P.ordBusy=id; render(true);
+    try{ const x=await CRM.api("POST","/api/arricchitore/ordini/"+encodeURIComponent(id)+"/manuale",{euro:eur,aziende:az}); P.ordini=(P.ordini||[]).map(o=>String(o.id)===id?x.ordine:o); toast("Segnata come comprata: la spesa è in Uso AI e crediti"); }
     catch(e){ toast(e.message); }
     P.ordBusy=""; render(true);
   }));
