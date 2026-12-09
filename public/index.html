@@ -501,7 +501,7 @@ function campOf(aid){
 function sidC(c){ return c.id+"@"+campOf(c.aid); }
 function sidA(aid){ return aid+"@"+campOf(aid); }
 function campKeys(){ const ks=new Set(campagne().map(slugC)); for(const L of (S.assignAll||new Map()).values()) for(const a of L) ks.add(slugOf(a.camp)); ks.add("generale"); return [...ks]; }
-function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return L.length>0&&!L.some(a=>a.uid===S.uid); }
+function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return !L.some(a=>a.uid===S.uid); } // l'SDR vede solo le aziende assegnate a sé (niente libere, niente dei colleghi)
 // viste per chi guarda: per ogni azienda la campagna "di contesto" (la mia, o quella scelta dall'admin)
 function derive(){
   if(!S.assignRaw) return;
@@ -742,12 +742,13 @@ function regOpts(list){ return '<option value="">Tutte le regioni</option>'+regs
 
 function renderAziende(){
   const F=S.fa;
+  if(!S.isOwner&&F.own&&F.own!=="mine") F.own="";
   if(!$("#azview")){
     let h='<div class="stack" id="azview"><div class="toolbar"><h1>Aziende</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.canWrite?'<button class="btn pri" id="newAzBtn">+ Nuova azienda</button>':'')+'</div>';
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option><option value="in">In lavorazione</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
-    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option><option value="free">Libere (non assegnate)</option>'+(S.isOwner?'<option value="shared">Condivise (più SDR o campagne)</option>':'')+''+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
+    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option>'+(S.isOwner?'<option value="free">Libere (non assegnate)</option><option value="shared">Condivise (più SDR o campagne)</option>':'')+''+(S.isOwner?(S.team||[]):[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
     if(S.isOwner) h+='<select id="campF" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campKeys().map(k=>'<option value="'+esc(k)+'"'+(S.campFilter===k?' selected':'')+'>'+esc(campName(k))+'</option>').join("")+'</select>';
     h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
     if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
@@ -1874,12 +1875,12 @@ async function buildList(adjust,extra){
   if(mine&&adjust){ keep=mine.aziende.slice(); const worked=keep.filter(a=>workedOn(a,day)); const rest=keep.filter(a=>!workedOn(a,day)); keep=worked.concat(rest).slice(0,Math.max(n,worked.length)); }
   if(!mine){ // riporta le aziende non lavorate della lista precedente
     const prev=[...S.oggiAll().values()].filter(l=>l.uid===S.uid&&l.day<day).sort((x,y)=>y.day.localeCompare(x.day))[0];
-    if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)&&(!ownerOf(aid)||ownerOf(aid)===S.uid)).slice(0,n);
+    if(prev) keep=prev.aziende.filter(aid=>stA(aid)==="nuovo"&&!taken.has(aid)&&(S.isOwner?(!ownerOf(aid)||ownerOf(aid)===S.uid):!hiddenForMe(aid))).slice(0,n);
   }
   const used=new Set([...keep,...taken]);
   // aziende pianificate per un giorno futuro restano fuori finché non arriva quel giorno
   const planOf=aid=>{ const a=S.assign&&S.assign.get(aid); return a&&a.uid===S.uid&&a.giorno?a:null; };
-  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid)&&!(planOf(a.aid)&&planOf(a.aid).giorno>day));
+  const fresh=S.azList.filter(a=>!used.has(a.aid)&&stA(a.aid)==="nuovo"&&(S.isOwner?(!ownerOf(a.aid)||ownerOf(a.aid)===S.uid):!hiddenForMe(a.aid))&&!(planOf(a.aid)&&planOf(a.aid).giorno>day));
   const mineFirst=a=>{ const p=planOf(a.aid); return p?(p.momento==="pomeriggio"?1:0):ownerOf(a.aid)===S.uid?2:3; }, telFirst=a=>a.contacts.some(c=>c.tel)?0:1;
   const prioFirst=a=>azPrio(a)?0:1;
   fresh.sort((x,y)=>mineFirst(x)-mineFirst(y)||telFirst(x)-telFirst(y)||prioFirst(x)-prioFirst(y));
