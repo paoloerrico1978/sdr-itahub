@@ -226,6 +226,16 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
       return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
     }
+    // ?imp=1: task del file importato con SDR del task e SDR/campagne dell'azienda (per trovare task finiti all'SDR sbagliato)
+    if (req.query.imp) {
+      const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric_%' OR id LIKE 'impaz_%')");
+      const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted");
+      const { rows: st } = await pool.query("SELECT id FROM docs WHERE col='stato' AND NOT deleted");
+      const byAid = new Map(); for (const r of as) { const aid = r.id.split("@")[0]; if (!byAid.has(aid)) byAid.set(aid, []); byAid.get(aid).push({ uid: r.data.uid, camp: r.data.campagna || r.id.split("@")[1] || "" }); }
+      const out = tk.map(t => { const c = items.find(x => x.id === t.data.cid) || {}; const aid = t.data.aid || c.aid;
+        return { id: t.id, by: t.data.by, da: t.data.assegnatoDa, fatto: !!t.data.fatto, aid, az: (items.find(x => x.aid === aid) || {}).az, ass: byAid.get(aid) || [], stati: st.map(r => r.id).filter(i => i === t.data.cid || i.startsWith(t.data.cid + "@")) }; });
+      return res.json({ out });
+    }
     // ?az=nome azienda: assegnazione, piani Oggi e task di quell'azienda
     const qa = String(req.query.az || "").trim().toLowerCase();
     if (qa.length >= 3) {
