@@ -127,7 +127,10 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: us } = await pool.query("SELECT id,name,username,attio_email,role FROM users WHERE active");
     const uidByEmail = new Map(); const uidByName = new Map();
     us.forEach(u => { uidByEmail.set(u.username.toLowerCase(), "u" + u.id); if (u.attio_email) uidByEmail.set(u.attio_email.toLowerCase(), "u" + u.id); uidByName.set(u.name.trim().toLowerCase(), "u" + u.id); });
-    const findUid = (email, name) => (email && uidByEmail.get(String(email).toLowerCase())) || (name && uidByName.get(String(name).trim().toLowerCase())) || null;
+    // stessa persona con un altro dominio (es. nome.cognome@advision.it su Attio, @positivegroup.com su Ponte): vale la parte prima di @ se è di una sola persona
+    const uidByLocal = new Map(); us.forEach(u => [u.username, u.attio_email].filter(Boolean).forEach(e => { const l = String(e).toLowerCase().split("@")[0]; const was = uidByLocal.get(l); uidByLocal.set(l, was && was !== "u" + u.id ? "?" : "u" + u.id); }));
+    const byLocal = e => { const v = uidByLocal.get(String(e).toLowerCase().split("@")[0]); return v && v !== "?" ? v : null; };
+    const findUid = (email, name) => (email && (uidByEmail.get(String(email).toLowerCase()) || byLocal(email))) || (name && uidByName.get(String(name).trim().toLowerCase())) || null;
     const contacts = await allContacts();
     const aidByDomain = new Map(), aidByName = new Map(), cidByEmail = new Map();
     contacts.forEach(c => { const d = domainOf(c.web); if (d) aidByDomain.set(d, c.aid); if (c.az) aidByName.set(c.az.trim().toLowerCase(), c.aid); if (c.em) cidByEmail.set(c.em.toLowerCase(), c); });
