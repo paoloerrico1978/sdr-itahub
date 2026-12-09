@@ -942,7 +942,7 @@ function anagPanel(kind,o,key,title,viewHtml){
   let h='<div class="panel stack" id="anag"><div class="sec-t"><h2>'+esc(title)+'</h2>'+(S.canWrite&&!on?'<button class="btn mini" id="anagEdit">✏️ Modifica</button>':'')+'</div>';
   if(!on){
     const cx=customOf(kind,o);
-    h+='<dl class="f">'+viewHtml+cx.map(([l,v])=>field(l,v,/^https?:\/\//i.test(v)?safeUrl(v):"")).join("")+'</dl>';
+    h+='<dl class="f">'+viewHtml+cx.map(([l,v])=>field(l,v,/^https?:\/\//i.test(v)?safeUrl(v):/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)?mailHref(v):"")).join("")+'</dl>';
     if(o.mod) h+='<div class="mini muted">Modificato il '+esc(fmtDT(o.mod))+(o.modBy?' da '+esc(whoFull(o.modBy)):'')+'</div>';
     return h+'</div>';
   }
@@ -1189,7 +1189,7 @@ function renderContatto(id){
   h+=moreBox("c-dati","Anagrafica",anagPanel("c",c,"c-"+c.id,"Anagrafica",""
     +field("Nome",c.n)+field("Cognome",c.c)+field("Ruolo",c.t)+field("Seniority",c.sen)+field("Reparto",[c.dep,c.sub].filter(Boolean).join(" · "))
     +field("Azienda",c.az)+field("Settore",c.set)+field("Dipendenti",c.dip!=null?String(c.dip):"")
-    +field("Cellulare",c.tel)+field("Email",c.em,c.em?("mailto:"+c.em):"")+field("Città",c.cit)+field("Zona",c.ind)+field("Regione",c.reg)
+    +field("Cellulare",c.tel)+field("Email",c.em,c.em?mailHref(c.em):"")+field("Città",c.cit)+field("Zona",c.ind)+field("Regione",c.reg)
     +field("LinkedIn",c.li?c.li.replace(/^https?:\/\/(www\.)?/,""):"",safeUrl(c.li))
     +field("Sito web",c.web?c.web.replace(/^https?:\/\//,""):"",safeUrl(c.web))));
   h+='</div>';
@@ -2124,6 +2124,10 @@ function mailHref(to,subj){
   const me=S.me&&S.me.username&&/@/.test(S.me.username)?"&authuser="+encodeURIComponent(S.me.username):"";
   return "https://mail.google.com/mail/?view=cm&fs=1&to="+encodeURIComponent(to)+(subj?"&su="+encodeURIComponent(subj):"")+me;
 }
+// ogni link email apre Gmail con un messaggio nuovo già indirizzato (sul telefono resta l'app di posta)
+document.addEventListener("click",e=>{ const l=e.target.closest&&e.target.closest('a[href^="mailto:"]'); if(!l||/Android|iPhone|iPad/.test(navigator.userAgent)) return;
+  const u=l.getAttribute("href").slice(7), [to,q]=u.split("?"), su=new URLSearchParams(q||"").get("subject")||"", body=new URLSearchParams(q||"").get("body")||"";
+  e.preventDefault(); window.open(mailHref(decodeURIComponent(to),su)+(body?"&body="+encodeURIComponent(body):""),"_blank","noopener"); },true);
 function mailLink(to,subj,label){ return '<a class="btn mini" href="'+esc(mailHref(to,subj))+'" target="_blank" rel="noopener">✉ '+esc(label||to)+'</a>'; }
 // contesto del task: chi è, numeri da chiamare, email, azienda, pre-qualifica, ultime note
 function taskCtxHTML(t,c,a){
