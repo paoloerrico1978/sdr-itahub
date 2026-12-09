@@ -531,6 +531,58 @@ app.post("/api/contacts", needUser, wrap(async (req, res) => {
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
 
+// Contatto aziendale (richiesta utente 2026-12-09): per ogni azienda col fisso c'è un contatto "Contatto aziendale"
+// con quel numero, così il fisso si lavora come un contatto (esiti, note, task). Se il fisso cambia, il numero si aggiorna.
+// Prima volta: backup dei blocchi contatti in docs_backup_fisso_20261209.
+const telNorm = v => String(v || "").replace(/\D/g, "").replace(/^(0039|39)(?=\d{8,})/, "");
+let fissoBusy = false;
+async function syncFissoContatti() {
+  if (fissoBusy) return; fissoBusy = true;
+  const client = await pool.connect();
+  try {
+    const { rows: az } = await client.query("SELECT id,data->>'fisso' AS f FROM docs WHERE col='aziende' AND NOT deleted AND id NOT LIKE '%@%' AND COALESCE(data->>'fisso','')<>''");
+    if (!az.length) return;
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    const byAid = new Map(); let maxC = 0;
+    for (const bl of blocks) for (const x of (bl.data.items || [])) { maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); if (!byAid.has(x.aid)) byAid.set(x.aid, []); byAid.get(x.aid).push({ x, bl }); }
+    const add = [], changed = new Set();
+    for (const r of az) {
+      const L = byAid.get(r.id); if (!L || !L.length) continue; // azienda senza contatti in Ponte
+      const f = String(r.f).slice(0, 40), fn = telNorm(f); if (fn.length < 6) continue;
+      const own = L.find(o => o.x.fissoAz);
+      if (own) { if (telNorm(own.x.tel) !== fn) { own.x.tel = f; changed.add(own.bl.id); } continue; }
+      if (L.some(o => !o.x.segnaposto && telNorm(o.x.tel) === fn)) continue; // un contatto ha già quel numero
+      const base = (L.find(o => !o.x.segnaposto) || L[0]).x; const c = { n: "Contatto aziendale", t: "Telefono fisso (centralino)", tel: f, fissoAz: true };
+      for (const k of ["az", "set", "web", "lia", "cit", "ind", "reg", "dip", "ax"]) if (base[k] != null && base[k] !== "") c[k] = base[k];
+      c.aid = r.id; c.id = "c" + String(++maxC).padStart(4, "0"); c.creato = new Date().toISOString(); c.fonte = "fisso";
+      add.push(c);
+    }
+    if (!add.length && !changed.size) { await client.query("ROLLBACK"); return; }
+    const { rows: m } = await client.query("SELECT 1 FROM meta WHERE key='fix_fisso_backup_20261209'");
+    if (!m.length) {
+      await client.query("CREATE TABLE IF NOT EXISTS docs_backup_fisso_20261209 AS SELECT * FROM docs WHERE false");
+      await client.query("INSERT INTO docs_backup_fisso_20261209 SELECT * FROM docs WHERE col IN ('contatti','aziende') AND NOT deleted");
+      await client.query("INSERT INTO meta(key,value) VALUES('fix_fisso_backup_20261209',$1)", [new Date().toISOString()]);
+    }
+    for (const bl of blocks) if (changed.has(bl.id)) await putDoc("contatti", bl.id, { items: bl.data.items, n: bl.data.items.length }, client);
+    let last = blocks[blocks.length - 1], nb = blocks.length;
+    let items = last && !changed.has(last.id) ? (last.data.items || []).slice() : (last ? last.data.items.slice() : []);
+    let lastId = last ? last.id : null;
+    for (const c of add) {
+      if (!lastId || items.length >= 100) { if (lastId) await putDoc("contatti", lastId, { items, n: items.length }, client); lastId = "b" + String(nb++).padStart(2, "0"); items = []; }
+      items.push(c);
+    }
+    if (lastId) await putDoc("contatti", lastId, { items, n: items.length }, client);
+    await client.query("COMMIT");
+    console.log("syncFissoContatti: aggiunti", add.length, "aggiornati", changed.size);
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); console.error("syncFissoContatti", e.message); }
+  finally { client.release(); fissoBusy = false; }
+}
+setInterval(() => syncFissoContatti(), 2 * 60000);
+setTimeout(() => syncFissoContatti(), 20000);
+
 // Nuova azienda a mano (SDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
 // si salva un segnaposto nascosto che porta i dati dell'azienda.
 // Esito automatico (scelta utente 2026-12-06): chiamata dal telefono a un contatto, uscente, sotto i 10 secondi,

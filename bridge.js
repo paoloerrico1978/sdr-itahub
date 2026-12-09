@@ -38,7 +38,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     return { local_id: aid, attio_id: await link("company", aid), name: c.az || "Senza azienda", domain: domainOf(c.web) || null };
   }
   async function personRef(c) {
-    if (!c) return null;
+    if (!c || c.fissoAz) return null; // il "Contatto aziendale" (fisso) non diventa una persona su Attio
     return { local_id: c.id, attio_id: await link("person", c.id), first_name: c.n || "", last_name: c.c || "", email: c.em || null, phone: c.tel || null, job_title: c.t || null, linkedin: c.li || null };
   }
 
@@ -53,7 +53,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
         c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
         ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
-      const out = Object.assign(base, { company: await companyRef(c.aid, byAid), person: await personRef(c), note: { parent: "person", title, content, at: ev.at } });
+      const out = Object.assign(base, { company: await companyRef(c.aid, byAid), person: await personRef(c), note: { parent: c.fissoAz ? "company" : "person", title: c.fissoAz ? title + " · Contatto aziendale (fisso)" : title, content, at: ev.at } });
       if (ev.esito === "ric" && ev.richiamo) out.task = { local_id: "ric_" + job.id, attio_id: await link("task", "ric_" + job.id), content: "Richiamare " + ((c.n || "") + " " + (c.c || "")).trim() + " · " + (c.az || "") + (ev.nota ? " · " + ev.nota.replace(/\s+/g, " ").slice(0, 300) : ""), deadline_at: romeToISO(ev.richiamo, "09:00"), assignee_email: sdr.attio_email, link_to: ["company", "person"] };
       return out;
     }
@@ -68,7 +68,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const extra = [t.chi, t.tel ? "tel " + t.tel : "", t.em].filter(Boolean).join(" · ");
       const content = (t.campagna ? "[" + t.campagna + "] " : "") + t.testo + (t.ora || !t.momento ? "" : " (" + t.momento + ")") + (extra ? " · " + extra : "");
       return Object.assign(base, { company: t.aid ? await companyRef(t.aid, byAid) : (c ? await companyRef(c.aid, byAid) : null), person: await personRef(c),
-        task: { local_id: p.tid, attio_id: await link("task", p.tid), content, deadline_at: romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), assignee_email: sdr.attio_email, done: !!t.fatto, link_to: ["company", "person"] } });
+        task: { local_id: p.tid, attio_id: await link("task", p.tid), content, deadline_at: romeToISO(t.giorno, t.ora || (t.momento === "pomeriggio" ? "14:00" : "09:00")), assignee_email: sdr.attio_email, done: !!t.fatto, link_to: c && !c.fissoAz ? ["company", "person"] : ["company"] } });
     }
     if (job.kind === "demo_esito") {
       const L = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
