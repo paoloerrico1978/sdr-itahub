@@ -1892,7 +1892,7 @@ migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMulti
   if ((await pool.query("SELECT 1 FROM meta WHERE key='backup_pre_reimport_20261205'")).rows[0]) return;
   await pool.query("CREATE TABLE IF NOT EXISTS docs_backup_20261205 AS SELECT * FROM docs");
   await pool.query("INSERT INTO meta(key,value) VALUES('backup_pre_reimport_20261205',$1)", [JSON.stringify({ at: new Date().toISOString() })]);
-  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => resetImportati("fix_reset_importati_20261209", "20261209")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
