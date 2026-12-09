@@ -281,6 +281,37 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const accenti = ((await pool.query("SELECT value FROM meta WHERE key='fix_accenti_20261204'")).rows[0] || {}).value || null;
     res.json({ generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
+  // Sposta un'azienda da (campagna, SDR) a (campagna, SDR): assegnazione, stato dei contatti e dell'azienda, task aperti. ?prova=1 non scrive.
+  app.post("/api/bridge/sposta", auth, wrap(async (req, res) => {
+    const b = req.body || {}, aid = String(b.aid || ""), slug = n => String(n || "Generale").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "generale";
+    if (!/^a\d{4,}$/.test(aid) || !/^u\d+$/.test(b.daUid || "") || !/^u\d+$/.test(b.aUid || "")) return res.status(400).json({ error: "parametri" });
+    const da = slug(b.daCamp) + ":" + b.daUid, a = slug(b.aCamp) + ":" + b.aUid, prova = !!req.query.prova, log = [];
+    const { rows: bl } = await pool.query("SELECT data FROM docs WHERE col='contatti' AND NOT deleted"); const cids = []; bl.forEach(x => (x.data.items || []).forEach(c => { if (c.aid === aid) cids.push(c.id); }));
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const delDoc = (col, id) => client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND id=$2 AND NOT deleted", [col, id]);
+      const get = async (col, id) => (await client.query("SELECT data FROM docs WHERE col=$1 AND id=$2 AND NOT deleted", [col, id])).rows[0];
+      const backup = {};
+      const as = await get("assegna", aid + "@" + da);
+      if (!as) throw Object.assign(new Error("Assegnazione " + aid + "@" + da + " non trovata"), { status: 404 });
+      backup["assegna/" + aid + "@" + da] = as.data;
+      log.push("assegna " + aid + "@" + da + " -> " + aid + "@" + a);
+      if (!prova) { await putDoc("assegna", aid + "@" + a, Object.assign({}, as.data, { uid: b.aUid, camp: a, campagna: b.aCamp, at: new Date().toISOString(), by: "fix" }), client); await delDoc("assegna", aid + "@" + da); }
+      for (const [col, id] of [["aziende", aid], ...cids.map(c => ["stato", c])]) {
+        const d = await get(col, id + "@" + da); if (!d) continue; backup[col + "/" + id + "@" + da] = d.data;
+        if (await get(col, id + "@" + a)) { log.push("SALTATO " + col + " " + id + "@" + a + " esiste già"); continue; }
+        log.push(col + " " + id + "@" + da + " -> @" + a);
+        if (!prova) { await putDoc(col, id + "@" + a, Object.assign({}, d.data, d.data.camp != null ? { camp: a } : {}, d.data.uid != null ? { uid: b.aUid } : {}), client); await delDoc(col, id + "@" + da); }
+      }
+      const { rows: tk } = await client.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND (data->>'aid'=$2 OR data->>'cid' = ANY($3))", [b.daUid, aid, cids]);
+      for (const t of tk) { if (t.data.fatto) continue; backup["task/" + t.id] = t.data; log.push("task " + t.id + " " + b.daUid + " -> " + b.aUid);
+        if (!prova) await putDoc("task", t.id, Object.assign({}, t.data, { by: b.aUid, campagna: b.aCamp }), client); }
+      if (!prova) await client.query("INSERT INTO meta(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2", ["fix_sposta_" + aid + "_" + Date.now(), JSON.stringify(backup)]);
+      await client.query(prova ? "ROLLBACK" : "COMMIT");
+    } catch (e) { await client.query("ROLLBACK").catch(() => {}); return res.status(e.status || 500).json({ error: e.message, log }); } finally { client.release(); }
+    res.json({ ok: true, prova, cids, log });
+  }));
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");
     const { rows: m } = await pool.query("SELECT key,value FROM meta WHERE key LIKE 'bridge_%'");
