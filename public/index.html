@@ -2413,7 +2413,8 @@ async function quickSave(c,a,k,nota){
     if(k!=="nota"){ ev.esito=k; if(k==="ric"){ ev.richiamo=Q.ric; if(Q.ricOra) ev.richiamoOra=Q.ricOra; } }
     if(nota) ev.nota=nota.slice(0,4000);
     await writeStato(c,ev,prev=>{ if(k==="nota") return prev.ultimo?{}:{ultimo:now,by:S.uid||null}; const x={esito:k,tentativi:(prev.tentativi||0)+1,ultimo:now,by:S.uid||null,richiamo:k==="ric"?Q.ric:""}; if(k==="no"&&camp) x.noCamp=Object.assign({},prev.noCamp||{},{[camp]:today()}); return x; });
-    if(k==="ric") await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,ora:Q.ricOra||"",momento:Q.ricOra&&Q.ricOra>="13:00"?"pomeriggio":"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true});
+    const nt=k==="ric"?await newTask({tipo:"richiama",testo:"Richiamare "+nome(c)+(c.az?" · "+c.az:""),giorno:Q.ric,ora:Q.ricOra||"",momento:Q.ricOra&&Q.ricOra>="13:00"?"pomeriggio":"mattina",campagna:camp,aid:c.aid,cid:c.id,noAttio:true}):"";
+    if(k!=="nota") await closeOldRic(c.id,nt); // il nuovo esito supera i richiami aperti di prima (anche quelli del file)
     S.qk={cid:"",mode:"",ric:"",nota:""}; saving=false;
     // aperta dal piano per richiamare questo contatto: l'esito chiude il task
     const rt=route(); const ptid=rt.startsWith("a-")?rt.split("/")[1]:null; const pt=ptid?allTasks().get(ptid):null;

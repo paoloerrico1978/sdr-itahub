@@ -1762,6 +1762,25 @@ async function fixTaskDenise(key = "fix_task_import_denise_20261204") {
 }
 
 // Task del file importato superati: se dopo l'import il contatto ha avuto un nuovo esito di chiamata, il richiamo del file si chiude
+// Richiami superati (9/12): l'esito dato dai tasti rapidi non chiudeva i richiami aperti del contatto.
+// Per ogni contatto: i richiami aperti creati prima dell'ultimo esito di chiamata si chiudono; di quelli creati dopo resta solo il più recente.
+async function fixRicSuperati(key = "fix_ric_superati_20261209") {
+  if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
+  const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'cid','')<>'' AND (data->>'tipo'='richiama' OR id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%')");
+  const byCid = new Map(); for (const t of rows) { const k = t.data.cid + "|" + (t.data.by || ""); if (!byCid.has(k)) byCid.set(k, []); byCid.get(k).push(t); }
+  const now = new Date().toISOString(), chiusi = [];
+  for (const [k, ts] of byCid) {
+    const [cid, by] = k.split("|");
+    const { rows: st } = await pool.query("SELECT data FROM docs WHERE col='stato' AND NOT deleted AND (id=$1 OR id LIKE $2)", [cid, cid + "@%"]);
+    let last = ""; for (const r of st) for (const e of (r.data.storico || [])) if (e.tipo === "chiamata" && e.esito && !e.imp && (!by || e.by === by) && e.at > last) last = e.at;
+    if (!last) continue;
+    const dopo = ts.filter(t => (t.data.creato || "") > last).sort((a, b) => String(b.data.creato).localeCompare(String(a.data.creato)));
+    const tieni = dopo[0] ? dopo[0].id : null;
+    for (const t of ts) if (t.id !== tieni) { await putDoc("task", t.id, Object.assign({}, t.data, { fatto: true, fattoAt: now, fattoDa: by || null, chiusoAuto: "superato dall'esito del " + last }), null); chiusi.push(t.id); }
+  }
+  await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: now, n: chiusi.length, chiusi })]);
+  console.log("richiami superati chiusi: " + chiusi.length);
+}
 async function fixImpSuperati(key = "fix_imp_superati_20261204") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
   const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%') AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'cid','')<>''");
@@ -1892,7 +1911,7 @@ migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMulti
   if ((await pool.query("SELECT 1 FROM meta WHERE key='backup_pre_reimport_20261205'")).rows[0]) return;
   await pool.query("CREATE TABLE IF NOT EXISTS docs_backup_20261205 AS SELECT * FROM docs");
   await pool.query("INSERT INTO meta(key,value) VALUES('backup_pre_reimport_20261205',$1)", [JSON.stringify({ at: new Date().toISOString() })]);
-  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => resetImportati("fix_reset_importati_20261209", "20261209")).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => resetImportati("fix_reset_importati_20261209", "20261209")).then(() => fixRicSuperati()).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });
