@@ -1537,7 +1537,7 @@ function meseLab(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m-1
 function caricaCallG(mese){
   S.callG=S.callG||{}; S.callGAt=S.callGAt||{};
   if(S.callGAt[mese]&&Date.now()-S.callGAt[mese]<60000) return; S.callGAt[mese]=Date.now();
-  CRM.api("GET","/api/calllog/giorni?mese="+mese).then(x=>{ S.callG[mese]={devs:x.devs||[],days:x.days||{}}; if(route()==="risultati") renderRisultati(); else if(route()==="report/giorni") renderRepGiorni(); }).catch(()=>{});
+  CRM.api("GET","/api/calllog/giorni?mese="+mese).then(x=>{ S.callG[mese]={devs:x.devs||[],days:x.days||{}}; if(route()==="risultati") renderRisultati(); else if(route()==="report/giorni") renderRepGiorni(); else if(route()==="report/pivot") renderRepPivot(); }).catch(()=>{});
 }
 const CALL_DEF="chiamate fatte = uscenti, risposte, di almeno 2 secondi, una per numero al giorno (dall'app Ponte sul telefono)";
 function demoDateHTML(d){
@@ -1834,16 +1834,17 @@ function wireRis(){
 // Report › SDR giorno per giorno (richiesta utente 2026-12-09): statistiche giornaliere degli SDR con focus mensile.
 // Regole: la chiamata conta solo con l'esito, esiti unici per persona nel giorno (allEvents), dati di test esclusi.
 const RG_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
-function rgStats(mese){
-  const inM=d=>!!d&&d.slice(0,7)===mese; const out=new Map(); // uid -> day -> stats
+function rgStats(mese,to){ // un mese ("yyyy-mm") oppure un periodo (dal, al)
+  const from=to?mese:mese+"-01", end=to||mese+"-31"; const inM=d=>!!d&&d>=from&&d<=end; const out=new Map(); // uid -> day -> stats
   const get=(u,d)=>{ if(!out.has(u)) out.set(u,new Map()); const m=out.get(u); if(!m.has(d)) m.set(d,{call:0,risp:0,demo:0,ric:0,no:0,azs:new Set(),tk:0,first:"",last:""}); return m.get(d); };
   for(const e of allEvents()){ if(!e.at||!e.by) continue; const d=dayOf(e.at); if(!inM(d)) continue;
     const x=get(e.by,d); const aid=e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id; if(aid) x.azs.add(aid);
     if(!isCall(e)) continue; x.call++; if(!x.first||e.at<x.first) x.first=e.at; if(!x.last||e.at>x.last) x.last=e.at;
     if(e.kind==="c"&&e.esito){ if(!NO_RISP.includes(e.esito)) x.risp++; if(e.esito==="demo"||e.esito==="app") x.demo++; if(e.esito==="ric") x.ric++; if(e.esito==="no") x.no++; } }
   for(const [,t] of allTasks()) if(t.fatto&&t.fattoAt&&t.by&&inM(dayOf(t.fattoAt))) get(t.by,dayOf(t.fattoAt)).tk++;
-  caricaCallG(mese); const cg=(S.callG||{})[mese]; // chiamate dal registro dell'app (uscenti, risposte, almeno 2 s, numeri in Ponte)
-  if(cg) for(const [u,dd] of Object.entries(cg.days||{})) for(const [d,n] of Object.entries(dd||{})) if(inM(d)) get(u,d).tel=n;
+  const mesi=[]; for(let m=from.slice(0,7);m<=end.slice(0,7)&&mesi.length<24;){ mesi.push(m); const [yy,mm]=m.split("-").map(Number); m=mm===12?(yy+1)+"-01":yy+"-"+String(mm+1).padStart(2,"0"); }
+  for(const mm of mesi){ caricaCallG(mm); const cg=(S.callG||{})[mm]; // chiamate dal registro dell'app (uscenti, risposte, almeno 2 s, numeri in Ponte)
+  if(cg) for(const [u,dd] of Object.entries(cg.days||{})) for(const [d,n] of Object.entries(dd||{})) if(inM(d)) get(u,d).tel=n; }
   for(const m of out.values()) for(const x of m.values()){ x.az=x.azs.size; x.tel=x.tel||0; }
   return out;
 }
@@ -1867,9 +1868,9 @@ function renderRepGiorni(){
   // 2) matrice SDR × giorni per il dato scelto
   const met=R.met, ml=(RG_MET.find(x=>x[0]===met)||RG_MET[0])[1];
   const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; return {html:String(n)}; };
-  const rows2=ids.map(u=>[{html:'<a href="#" data-rgu="'+esc(u)+'">'+esc(nm(u))+'</a>'}].concat(days.map(d=>cell(u,d))).concat([days.reduce((s,d)=>s+v(u,d,met),0)]));
-  const foot2=["Totale"].concat(days.map(d=>ids.reduce((s,u)=>s+v(u,d,met),0))).concat([ids.reduce((s,u)=>s+days.reduce((t,d)=>t+v(u,d,met),0),0)]);
-  h+=repTable("rgmatrice",ml+" giorno per giorno",'tocca un nome per il dettaglio',["SDR"].concat(days.map(d=>(wd(d)?"·":"")+String(+d.slice(8)))).concat(["Mese"]),rows2,foot2);
+  const rows2=days.slice().reverse().map(d=>[(wd(d)?"· ":"")+fmtD(d)].concat(ids.map(u=>cell(u,d))).concat([ids.reduce((s,u)=>s+v(u,d,met),0)]));
+  const foot2=["Mese"].concat(ids.map(u=>days.reduce((s,d)=>s+v(u,d,met),0))).concat([ids.reduce((s,u)=>s+days.reduce((t,d)=>t+v(u,d,met),0),0)]);
+  h+=repTable("rgmatrice",ml+" giorno per giorno",'dal giorno più recente · un SDR per colonna · il dettaglio di un SDR è più sotto',["Giorno"].concat(ids.map(nm)).concat(["Totale"]),rows2,foot2);
   // 3) dettaglio di un SDR, una riga per giorno
   const u=R.uid&&ids.includes(R.uid)?R.uid:ids[0];
   if(u){
@@ -1887,11 +1888,65 @@ function renderRepGiorni(){
   app.querySelectorAll("[data-rgu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.rgu; renderRepGiorni(); const t=$("#rgU"); if(t) t.scrollIntoView({behavior:"smooth"}); }));
   app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-"+b.dataset.csv+"-"+mese,S.repT[b.dataset.csv])));
 }
-const REP_PAGES=[["","Riepilogo del periodo"],["giorni","SDR giorno per giorno"],["testo","Testo del giorno"]];
+// Report › Pivot e filtri (richiesta utente 2026-12-09): periodo, persone e dati a scelta, righe raggruppate per giorno/settimana/mese/SDR
+const PV_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
+function pvWeek(d){ const [y,m,g]=d.split("-").map(Number); const x=new Date(y,m-1,g); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return ymd(x); }
+function renderRepPivot(){
+  const P=S.pv||(S.pv={from:today().slice(0,7)+"-01",to:today(),uids:null,mets:["call","tel","risp","demo"],righe:"sdr",col:"dati",met1:"call"});
+  const st=rgStats(P.from,P.to);
+  const team=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false).map(t=>t.id);
+  const all=[...new Set(team.concat([...st.keys()].filter(u=>{ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; })))]; resolveNames(all);
+  const nm=u=>teamName(u); all.sort((a,b)=>nm(a).localeCompare(nm(b),"it"));
+  const sel=P.uids?all.filter(u=>P.uids.includes(u)):all;
+  const mets=PV_MET.filter(m=>P.mets.includes(m[0]));
+  const keyOf=(u,d)=>P.righe==="giorno"?d:P.righe==="settimana"?pvWeek(d):P.righe==="mese"?d.slice(0,7):u;
+  const labOf=k=>P.righe==="giorno"?fmtD(k):P.righe==="settimana"?"sett. dal "+fmtD(k):P.righe==="mese"?meseLab(k):nm(k);
+  // somma: chiave riga -> colonna -> valore (aziende lavorate contate una volta)
+  const agg=new Map(); const add=(k,c,met,x)=>{ if(!agg.has(k)) agg.set(k,new Map()); const m=agg.get(k); if(met==="az"){ if(!m.has(c+"|az")) m.set(c+"|az",new Set()); x.azs.forEach(a=>m.get(c+"|az").add(a)); } else m.set(c+"|"+met,(m.get(c+"|"+met)||0)+x[met]); };
+  for(const u of sel){ const m=st.get(u); if(!m) continue; for(const [d,x] of m){ const k=keyOf(u,d); if(P.col==="sdr"&&P.righe!=="sdr") add(k,u,P.met1,x); else for(const [mk] of mets) add(k,"_",mk,x); } }
+  const val=(k,c,met)=>{ const m=agg.get(k); if(!m) return 0; const v=m.get(c+"|"+met); return v instanceof Set?v.size:(v||0); };
+  let keys=[...agg.keys()]; if(P.righe==="sdr") keys=sel.filter(u=>agg.has(u)); else keys.sort().reverse();
+  let head, rows, foot;
+  if(P.col==="sdr"&&P.righe!=="sdr"){
+    const ml=(PV_MET.find(x=>x[0]===P.met1)||PV_MET[0])[1];
+    head=[P.righe==="giorno"?"Giorno":P.righe==="settimana"?"Settimana":"Mese"].concat(sel.map(nm)).concat(["Totale"]);
+    rows=keys.map(k=>[labOf(k)].concat(sel.map(u=>val(k,u,P.met1))).concat([sel.reduce((s,u)=>s+val(k,u,P.met1),0)]));
+    foot=["Totale"].concat(sel.map(u=>keys.reduce((s,k)=>s+val(k,u,P.met1),0))).concat([keys.reduce((s,k)=>s+sel.reduce((t,u)=>t+val(k,u,P.met1),0),0)]);
+    head[0]+=" · "+ml;
+  } else {
+    head=[P.righe==="sdr"?"SDR":P.righe==="giorno"?"Giorno":P.righe==="settimana"?"Settimana":"Mese"].concat(mets.map(m=>m[1]));
+    rows=keys.map(k=>[labOf(k)].concat(mets.map(([mk])=>val(k,"_",mk))));
+    foot=["Totale"].concat(mets.map(([mk])=>mk==="az"?"—":keys.reduce((s,k)=>s+val(k,"_",mk),0)));
+  }
+  let h='<div class="stack">'+repNav("pivot");
+  h+='<div class="panel stack"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">dal <input type="date" id="pvFrom" style="width:auto" max="'+today()+'"></label><label class="lbl">al <input type="date" id="pvTo" style="width:auto" max="'+today()+'"></label>'
+    +[["0","Oggi"],["6","7 giorni"],["m","Questo mese"],["pm","Mese scorso"]].map(([k,l])=>'<button class="btn mini" data-pvp="'+k+'">'+l+'</button>').join("")+'</div>'
+    +'<div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Righe <select id="pvRighe" style="width:auto"><option value="sdr">Per SDR</option><option value="giorno">Per giorno</option><option value="settimana">Per settimana</option><option value="mese">Per mese</option></select></label>'
+    +'<label class="lbl">Colonne <select id="pvCol" style="width:auto"><option value="dati">I dati scelti</option><option value="sdr"'+(P.righe==="sdr"?' disabled':'')+'>Gli SDR (un dato)</option></select></label>'
+    +(P.col==="sdr"&&P.righe!=="sdr"?'<label class="lbl">Dato <select id="pvMet1" style="width:auto">'+PV_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label>':'')+'</div>'
+    +'<div><div class="lbl">Persone</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+all.map(u=>'<label class="chk"><input type="checkbox" data-pvu="'+esc(u)+'"'+(sel.includes(u)?' checked':'')+'> '+esc(nm(u))+'</label>').join("")+'</div></div>'
+    +((P.col==="sdr"&&P.righe!=="sdr")?'':'<div><div class="lbl">Dati</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+PV_MET.map(([k,l])=>'<label class="chk"><input type="checkbox" data-pvm="'+k+'"'+(P.mets.includes(k)?' checked':'')+'> '+esc(l)+'</label>').join("")+'</div></div>')
+    +'<div class="mini muted">Chiamate con esito: una persona conta una volta al giorno. Dal telefono: registro dell\'app Android. Aziende lavorate: ognuna conta una volta nella riga.</div></div>';
+  h+=repTable("pivot","Risultato",esc(fmtD(P.from)+" → "+fmtD(P.to))+' · '+sel.length+' persone',head,rows,foot);
+  app.innerHTML=h+'</div>';
+  $("#pvFrom").value=P.from; $("#pvTo").value=P.to; $("#pvRighe").value=P.righe; $("#pvCol").value=P.col; const m1=$("#pvMet1"); if(m1) m1.value=P.met1;
+  const re=()=>renderRepPivot();
+  $("#pvFrom").addEventListener("change",e=>{ if(!e.target.value) return; P.from=e.target.value; if(P.from>P.to) P.to=P.from; re(); });
+  $("#pvTo").addEventListener("change",e=>{ if(!e.target.value) return; P.to=e.target.value; if(P.from>P.to) P.from=P.to; re(); });
+  $("#pvRighe").addEventListener("change",e=>{ P.righe=e.target.value; if(P.righe==="sdr") P.col="dati"; re(); });
+  $("#pvCol").addEventListener("change",e=>{ P.col=e.target.value; re(); }); if(m1) m1.addEventListener("change",e=>{ P.met1=e.target.value; re(); });
+  app.querySelectorAll("[data-pvu]").forEach(cb=>cb.addEventListener("change",()=>{ P.uids=[...app.querySelectorAll("[data-pvu]")].filter(x=>x.checked).map(x=>x.dataset.pvu); re(); }));
+  app.querySelectorAll("[data-pvm]").forEach(cb=>cb.addEventListener("change",()=>{ P.mets=[...app.querySelectorAll("[data-pvm]")].filter(x=>x.checked).map(x=>x.dataset.pvm); if(!P.mets.length) P.mets=["call"]; re(); }));
+  app.querySelectorAll("[data-pvp]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.pvp, t=today();
+    if(k==="m"){ P.from=t.slice(0,7)+"-01"; P.to=t; } else if(k==="pm"){ const [y,m]=t.split("-").map(Number); const pm=m===1?(y-1)+"-12":y+"-"+String(m-1).padStart(2,"0"); P.from=pm+"-01"; P.to=ymd(new Date(+pm.slice(0,4),+pm.slice(5,7),0)); } else { P.to=t; P.from=ymd(new Date(Date.now()-(+k)*864e5)); } re(); }));
+  app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-pivot-"+P.from+"_"+P.to,S.repT.pivot)));
+}
+const REP_PAGES=[["","Riepilogo del periodo"],["giorni","SDR giorno per giorno"],["pivot","Pivot e filtri"],["testo","Testo del giorno"]];
 function repNav(sub){ return '<div class="toolbar"><h1>Report</h1></div><div style="display:flex;gap:6px;flex-wrap:wrap">'+REP_PAGES.map(([k,l])=>'<a class="chip" href="#report'+(k?"/"+k:"")+'" aria-pressed="'+(k===sub)+'" style="text-decoration:none'+(k===sub?';background:var(--pri,#703df2);color:#fff;border-color:transparent':'')+'">'+esc(l)+'</a>').join("")+'</div>'; }
 function renderReport(sub){
   sub=(sub||"").replace(/^\//,""); if(!REP_PAGES.some(p=>p[0]===sub)) sub="";
   if(sub==="giorni") return renderRepGiorni();
+  if(sub==="pivot") return renderRepPivot();
   const day=S.repDay||today();
   const r=buildReport(day);
   let h='<div class="stack">'+repNav(sub);
