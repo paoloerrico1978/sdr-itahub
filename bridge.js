@@ -154,7 +154,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       let sdr = findUid(d.sourced_by_email, d.sourced_by_name) || prev.sdr || null; let sdrFrom = sdr ? (prev.sdrFrom || "attio") : null;
       if (!sdr && aid) { sdr = await lastWorker(aid, pc && pc.id, d.created_at); if (sdr) sdrFrom = "crm"; }
       const doc = { deal_id: d.deal_id, nome: d.name || "", stage: d.stage || "", outcome: d.meeting_outcome || "", source: d.source || "", prodotti: d.products || [], creata: d.created_at || prev.creata || new Date().toISOString(),
-        meeting: d.meeting_date || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || "", url: d.url || "", aggiornata: new Date().toISOString() };
+        meeting: d.meeting_date || prev.meeting || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || "", url: d.url || "", fonte: String(d.fonte || prev.fonte || "").slice(0, 40), aggiornata: new Date().toISOString() };
       // Informazioni e note arrivate da Calic / Attio (se il giro le manda; altrimenti restano quelle di prima)
       const str = (v, n) => String(v == null ? "" : v).slice(0, n);
       if (Array.isArray(d.notes)) doc.note = d.notes.filter(n => n && (n.title || n.content)).map(n => ({ title: str(n.title, 200), content: str(n.content, 3000), at: str(n.created_at, 40) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 15);
@@ -239,7 +239,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     // ?az=nome azienda: assegnazione, piani Oggi e task di quell'azienda
     const qa = String(req.query.az || "").trim().toLowerCase();
     if (qa.length >= 3) {
-      const aids = [...new Set(items.filter(c => String(c.az || "").toLowerCase().includes(qa)).map(c => c.aid))].slice(0, 5);
+      const aids = [...new Set(items.filter(c => c.aid === qa || String(c.az || "").toLowerCase().includes(qa)).map(c => c.aid))].slice(0, 5);
       const out = [];
       for (const aid of aids) {
         const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND (id=$1 OR id LIKE $2) AND NOT deleted", [aid, aid + "@%"]);
