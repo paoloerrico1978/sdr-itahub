@@ -1557,7 +1557,7 @@ function meseLab(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m-1
 function caricaCallG(mese){
   S.callG=S.callG||{}; S.callGAt=S.callGAt||{};
   if(S.callGAt[mese]&&Date.now()-S.callGAt[mese]<60000) return; S.callGAt[mese]=Date.now();
-  CRM.api("GET","/api/calllog/giorni?mese="+mese).then(x=>{ S.callG[mese]={devs:x.devs||[],days:x.days||{}}; if(route()==="risultati") renderRisultati(); else if(route()==="report/giorni") renderRepGiorni(); else if(route()==="report/pivot") renderRepPivot(); }).catch(()=>{});
+  CRM.api("GET","/api/calllog/giorni?mese="+mese).then(x=>{ S.callG[mese]={devs:x.devs||[],days:x.days||{},durs:x.durs||{}}; if(route()==="risultati") renderRisultati(); else if(route()==="report/giorni") renderRepGiorni(); else if(route()==="report/pivot") renderRepPivot(); }).catch(()=>{});
 }
 const CALL_DEF="chiamate fatte = uscenti, risposte, di almeno 2 secondi, una per numero al giorno (dall'app Ponte sul telefono)";
 function demoDateHTML(d){
@@ -1853,7 +1853,7 @@ function wireRis(){
 }
 // Report › SDR giorno per giorno (richiesta utente 2026-12-09): statistiche giornaliere degli SDR con focus mensile.
 // Regole: la chiamata conta solo con l'esito, esiti unici per persona nel giorno (allEvents), dati di test esclusi.
-const RG_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
+const RG_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["dur","Minuti al telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
 function rgStats(mese,to){ // un mese ("yyyy-mm") oppure un periodo (dal, al)
   const from=to?mese:mese+"-01", end=to||mese+"-31"; const inM=d=>!!d&&d>=from&&d<=end; const out=new Map(); // uid -> day -> stats
   const get=(u,d)=>{ if(!out.has(u)) out.set(u,new Map()); const m=out.get(u); if(!m.has(d)) m.set(d,{call:0,risp:0,demo:0,ric:0,no:0,azs:new Set(),tk:0,first:"",last:""}); return m.get(d); };
@@ -1864,8 +1864,9 @@ function rgStats(mese,to){ // un mese ("yyyy-mm") oppure un periodo (dal, al)
   for(const [,t] of allTasks()) if(t.fatto&&t.fattoAt&&t.by&&inM(dayOf(t.fattoAt))) get(t.by,dayOf(t.fattoAt)).tk++;
   const mesi=[]; for(let m=from.slice(0,7);m<=end.slice(0,7)&&mesi.length<24;){ mesi.push(m); const [yy,mm]=m.split("-").map(Number); m=mm===12?(yy+1)+"-01":yy+"-"+String(mm+1).padStart(2,"0"); }
   for(const mm of mesi){ caricaCallG(mm); const cg=(S.callG||{})[mm]; // chiamate dal registro dell'app (uscenti, risposte, almeno 2 s, numeri in Ponte)
-  if(cg) for(const [u,dd] of Object.entries(cg.days||{})) for(const [d,n] of Object.entries(dd||{})) if(inM(d)) get(u,d).tel=n; }
-  for(const m of out.values()) for(const x of m.values()){ x.az=x.azs.size; x.tel=x.tel||0; }
+  if(cg) for(const [u,dd] of Object.entries(cg.days||{})) for(const [d,n] of Object.entries(dd||{})) if(inM(d)) get(u,d).tel=n;
+  if(cg) for(const [u,dd] of Object.entries(cg.durs||{})) for(const [d,sec] of Object.entries(dd||{})) if(inM(d)) get(u,d).dur=Math.round(sec/60); }
+  for(const m of out.values()) for(const x of m.values()){ x.az=x.azs.size; x.tel=x.tel||0; x.dur=x.dur||0; }
   return out;
 }
 function renderRepGiorni(){
@@ -1883,8 +1884,8 @@ function renderRepGiorni(){
   // 1) riepilogo del mese per SDR
   const rows1=ids.map(u=>{ const m=st.get(u)||new Map(); const L=[...m.values()]; const sum=k=>L.reduce((s,x)=>s+x[k],0);
     const attivi=L.filter(x=>x.call>0).length, lav=L.filter(x=>x.call>=minCall).length; const call=sum("call"), cc=L.reduce((s,x)=>s+x.risp,0);
-    return [nm(u),attivi,call,sum("tel"),attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
-  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Chiamate con esito","Dal telefono","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
+    return [nm(u),attivi,call,sum("tel"),sum("dur"),attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
+  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Chiamate con esito","Dal telefono","Minuti al telefono","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
   // 2) matrice SDR × giorni per il dato scelto
   const met=R.met, ml=(RG_MET.find(x=>x[0]===met)||RG_MET[0])[1];
   const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; return {html:String(n)}; };
@@ -1895,10 +1896,10 @@ function renderRepGiorni(){
   const u=R.uid&&ids.includes(R.uid)?R.uid:ids[0];
   if(u){
     const rows3=days.slice().reverse().filter(d=>st.get(u)&&st.get(u).has(d)).map(d=>{ const x=st.get(u).get(d); const hh=t=>t?new Date(t).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"—";
-      return [fmtD(d),x.call,x.tel,x.call?Math.round(x.risp/x.call*100)+"%":"—",x.demo,x.ric,x.no,x.az,x.tk,hh(x.first),hh(x.last)]; });
+      return [fmtD(d),x.call,x.tel,x.dur,x.call?Math.round(x.risp/x.call*100)+"%":"—",x.demo,x.ric,x.no,x.az,x.tk,hh(x.first),hh(x.last)]; });
     const L=st.get(u)?[...st.get(u).values()]:[]; const sm=k=>L.reduce((s,x)=>s+x[k],0);
     h+='<div class="panel"><label class="lbl">Dettaglio di <select id="rgU" style="width:auto">'+ids.map(x=>'<option value="'+esc(x)+'"'+(x===u?' selected':'')+'>'+esc(nm(x))+'</option>').join("")+'</select></label></div>';
-    h+=repTable("rgsdr",nm(u)+": giorno per giorno","dal giorno più recente",["Giorno","Chiamate con esito","Dal telefono","Risposta","Demo","Richiami","Non interessati","Aziende","Task chiusi","Prima chiamata","Ultima chiamata"],rows3,["Totale",sm("call"),sm("tel"),sm("call")?Math.round(sm("risp")/sm("call")*100)+"%":"—",sm("demo"),sm("ric"),sm("no"),new Set(L.flatMap(x=>[...x.azs])).size,sm("tk"),"",""]);
+    h+=repTable("rgsdr",nm(u)+": giorno per giorno","dal giorno più recente",["Giorno","Chiamate con esito","Dal telefono","Minuti al telefono","Risposta","Demo","Richiami","Non interessati","Aziende","Task chiusi","Prima chiamata","Ultima chiamata"],rows3,["Totale",sm("call"),sm("tel"),sm("dur"),sm("call")?Math.round(sm("risp")/sm("call")*100)+"%":"—",sm("demo"),sm("ric"),sm("no"),new Set(L.flatMap(x=>[...x.azs])).size,sm("tk"),"",""]);
   }
   app.innerHTML=h+'</div>';
   $("#rgMese").value=mese; $("#rgMet").value=met;
@@ -1910,7 +1911,7 @@ function renderRepGiorni(){
   app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-"+b.dataset.csv+"-"+mese,S.repT[b.dataset.csv])));
 }
 // Report › Pivot e filtri (richiesta utente 2026-12-09): periodo, persone e dati a scelta, righe raggruppate per giorno/settimana/mese/SDR
-const PV_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
+const PV_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["dur","Minuti al telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
 function pvWeek(d){ const [y,m,g]=d.split("-").map(Number); const x=new Date(y,m-1,g); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return ymd(x); }
 function renderRepPivot(){
   const P=S.pv||(S.pv={from:today().slice(0,7)+"-01",to:today(),uids:null,mets:["call","tel","risp","demo"],righe:"sdr",col:"dati",met1:"call"});
