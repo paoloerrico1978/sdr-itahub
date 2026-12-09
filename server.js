@@ -577,7 +577,8 @@ async function syncFissoContatti() {
     if (lastId) await putDoc("contatti", lastId, { items, n: items.length }, client);
     await client.query("COMMIT");
     console.log("syncFissoContatti: aggiunti", add.length, "aggiornati", changed.size);
-  } catch (e) { await client.query("ROLLBACK").catch(() => {}); console.error("syncFissoContatti", e.message); }
+    await pool.query("INSERT INTO meta(key,value) VALUES('fisso_sync',$1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", [JSON.stringify({ at: new Date().toISOString(), aggiunti: add.length, aggiornati: changed.size })]).catch(() => {});
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); console.error("syncFissoContatti", e.message); await pool.query("INSERT INTO meta(key,value) VALUES('fisso_sync',$1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", [JSON.stringify({ at: new Date().toISOString(), errore: e.message })]).catch(() => {}); }
   finally { client.release(); fissoBusy = false; }
 }
 setInterval(() => syncFissoContatti(), 2 * 60000);

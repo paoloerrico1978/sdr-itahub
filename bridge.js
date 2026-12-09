@@ -279,7 +279,10 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const { rows: pc } = await pool.query("SELECT col, COALESCE(NULLIF(split_part(id,'@',2),''),'(vecchio formato)') camp, count(*)::int n FROM docs WHERE col IN ('assegna','stato','aziende') AND NOT deleted GROUP BY 1,2 ORDER BY 1,2");
     const appErrori = (await pool.query("SELECT at,user_id,tipo,ver,model,android,left(stack,1500) stack FROM calllog_crash ORDER BY id DESC LIMIT 5").catch(() => ({ rows: [] }))).rows;
     const accenti = ((await pool.query("SELECT value FROM meta WHERE key='fix_accenti_20261204'")).rows[0] || {}).value || null;
-    res.json({ generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    const { rows: fx } = await pool.query("SELECT count(*)::int AS n, count(*) FILTER (WHERE id LIKE '%@%')::int AS camp FROM docs WHERE col='aziende' AND NOT deleted AND COALESCE(data->>'fisso','')<>''");
+    const { rows: fe } = await pool.query("SELECT value FROM meta WHERE key='fisso_sync'");
+    const fissi = { aziendeConFisso: fx[0].n, diCuiPerCampagna: fx[0].camp, contattiAziendali: items.filter(c => c.fissoAz).length, ultimo: fe[0] ? fe[0].value : null };
+    res.json({ fissi, generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   // Sposta un'azienda da (campagna, SDR) a (campagna, SDR): assegnazione, stato dei contatti e dell'azienda, task aperti. ?prova=1 non scrive.
   app.post("/api/bridge/sposta", auth, wrap(async (req, res) => {
