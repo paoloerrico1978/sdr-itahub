@@ -143,7 +143,13 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const { rows } = await pool.query(q, who ? [mese, who] : [mese]);
     const days = {};
     for (const r of rows) { const u = "u" + r.user_id; (days[u] = days[u] || {})[r.day] = r.n; }
-    res.json({ mese, devs: dv.map(r => "u" + r.user_id), days });
+    // durata (secondi) delle chiamate uscenti con risposta: solo admin
+    const durs = {};
+    if (admin) {
+      const { rows: dr } = await pool.query(`SELECT user_id, to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') AS day, SUM(dur)::int AS s FROM calllog WHERE tipo=2 AND dur>=2 AND to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM')=$1 GROUP BY 1,2`, [mese]);
+      for (const r of dr) { const u = "u" + r.user_id; (durs[u] = durs[u] || {})[r.day] = r.s; }
+    }
+    res.json({ mese, devs: dv.map(r => "u" + r.user_id), days, durs });
   }));
 
   // challenge: solo conteggi (nessuna durata) delle chiamate fatte per persona nel periodo, visibili a tutti
