@@ -501,6 +501,7 @@ function campOf(aid){
 function sidC(c){ return c.id+"@"+campOf(c.aid); }
 function sidA(aid){ return aid+"@"+campOf(aid); }
 function campKeys(){ const ks=new Set(campagne().map(slugC)); for(const L of (S.assignAll||new Map()).values()) for(const a of L) ks.add(slugOf(a.camp)); ks.add("generale"); return [...ks]; }
+function myTaskOn(aid){ for(const [,t] of allTasks()) if(t.by===S.uid&&t.aid===aid) return true; for(const [,d] of (S.demo||new Map())) if(d.sdr===S.uid&&d.aid===aid) return true; return false; } // task o demo propri su quell'azienda: la scheda resta apribile
 function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return !L.some(a=>a.uid===S.uid); } // l'SDR vede solo le aziende assegnate a sé (niente libere, niente dei colleghi)
 // viste per chi guarda: per ogni azienda la campagna "di contesto" (la mia, o quella scelta dall'admin)
 function derive(){
@@ -1087,10 +1088,11 @@ function renderAzienda(arg){
   const [aid,tid]=String(arg).split("/"); const pt=tid?allTasks().get(tid):null;
   const a=S.az.get(aid);
   if(!a){ app.innerHTML='<div class="panel empty">Azienda non trovata. <a href="#aziende">Torna alle aziende</a></div>'; return; }
+  if(hiddenForMe(aid)&&!myTaskOn(aid)){ app.innerHTML='<div class="panel empty">Questa azienda non è assegnata a te. <a href="#aziende">Torna alle tue aziende</a></div>'; return; }
   if(fa.aid!==aid) fa={aid,esito:"",call:false,nota:""};
   const s=S.astato.get(aid)||{}; const k=stA(aid);
   resolveNames((s.storico||[]).map(e=>e.by));
-  const nav=filtAz(); let i=nav.findIndex(x=>x.aid===aid); const list=i>=0?nav:S.azList; if(i<0) i=S.azList.findIndex(x=>x.aid===aid);
+  const nav=filtAz(); let i=nav.findIndex(x=>x.aid===aid); const azAll=S.isOwner?S.azList:S.azList.filter(x=>!hiddenForMe(x.aid)); const list=i>=0?nav:azAll; if(i<0) i=azAll.findIndex(x=>x.aid===aid);
   const prev=list[i-1], next=list[i+1];
   const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length;
   let h='<div class="stack">';
@@ -1162,11 +1164,12 @@ let fc={id:null,esito:"",richiamo:"",nota:""};
 function renderContatto(id){
   const c=S.byId.get(id);
   if(!c){ app.innerHTML='<div class="panel empty">Contatto non trovato. <a href="#contatti">Torna ai contatti</a></div>'; return; }
+  if(hiddenForMe(c.aid)&&!myTaskOn(c.aid)){ app.innerHTML='<div class="panel empty">Questo contatto non è assegnato a te. <a href="#aziende">Torna alle tue aziende</a></div>'; return; }
   if(fc.id!==id) fc={id,esito:"",richiamo:"",nota:""};
   const s=S.stato.get(id)||{}; const k=stC(id); const a=S.az.get(c.aid);
   resolveNames((s.storico||[]).map(e=>e.by));
   const sib=a?a.contacts:[c]; const i=sib.findIndex(x=>x.id===id); const prev=sib[i-1], next=sib[i+1];
-  const ai=S.azList.findIndex(x=>x.aid===c.aid); const nextAz=S.azList[ai+1];
+  const azNav=filtAz(); const ai=azNav.findIndex(x=>x.aid===c.aid); const nextAz=ai>=0?azNav[ai+1]:null;
   let h='<div class="stack">';
   const altre=altreCampagne(c); if(altre.length) h+='<div class="banner">ℹ️ '+altre.map(x=>'Sentito anche per <b>'+esc(campName(x.camp))+'</b>'+(slugOf(x.camp)===slugOf(campOf(c.aid))?' da un collega':'')+' il '+esc(fmtD(x.ultimo.slice(0,10)))).join(" · ")+'</div>';
   h+='<div class="pager"><a href="#a-'+esc(c.aid)+'" class="btn mini pgback">← '+esc(a?a.nome:"Azienda")+'</a><span class="sp"></span>'
