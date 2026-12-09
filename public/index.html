@@ -162,6 +162,7 @@ pre.rep{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-b);fo
 .item{position:relative}
 .item .nm a.stretch{color:inherit;text-decoration:none}
 .item .nm a.stretch::after{content:"";position:absolute;inset:0}
+.mailbtn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:normal}
 .telbtn{position:relative;z-index:2;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;margin-top:2px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none;font-variant-numeric:tabular-nums;width:max-content;max-width:100%}
 a.phone{color:var(--fg);text-decoration:none}
 .modal{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -852,7 +853,8 @@ function contactItem(c,inCompany){
   else if(s&&s.ultimo) right+='<span>'+esc(fmtDT(s.ultimo))+'</span>';
   const l1=inCompany?[c.t,c.sen].filter(Boolean).join(" · "):[c.t,c.az].filter(Boolean).join(" · ");
   const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
-  return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub">'+tel+'</span></div>';
+  const em=c.em?'<a class="telbtn mailbtn" href="'+esc(mailHref(c.em))+'" target="_blank" rel="noopener" aria-label="Scrivi a '+esc(nome(c))+'">✉ '+esc(c.em)+'</a>':'<span class="mini muted">Email non disponibile</span>';
+  return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'+tel+em+'</span></div>';
 }
 
 // ---------- note come record ----------
