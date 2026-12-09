@@ -2846,7 +2846,7 @@ function renderDemoPage(){
 }
 // Dettaglio demo: informazioni e note di Calic/Attio, esito dell'SDR
 function demoDetail(d){
-  const c=d.contatto||{}; const can=S.canWrite&&(S.isOwner||!d.sdr||d.sdr===S.uid);
+  const c=d.contatto||{}; const can=S.canWrite&&S.isOwner; // esito della demo: solo AE/admin (scelta utente 2026-12-09)
   const when=d.meetingAt?new Date(d.meetingAt).toLocaleString("it-IT",{timeZone:"Europe/Rome",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):(d.meeting?fmtD(d.meeting):"");
   let h='<div class="ddbox"><div class="ddgrid"><div><div class="lbl">Demo</div><div><b>'+esc(when||"data da definire")+'</b>'+(d.meetingPrec?' <span class="muted mini">(prima era il '+esc(fmtD(d.meetingPrec))+')</span>':'')+'</div>'+((d.prodotti||[]).length?'<div><span class="lbl">Prodotti richiesti</span> '+prodChips(d)+'</div>':'<div class="mini muted">Prodotti richiesti: non indicati in Attio</div>')+'<div class="mini muted">'+esc([d.source,d.stage,d.outcome].filter(Boolean).join(" · "))+'</div><div class="mini">AE '+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</div></div>';
   h+='<div><div class="lbl">Contatto</div><div><b>'+esc(c.nome||"—")+'</b>'+(d.cid&&S.byId.has(d.cid)?' · <a href="#c-'+esc(d.cid)+'">scheda</a>':'')+'</div>'+(c.tel?'<div><a href="'+esc(telHref(c.tel))+'"'+(d.cid?' data-call="'+esc(d.cid)+'"':'')+'>'+TEL_ICO+' '+esc(c.tel)+'</a></div>':'')+(c.email?'<div><a href="mailto:'+esc(c.email)+'">✉ '+esc(c.email)+'</a></div>':'')+'</div></div>';
@@ -2855,9 +2855,19 @@ function demoDetail(d){
   const es=(d.esitiSdr||[]).slice().reverse();
   if(es.length){ resolveNames(es.map(x=>x.by)); h+='<div class="lbl" style="margin-top:10px">Esiti dell\'SDR</div><div class="notes">'+es.map(x=>'<div class="note-r"><div class="nh"><b>'+esc(fmtDT(x.at))+'</b><span>'+esc(whoFull(x.by))+'</span><span class="pill" style="font-size:11px">'+esc(LDE[x.esito]||x.esito)+'</span></div><div class="nt">'+esc(x.nota||"")+'</div></div>').join("")+'</div>'; }
   if(can){ const D=S.deDraft||{}; h+='<div class="lbl" style="margin-top:10px">Esita la demo</div><div class="chips" id="deChips">'+ESITI_DEMO.map(([k,l])=>'<button type="button" class="chip" data-dk="'+k+'" aria-pressed="'+(D.k===k)+'">'+esc(l)+'</button>').join("")+'</div><div class="nadd" style="margin-top:8px"><textarea id="deNota" maxlength="2000" placeholder="Nota obbligatoria: cosa ti ha detto il cliente…">'+esc(D.nota||"")+'</textarea><button class="btn pri" id="deSave" data-did="'+esc(d._id)+'">Salva esito</button></div><div class="mini muted">L\'esito resta su Ponte e va su Attio come nota sul deal al prossimo giro di sync.</div>'; }
+  if(can){ // AE: task di recupero a chi ha preso la demo (es. dopo un no show)
+    const sdrs=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false); const tom=ymd(new Date(Date.now()+864e5));
+    h+='<div class="lbl" style="margin-top:14px">Task di recupero per l\'SDR</div><div style="margin-top:6px;display:grid;gap:8px;max-width:720px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="deTUid" style="width:auto">'+(d.sdr?'':'<option value="">Scegli l\'SDR…</option>')+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(t.id===d.sdr?' selected':'')+'>'+esc(teamName(t.id))+(t.id===d.sdr?' (ha preso la demo)':'')+'</option>').join("")+'</select><input type="date" id="deTDay" style="width:auto" value="'+tom+'" min="'+today()+'"><input type="time" id="deTOra" style="width:auto"></div><input id="deTTesto" maxlength="300" value="'+esc("Recuperare la demo · "+(d.azienda||d.nome||""))+'"><button class="btn pri" style="justify-self:start" id="deTSave" data-did="'+esc(d._id)+'">Assegna il task</button></div>';
+  }
   return h+'</div>';
 }
 function wireDemoEsito(){
+  const ts=$("#deTSave"); if(ts){ ["deTUid","deTDay","deTOra","deTTesto"].forEach(i=>{ const el=$("#"+i); if(el) el.addEventListener("click",e=>e.stopPropagation()); });
+    ts.addEventListener("click",async e=>{ e.stopPropagation(); const uid=$("#deTUid").value, giorno=$("#deTDay").value, ora=$("#deTOra").value, testo=$("#deTTesto").value.trim();
+      if(!uid){ toast("Scegli l'SDR"); return; } if(!giorno){ toast("Scegli il giorno"); return; } if(!testo){ toast("Scrivi cosa deve fare"); return; }
+      ts.disabled=true;
+      try{ await CRM.api("POST","/api/demo/task",{id:ts.dataset.did,uid,giorno,ora,testo}); toast("Task assegnato a "+teamName(uid)); await CRM.sync(); renderDemoPage(); }
+      catch(err){ ts.disabled=false; toast(err.message||"Salvataggio non riuscito"); } }); }
   const ch=$("#deChips"); if(!ch) return; S.deDraft=S.deDraft||{k:"",nota:""};
   ch.addEventListener("click",e=>{ const b=e.target.closest("[data-dk]"); if(!b) return; e.stopPropagation(); S.deDraft.k=S.deDraft.k===b.dataset.dk?"":b.dataset.dk; ch.querySelectorAll("[data-dk]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.dk===S.deDraft.k))); });
   const ta=$("#deNota"); ta.addEventListener("input",e=>S.deDraft.nota=e.target.value); ta.addEventListener("click",e=>e.stopPropagation());

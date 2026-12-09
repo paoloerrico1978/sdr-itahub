@@ -1664,7 +1664,7 @@ app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
     const { rows } = await client.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted FOR UPDATE", [id]);
     if (!rows[0]) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Demo non trovata" }); }
     prev = rows[0].data;
-    if (prev.sdr && prev.sdr !== uid && !isAdminRole(req.user.role)) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Puoi esitare solo le tue demo" }); }
+    if (!isAdminRole(req.user.role)) { await client.query("ROLLBACK"); return res.status(403).json({ error: "L'esito della demo lo danno gli AE" }); }
     const at = new Date().toISOString();
     const ev = { esito, nota, at, by: uid };
     next = Object.assign({}, prev, { esitoSdr: esito, esitoSdrAt: at, esitoSdrBy: uid, esitiSdr: (Array.isArray(prev.esitiSdr) ? prev.esitiSdr : []).concat([ev]).slice(-30) });
@@ -1680,6 +1680,19 @@ app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
   attio.onWrite({ col: "demo", id, prev, next, user: req.user }).catch(e => console.error("attio enqueue", e.message));
   res.json({ ok: true });
+}));
+// AE/admin: task di recupero per chi ha preso la demo (o un altro SDR), es. dopo un no show
+app.post("/api/demo/task", needAdmin, wrap(async (req, res) => {
+  const b = req.body || {}; const id = String(b.id || ""); const uid = String(b.uid || ""); const giorno = String(b.giorno || ""); const ora = String(b.ora || ""); const testo = String(b.testo || "").trim().slice(0, 300);
+  if (!validId(id) || !/^u\d+$/.test(uid) || !/^\d{4}-\d{2}-\d{2}$/.test(giorno) || !/^(\d{2}:\d{2})?$/.test(ora) || !testo) return res.status(400).json({ error: "Dati non validi" });
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted", [id]);
+  if (!rows[0]) return res.status(404).json({ error: "Demo non trovata" });
+  const { rows: u } = await pool.query("SELECT 1 FROM users WHERE id=$1 AND active", [+uid.slice(1)]);
+  if (!u[0]) return res.status(400).json({ error: "Utente non trovato" });
+  const d = rows[0].data; const at = new Date().toISOString();
+  const tid = "drec_" + id.slice(0, 60) + "_" + Date.now().toString(36);
+  await putDoc("task", tid, { tipo: "noshow", testo, giorno, ora, momento: ora && ora >= "13:00" ? "pomeriggio" : (ora ? "mattina" : "giornata"), campagna: (d.prodotti || [])[0] || "", fatto: false, by: uid, assegnatoDa: "u" + req.user.id, creato: at, aid: d.aid || null, cid: d.cid || null, demo: id, noAttio: true, origine: "demo", url: d.url || "" });
+  res.json({ ok: true, id: tid });
 }));
 app.get("/api/bridge/status", needAdmin, wrap(async (req, res) => res.json(await bridgeApi.status())));
 
