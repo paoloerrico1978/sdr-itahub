@@ -1078,6 +1078,11 @@ async function logDial(target,tel){
 
 // ---------- scheda azienda ----------
 let fa={aid:null,esito:"",call:false,nota:""};
+function azTasksBox(a){ // task aperti dell'azienda e dei suoi contatti
+  const cids=new Set(a.contacts.map(c=>c.id)); const L=[...allTasks()].filter(([id,t])=>!t.fatto&&(t.aid===a.aid||(t.cid&&cids.has(t.cid)))).sort((x,y)=>((x[1].giorno||"")+(x[1].ora||"")).localeCompare((y[1].giorno||"")+(y[1].ora||"")));
+  if(!L.length) return "";
+  return '<div class="stack" style="gap:6px"><div class="lbl">Task aperti ('+L.length+')</div>'+L.slice(0,8).map(([id,t])=>'<a class="mini" href="#t-'+esc(id)+'">'+(t.daNota?'✨ ':'📌 ')+esc((t.giorno||"").split("-").reverse().join("/"))+(t.ora?' '+esc(t.ora):'')+' · '+esc(t.testo||"")+'</a>').join("")+'</div>';
+}
 function renderAzienda(arg){
   const [aid,tid]=String(arg).split("/"); const pt=tid?allTasks().get(tid):null;
   const a=S.az.get(aid);
@@ -1105,6 +1110,7 @@ function renderAzienda(arg){
   h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>L\'azienda · '+(i+1)+' di '+list.length+'</div><h1>'+esc(a.nome)+'</h1><div class="facts">'+[a.set,a.cit,a.dip!=null?'<b>'+esc(String(a.dip))+'</b> dip.':'',a.web?'<a href="'+esc(safeUrl(a.web))+'" target="_blank" rel="noopener">sito</a>':'',a.lia?'<a href="'+esc(safeUrl(a.lia))+'" target="_blank" rel="noopener">LinkedIn</a>':''].filter(Boolean).map(x=>/^</.test(x)||/<b>/.test(x)?'<span>'+x+'</span>':'<span>'+esc(x)+'</span>').join("")+'</div></div><div class="hdside">'+pillA(k)+demoBtn()+tmQuick(aid,a)+'</div></div>';
   h+=pqMini(aid);
   h+=fissoBox(aid,s);
+  h+=azTasksBox(a);
   h+='<div class="facts"><span><b>'+a.contacts.length+'</b> contatti · '+lav+' lavorati</span>'+(callsA(aid)?'<span><b>'+callsA(aid)+'</b> chiamate'+(s.chiamate?' ('+s.chiamate+' al centralino)':'')+'</span>':'')+telSumm(telAz(aid,a))+'<span>'+(campOf(aid)!=="generale"?esc(campName(campOf(aid)))+' · ':'')+ownerTag(aid)+'</span></div></div>';
   // ② i contatti
   h+='<div class="panel stack step"><div class="sec-t"><h2><span class="stepn">2</span>Chiama i contatti</h2><span class="muted mini">esita al volo dai tasti, tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join("")||'<div class="muted">Nessun contatto: aggiungine uno o cercali su Apollo.</div>'; })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'');
@@ -1268,7 +1274,7 @@ async function saveAzienda(a,tid){
     const doc=Object.assign({},prev,{aid:a.aid,camp:campOf(a.aid),campagna:campName(campOf(a.aid)),bucket:bucketOf(a.aid),storico,esito:chiude?"chiusa":(fa.esito||prev.esito||""),chiusura:chiude?fa.esito:(fa.esito?"":(prev.chiusura||"")),chiamate:(prev.chiamate||0)+(fa.call?1:0),ultimo:now,by:S.uid||null});
     await ref.set(doc); S.astato.set(a.aid,doc); const chiusa=chiude; fa={aid:a.aid,esito:"",call:false,nota:""};
     // azienda chiusa: i suoi task aperti si chiudono e non viene più proposta
-    if(chiusa){ for(const [id,t] of allTasks()) if(!t.fatto&&t.aid===a.aid&&id!==tid){ try{ await closeTask(id); }catch(e){} } }
+    if(chiusa){ for(const [id,t] of allTasks()) if(!t.fatto&&!t.daNota&&t.aid===a.aid&&id!==tid){ try{ await closeTask(id); }catch(e){} } }
     if(chiusa&&!tid){ toast("Azienda chiusa: non verrà più proposta"); lock(false); render(true); return; }
     if(tid){ await closeTask(tid); const D=S.dl||{ids:[]}; const n=nextOpen(D,D.ids.indexOf(tid)); toast("Esito salvato, task chiuso"); lock(false); location.hash=n?planHref(n):"#lavora/fine"; return; }
     toast("Esito salvato"); lock(false); render(true);
@@ -1450,7 +1456,7 @@ function noteCtx(ta){
   if(ta&&ta.id==="qNota"&&S.qk&&S.qk.cid) c=S.byId.get(S.qk.cid);
   else if(r.startsWith("c-")) c=S.byId.get(r.slice(2));
   else if(r.startsWith("t-")||r.startsWith("lavora/")){ const t=allTasks().get(r.startsWith("t-")?r.slice(2):r.slice(7)); if(t){ c=t.cid?S.byId.get(t.cid):null; a=t.aid?S.az.get(t.aid):null; } }
-  else if(r.startsWith("a-")){ a=S.az.get(r.slice(2).split("/")[0]); const sel=document.querySelector(".dc.on"); if(sel) c=S.byId.get(sel.dataset.cid); }
+  else if(r.startsWith("a-")){ a=S.az.get(r.slice(2).split("/")[0]); const sel=ta&&ta.id==="aNota"?null:document.querySelector(".dc.on"); if(sel) c=S.byId.get(sel.dataset.cid); }
   if(c&&!a&&c.aid) a=S.az.get(c.aid);
   return {cid:c?c.id:"",aid:a?a.aid:(c&&c.aid)||"",chi:c?nome(c):"",azienda:a?a.nome:(c&&c.az)||""};
 }
@@ -2551,7 +2557,7 @@ async function writeStato(c,ev,extra){
 }
 async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); if(!d.campagna&&d.aid){ const k=campOf(d.aid); if(k!=="generale") d.campagna=campName(k); } await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
 // nuovo esito di chiamata su un contatto: i suoi richiami aperti precedenti (anche quelli del file importato) non servono più
-async function closeOldRic(cid,keep){ for(const [id,t] of allTasks()) if(!t.fatto&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
+async function closeOldRic(cid,keep){ for(const [id,t] of allTasks()) if(!t.fatto&&!t.daNota&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
 async function closeTask(tid){ const upd={fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null}; await S.db.collection("task").doc(tid).update(upd); const t=allTasks().get(tid); if(t){ Object.assign(t,upd); S.taskRecent.set(tid,t); } }
 async function dialSave(tid){
   if(saving) return; const D=S.dl, st=D.st[tid], t=allTasks().get(tid); if(!t) return;
