@@ -1080,9 +1080,9 @@ async function logDial(target,tel){
 // ---------- scheda azienda ----------
 let fa={aid:null,esito:"",call:false,nota:""};
 function azTasksBox(a){ // task aperti dell'azienda e dei suoi contatti
-  const cids=new Set(a.contacts.map(c=>c.id)); const L=[...allTasks()].filter(([id,t])=>!t.fatto&&(t.aid===a.aid||(t.cid&&cids.has(t.cid)))).sort((x,y)=>((x[1].giorno||"")+(x[1].ora||"")).localeCompare((y[1].giorno||"")+(y[1].ora||"")));
+  const cids=new Set(a.contacts.map(c=>c.id)); const L=[...allTasks()].filter(([id,t])=>!t.fatto&&(S.isOwner||t.by===S.uid)&&(t.aid===a.aid||(t.cid&&cids.has(t.cid)))).sort((x,y)=>((x[1].giorno||"")+(x[1].ora||"")).localeCompare((y[1].giorno||"")+(y[1].ora||"")));
   if(!L.length) return "";
-  return '<div class="stack" style="gap:6px"><div class="lbl">Task aperti ('+L.length+')</div>'+L.slice(0,8).map(([id,t])=>'<a class="mini" href="#t-'+esc(id)+'">'+(t.daNota?'✨ ':'📌 ')+esc((t.giorno||"").split("-").reverse().join("/"))+(t.ora?' '+esc(t.ora):'')+' · '+esc(t.testo||"")+'</a>').join("")+'</div>';
+  return '<div class="stack" style="gap:6px"><div class="lbl">Task aperti ('+L.length+')</div>'+L.slice(0,8).map(([id,t])=>'<a class="mini" href="#t-'+esc(id)+'">'+(t.daNota?'✨ ':'📌 ')+esc((t.giorno||"").split("-").reverse().join("/"))+(t.ora?' '+esc(t.ora):'')+' · '+esc(t.testo||"")+'</a>'+(S.isOwner?' '+whoTag(t.by):'')).join("")+'</div>';
 }
 function renderAzienda(arg){
   const [aid,tid]=String(arg).split("/"); const pt=tid?allTasks().get(tid):null;
