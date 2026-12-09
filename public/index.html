@@ -1509,7 +1509,8 @@ function risultatiDi(uid,mese){
   const inProg=dm.filter(d=>d.stato==="attiva"||d.stato==="verificare");
   const perDay=new Map(); const cg=(S.callG||{})[mese]; const daTel=!!(cg&&cg.devs.includes(uid));
   if(daTel){ for(const [day,n] of Object.entries(cg.days[uid]||{})) perDay.set(day,n); }
-  else for(const ev of allEvents()){ if(ev.by!==uid||!isCall(ev)) continue; const day=dayOf(ev.at); if(!inM(day)) continue; perDay.set(day,(perDay.get(day)||0)+1); }
+  const perEsiti=new Map(); for(const ev of allEvents()){ if(ev.by!==uid||!isCall(ev)) continue; const day=dayOf(ev.at); if(!inM(day)) continue; perEsiti.set(day,(perEsiti.get(day)||0)+1); }
+  if(!daTel) for(const [k,v] of perEsiti) perDay.set(k,v);
   const lavorati=[...perDay.values()].filter(n=>n>=g.minCall).length;
   const tm=(S.team||[]).find(x=>x.id===uid)||{}; const previsti=giorniMese(tm,mese)||1;
   // carico del mese = giorni lavorativi assegnati nel mese / media mensile dell'anno (agosto pesa meno di maggio)
@@ -1526,7 +1527,7 @@ function risultatiDi(uid,mese){
   const sq=(S.team||[]).filter(t=>t.active&&t.role==="sdr"), media=sq.length?sq.reduce((n,t)=>n+goalOf(t.id),0)/sq.length:goalOf(uid);
   const molt=1+Math.max(0,(media?goalOf(uid)/media:1)-1)*g.peso;
   const ok=tier>0, bonus=ok?Math.round(quota*fattore*molt):0;
-  return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,daTel,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall,carico,noShow,tollerati,valide,ragg,tier,fattore,quota,molt};
+  return {uid,mese,dm,prese,svolte,annullate,rifissare,recuperate,inProg,perDay,perEsiti,daTel,lavorati,previsti,goal,alGiorno,goalLav,ok,bonus,minCall:g.minCall,carico,noShow,tollerati,valide,ragg,tier,fattore,quota,molt};
 }
 function meseLab(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}); }
 function caricaCallG(mese){
@@ -1728,17 +1729,17 @@ function renderRisultati(){
   const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
   if(uid==="all"){
     const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
-    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte · giorno lavorato = almeno '+goalCfg().minCall+' chiamate fatte</span></div><div class="mini muted">'+esc(CALL_DEF)+'. Chi non ha il telefono associato: contano gli esiti delle chiamate.</div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Gg lavorati</th><th>Bonus</th></tr></thead><tbody>'
-      +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+' <span class="muted mini">· sui giorni lavorati finora: '+r.goalLav+'</span>'+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+r.lavorati+' / '+r.previsti+' <span class="muted mini">'+(r.daTel?'📱':'esiti')+'</span></td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
-    if(S.isOwner) h+='<div class="mini muted">Goal, bonus, ferie e giorni lavorativi si impostano in <a href="#admin/obiettivi">Admin › Obiettivi</a>.</div>';
+    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Bonus</th></tr></thead><tbody>'
+      +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
+    if(S.isOwner) h+='<div class="mini muted">Goal, bonus e ferie si impostano in <a href="#admin/obiettivi">Admin › Obiettivi</a>.</div>';
     h+='</div>'; app.innerHTML=h; wireRis(); return;
   }
   const r=risultatiDi(uid,R.mese);
-  const oggi=today(), cOggi=r.perDay.get(oggi)||0;
+  const oggi=today(), cOggi=r.perEsiti.get(oggi)||0, tOggi=r.perDay.get(oggi)||0;
   h+='<div class="kpis">'
-    +kpiBox("Demo svolte",r.svolte.length+' / '+r.goal,"goal del mese · sui "+r.lavorati+" giorni lavorati finora: "+r.goalLav,true)
+    +kpiBox("Demo svolte",r.svolte.length+' / '+r.goal,"goal del mese",true)
     +kpiBox("Demo prese",r.prese.length,"nel mese")
-    +kpiBox("Giorni lavorati",r.lavorati+' / '+r.previsti,"con almeno "+r.minCall+" chiamate fatte"+(r.daTel?" (dal telefono)":" (dagli esiti: telefono non associato)"))
+    +kpiBox("Chiamate del mese",[...r.perEsiti.values()].reduce((a,b)=>a+b,0),"con esito, una per persona al giorno")
     +kpiBox("Bonus maturato",r.ok?E(r.bonus):"—",Math.round(r.ragg*100)+"% del goal · "+(r.ok?"scaglione "+r.tier+" €":"mancano "+Math.max(0,Math.ceil(r.goal*(goalCfg().scal[0]||[100])[0]/100)-r.valide)+" demo valide"))+'</div>';
   h+='<div class="panel stack"><h2>Calcolo del bonus</h2><div class="pubcov">'
     +'<div><div class="lbl">Carico del mese</div><b>'+N(r.carico)+'</b> <span class="muted">'+r.previsti+' giorni</span></div>'
@@ -1748,9 +1749,9 @@ function renderRisultati(){
     +'<div><div class="lbl">Quota del mese al 100%</div><b>'+E(r.quota)+'</b></div>'
     +'<div><div class="lbl">Moltiplicatori</div><b>× '+N(r.fattore)+' × '+N(r.molt)+'</b> <span class="muted">scaglione · merito</span></div></div></div>';
   if(R.mese===oggi.slice(0,7)) h+='<div class="panel stack"><h2>Oggi</h2><div class="pubcov">'
-    +'<div><div class="lbl">Chiamate fatte</div><b>'+cOggi+'</b> <span class="muted">/ '+r.minCall+'</span>'+progBar(cOggi,r.minCall)+'</div>'
-    +'<div><div class="lbl">Demo svolte al giorno (goal)</div><b>'+N(r.alGiorno)+'</b></div>'
-    +'<div><div class="lbl">Ritmo del mese</div><b>'+N(r.lavorati?r.svolte.length/r.lavorati:0)+'</b> <span class="muted">svolte per giorno lavorato</span></div></div></div>';
+    +'<div><div class="lbl">Chiamate con esito</div><b>'+cOggi+'</b></div>'
+    +(r.daTel?'<div><div class="lbl">Dal telefono</div><b>'+tOggi+'</b> <span class="muted">risposte, almeno 2 s</span></div>':'')
+    +'<div><div class="lbl">Demo svolte al giorno (goal)</div><b>'+N(r.alGiorno)+'</b></div></div></div>';
   const rec=[...r.dm].filter(d=>d.stato==="annullata"||d.stato==="saltata"||d.stato==="riprogrammare").sort((a,b)=>(b.statoAt||"").localeCompare(a.statoAt||""));
   h+='<div class="panel stack"><div class="sec-t"><h2>Da recuperare</h2><span class="muted mini">annullate, no show e da riprogrammare: rifissale con Calic</span></div>'
     +(rec.length?'<div class="list">'+rec.slice(0,50).map(d=>'<div class="item" style="grid-template-columns:1fr auto auto;align-items:center"><span><span class="nm">'+esc(d.azienda||d.nome)+'</span><span class="sub" style="display:block">'+demoPill(d)+(d.meeting?' era il '+esc(fmtD(d.meeting)):'')+(d.contatto&&d.contatto.nome?' · '+esc(d.contatto.nome):'')+(d.contatto&&d.contatto.tel?' · <a href="'+esc(telHref(d.contatto.tel))+'">'+TEL_ICO+' '+esc(d.contatto.tel)+'</a>':'')+'</span></span>'+(d.aid?'<a class="btn mini" href="#a-'+esc(d.aid)+'">Scheda</a>':'')+'<a class="btn mini pri" href="'+esc(DEMO_URL)+'" target="_blank" rel="noopener" data-rifissa="'+esc(d.deal_id||"")+'">Rifissa</a></div>').join("")+'</div>':'<div class="muted">Niente da recuperare 👍</div>')+'</div>';
@@ -1765,8 +1766,8 @@ function renderRisultati(){
   const byDay=(arr,f)=>{ const mp=new Map(); for(const d of arr){ const k=f(d); if(k) mp.set(k,(mp.get(k)||0)+1); } return mp; };
   const pD=byDay(r.prese,d=>dayOf(d.creata)), sD=byDay(r.svolte,d=>d.meeting||dayOf(d.statoAt||d.creata));
   let cum=0;
-  h+='<div class="panel stack"><h2>Giorno per giorno</h2><div class="tscroll"><table class="rtab"><thead><tr><th>Giorno</th><th>Chiamate fatte</th><th>Lavorato</th><th>Demo prese</th><th>Demo svolte</th><th>Svolte nel mese / goal</th></tr></thead><tbody>'
-    +days.map(k=>{ const c=r.perDay.get(k)||0, lav=c>=r.minCall; cum+=sD.get(k)||0; return '<tr><td>'+esc(fmtD(k))+'</td><td>'+c+'</td><td>'+(lav?'✓':'<span class="muted">—</span>')+'</td><td>'+(pD.get(k)||0)+'</td><td>'+(sD.get(k)||0)+'</td><td>'+cum+' / '+r.goal+'</td></tr>'; }).reverse().join("")+'</tbody></table></div></div>';
+  h+='<div class="panel stack"><h2>Giorno per giorno</h2><div class="tscroll"><table class="rtab"><thead><tr><th>Giorno</th><th>Chiamate con esito</th>'+(r.daTel?'<th>Dal telefono</th>':'')+'<th>Demo prese</th><th>Demo svolte</th><th>Svolte nel mese / goal</th></tr></thead><tbody>'
+    +days.map(k=>{ const c=r.perEsiti.get(k)||0; cum+=sD.get(k)||0; return '<tr><td>'+esc(fmtD(k))+'</td><td>'+c+'</td>'+(r.daTel?'<td>'+(r.perDay.get(k)||0)+'</td>':'')+'<td>'+(pD.get(k)||0)+'</td><td>'+(sD.get(k)||0)+'</td><td>'+cum+' / '+r.goal+'</td></tr>'; }).reverse().join("")+'</tbody></table></div></div>';
   h+='</div>'; app.innerHTML=h; wireRis();
 }
 function progBar(n,tot){ const p=tot?Math.min(100,100*n/tot):0; return '<span class="pubbar" style="max-width:160px"><i style="width:'+p+'%;background:'+(p>=100?'var(--good)':'var(--brand)')+'"></i></span>'; }
@@ -1851,26 +1852,26 @@ function renderRepGiorni(){
   const v=(u,d,k)=>{ const x=st.get(u)&&st.get(u).get(d); return x?x[k]:0; };
   const wd=d=>{ const [a,b,c]=d.split("-").map(Number); const w=new Date(a,b-1,c).getDay(); return w===0||w===6; };
   let h='<div class="stack">'+repNav("giorni");
-  h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Mese <input type="month" id="rgMese" style="width:auto" max="'+today().slice(0,7)+'"></label><label class="lbl">Dato <select id="rgMet" style="width:auto">'+RG_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label><span class="mini muted">Una chiamata conta solo con l\'esito; una persona conta una volta al giorno. Giorno lavorato = almeno '+minCall+' chiamate.</span></div></div>';
+  h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Mese <input type="month" id="rgMese" style="width:auto" max="'+today().slice(0,7)+'"></label><label class="lbl">Dato <select id="rgMet" style="width:auto">'+RG_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label><span class="mini muted">Una chiamata conta solo con l\'esito; una persona conta una volta al giorno.</span></div></div>';
   // 1) riepilogo del mese per SDR
   const rows1=ids.map(u=>{ const m=st.get(u)||new Map(); const L=[...m.values()]; const sum=k=>L.reduce((s,x)=>s+x[k],0);
     const attivi=L.filter(x=>x.call>0).length, lav=L.filter(x=>x.call>=minCall).length; const call=sum("call"), cc=L.reduce((s,x)=>s+x.risp,0);
-    return [nm(u),attivi,lav,call,attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
-  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Giorni lavorati","Chiamate","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
+    return [nm(u),attivi,call,attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
+  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Chiamate","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
   // 2) matrice SDR × giorni per il dato scelto
   const met=R.met, ml=(RG_MET.find(x=>x[0]===met)||RG_MET[0])[1];
-  const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; const ok=met==="call"&&n>=minCall; return {html:ok?'<b style="color:#1a7f37">'+n+'</b>':String(n)}; };
+  const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; return {html:String(n)}; };
   const rows2=ids.map(u=>[{html:'<a href="#" data-rgu="'+esc(u)+'">'+esc(nm(u))+'</a>'}].concat(days.map(d=>cell(u,d))).concat([days.reduce((s,d)=>s+v(u,d,met),0)]));
   const foot2=["Totale"].concat(days.map(d=>ids.reduce((s,u)=>s+v(u,d,met),0))).concat([ids.reduce((s,u)=>s+days.reduce((t,d)=>t+v(u,d,met),0),0)]);
-  h+=repTable("rgmatrice",ml+" giorno per giorno",'in verde i giorni lavorati (almeno '+minCall+' chiamate) · tocca un nome per il dettaglio',["SDR"].concat(days.map(d=>(wd(d)?"·":"")+String(+d.slice(8)))).concat(["Mese"]),rows2,foot2);
+  h+=repTable("rgmatrice",ml+" giorno per giorno",'tocca un nome per il dettaglio',["SDR"].concat(days.map(d=>(wd(d)?"·":"")+String(+d.slice(8)))).concat(["Mese"]),rows2,foot2);
   // 3) dettaglio di un SDR, una riga per giorno
   const u=R.uid&&ids.includes(R.uid)?R.uid:ids[0];
   if(u){
     const rows3=days.slice().reverse().filter(d=>st.get(u)&&st.get(u).has(d)).map(d=>{ const x=st.get(u).get(d); const hh=t=>t?new Date(t).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"—";
-      return [fmtD(d),x.call,x.call?Math.round(x.risp/x.call*100)+"%":"—",x.demo,x.ric,x.no,x.az,x.tk,hh(x.first),hh(x.last),x.call>=minCall?"sì":"no"]; });
+      return [fmtD(d),x.call,x.call?Math.round(x.risp/x.call*100)+"%":"—",x.demo,x.ric,x.no,x.az,x.tk,hh(x.first),hh(x.last)]; });
     const L=st.get(u)?[...st.get(u).values()]:[]; const sm=k=>L.reduce((s,x)=>s+x[k],0);
     h+='<div class="panel"><label class="lbl">Dettaglio di <select id="rgU" style="width:auto">'+ids.map(x=>'<option value="'+esc(x)+'"'+(x===u?' selected':'')+'>'+esc(nm(x))+'</option>').join("")+'</select></label></div>';
-    h+=repTable("rgsdr",nm(u)+": giorno per giorno","dal giorno più recente",["Giorno","Chiamate","Risposta","Demo","Richiami","Non interessati","Aziende","Task chiusi","Prima chiamata","Ultima chiamata","Giorno lavorato"],rows3,["Totale",sm("call"),sm("call")?Math.round(sm("risp")/sm("call")*100)+"%":"—",sm("demo"),sm("ric"),sm("no"),new Set(L.flatMap(x=>[...x.azs])).size,sm("tk"),"","",L.filter(x=>x.call>=minCall).length+" giorni"]);
+    h+=repTable("rgsdr",nm(u)+": giorno per giorno","dal giorno più recente",["Giorno","Chiamate","Risposta","Demo","Richiami","Non interessati","Aziende","Task chiusi","Prima chiamata","Ultima chiamata"],rows3,["Totale",sm("call"),sm("call")?Math.round(sm("risp")/sm("call")*100)+"%":"—",sm("demo"),sm("ric"),sm("no"),new Set(L.flatMap(x=>[...x.azs])).size,sm("tk"),"",""]);
   }
   app.innerHTML=h+'</div>';
   $("#rgMese").value=mese; $("#rgMet").value=met;
