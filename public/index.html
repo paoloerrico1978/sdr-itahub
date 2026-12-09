@@ -605,7 +605,7 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 
 function render(force){
   const r=route();
-  const tab = r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
+  const tab = r.startsWith("report")?"report":r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
   ["oggi","task","demo","dashboard","aziende","contatti","report","admin","workflow","podio","risultati"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
@@ -627,7 +627,7 @@ function render(force){
   if(r==="risultati"){ if(!(S.isOwner||S.realOwner)){ location.hash="#podio"; return; } return renderRisultati(); }
   if(r==="podio") return renderPodio();
   if(r==="workflow") return renderWorkflow(force);
-  if(r==="report"){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(); }
+  if(r==="report"||r.startsWith("report/")){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(r.slice(7)); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
   if(r==="task") return renderTaskPage();
@@ -1304,7 +1304,7 @@ function buildReport(day){
   const lists=[...S.oggiAll().values()].filter(l=>l.day===day);
   if(lists.length){ txt+="\nObiettivi del giorno:\n"; for(const l of lists){ const done=l.aziende.filter(aid=>workedOn(aid,day)).length; txt+="  · "+whoFull(l.uid)+": "+done+"/"+l.aziende.length+" aziende"+(done>=l.aziende.length?" ✓ raggiunto":"")+"\n"; } }
   const tDone=[...allTasks().values()].filter(t=>t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day);
-  if(tDone.length){ txt+="\nTask completati: "+tDone.length+"\n"; for(const t of tDone) txt+="  · "+whoFull(t.by)+": "+t.testo.replace(/\s+/g," ").slice(0,160)+"\n"; }
+  if(tDone.length){ txt+="\nTask completati: "+tDone.length+"\n"; for(const t of tDone) txt+="  · "+whoFull(t.by)+": "+(t.testo||"").replace(/\s+/g," ").slice(0,160)+"\n"; }
   const totA=S.azList.length, lavA=S.azList.filter(a=>stA(a.aid)!=="nuovo").length, lavC=S.contacts.filter(c=>stC(c.id)!=="nuovo").length;
   txt+="\nAvanzamento totale: "+lavA+"/"+totA+" aziende lavorate, "+lavC+"/"+S.contacts.length+" contatti lavorati.\n";
   return {txt,calls,per,demo};
@@ -1312,7 +1312,7 @@ function buildReport(day){
 // ---------- Report per admin: chiamate, esiti, demo, produttività, AE ----------
 S.rep=S.rep||{from:"",to:"",dstato:""};
 function daysBetween(a,b){ const out=[]; const d=new Date(b+"T12:00:00"); const s=new Date(a+"T12:00:00"); while(d>=s&&out.length<400){ out.push(ymd(d)); d.setDate(d.getDate()-1); } return out; }
-function csvDl(name,rows){ const c=rows.map(r=>r.map(x=>{ const v=String(x==null?"":x); return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(";")).join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+c],{type:"text/csv;charset=utf-8"})); a.download=name+".csv"; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }
+function csvDl(name,rows){ const c=rows.map(r=>r.map(x=>{ const v=String(x==null?"":(x.html!=null?String(x.html).replace(/<[^>]*>/g,""):x)); return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(";")).join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+c],{type:"text/csv;charset=utf-8"})); a.download=name+".csv"; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }
 function repTable(key,title,sub,head,rows,foot){
   S.repT=S.repT||{}; S.repT[key]=[head].concat(rows).concat(foot?[foot]:[]);
   const isNum=x=>typeof x==="number"||/^-?\d+(\.\d+)?%?$|^—$/.test(String(x));
@@ -1826,23 +1826,86 @@ function wireRis(){
   app.querySelectorAll("[data-risu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.risu; renderRisultati(); }));
   app.querySelectorAll("[data-rifissa]").forEach(a=>a.addEventListener("click",()=>{ const d=S.demo&&S.demo.get("d_"+a.dataset.rifissa); if(!d) return; const txt=[d.contatto&&d.contatto.nome,d.azienda,d.contatto&&d.contatto.email,d.contatto&&d.contatto.tel,(d.prodotti||[])[0]?"Prodotto: "+d.prodotti[0]:""].filter(Boolean).join("\n"); try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati copiati: incollali in Calic")).catch(()=>{}); }catch(e){} }));
 }
-function renderReport(){
+// Report › SDR giorno per giorno (richiesta utente 2026-12-09): statistiche giornaliere degli SDR con focus mensile.
+// Regole: la chiamata conta solo con l'esito, esiti unici per persona nel giorno (allEvents), dati di test esclusi.
+const RG_MET=[["call","Chiamate"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
+function rgStats(mese){
+  const inM=d=>!!d&&d.slice(0,7)===mese; const out=new Map(); // uid -> day -> stats
+  const get=(u,d)=>{ if(!out.has(u)) out.set(u,new Map()); const m=out.get(u); if(!m.has(d)) m.set(d,{call:0,risp:0,demo:0,ric:0,no:0,azs:new Set(),tk:0,first:"",last:""}); return m.get(d); };
+  for(const e of allEvents()){ if(!e.at||!e.by) continue; const d=dayOf(e.at); if(!inM(d)) continue;
+    const x=get(e.by,d); const aid=e.kind==="c"?(S.byId.get(e.id)||{}).aid:e.id; if(aid) x.azs.add(aid);
+    if(!isCall(e)) continue; x.call++; if(!x.first||e.at<x.first) x.first=e.at; if(!x.last||e.at>x.last) x.last=e.at;
+    if(e.kind==="c"&&e.esito){ if(!NO_RISP.includes(e.esito)) x.risp++; if(e.esito==="demo"||e.esito==="app") x.demo++; if(e.esito==="ric") x.ric++; if(e.esito==="no") x.no++; } }
+  for(const [,t] of allTasks()) if(t.fatto&&t.fattoAt&&t.by&&inM(dayOf(t.fattoAt))) get(t.by,dayOf(t.fattoAt)).tk++;
+  for(const m of out.values()) for(const x of m.values()) x.az=x.azs.size;
+  return out;
+}
+function renderRepGiorni(){
+  const R=S.rg||(S.rg={mese:today().slice(0,7),met:"call",uid:""});
+  const mese=R.mese, [y,mo]=mese.split("-").map(Number); const nD=new Date(y,mo,0).getDate();
+  const days=[]; for(let g=1;g<=nD;g++){ const d=mese+"-"+String(g).padStart(2,"0"); if(d>today()) break; days.push(d); }
+  const st=rgStats(mese); const minCall=goalCfg().minCall;
+  const team=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false).map(t=>t.id);
+  const ids=[...new Set(team.concat([...st.keys()].filter(u=>{ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; })))];
+  resolveNames(ids); const nm=u=>teamName(u); ids.sort((a,b)=>nm(a).localeCompare(nm(b),"it"));
+  const v=(u,d,k)=>{ const x=st.get(u)&&st.get(u).get(d); return x?x[k]:0; };
+  const wd=d=>{ const [a,b,c]=d.split("-").map(Number); const w=new Date(a,b-1,c).getDay(); return w===0||w===6; };
+  let h='<div class="stack">'+repNav("giorni");
+  h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Mese <input type="month" id="rgMese" style="width:auto" max="'+today().slice(0,7)+'"></label><label class="lbl">Dato <select id="rgMet" style="width:auto">'+RG_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label><span class="mini muted">Una chiamata conta solo con l\'esito; una persona conta una volta al giorno. Giorno lavorato = almeno '+minCall+' chiamate.</span></div></div>';
+  // 1) riepilogo del mese per SDR
+  const rows1=ids.map(u=>{ const m=st.get(u)||new Map(); const L=[...m.values()]; const sum=k=>L.reduce((s,x)=>s+x[k],0);
+    const attivi=L.filter(x=>x.call>0).length, lav=L.filter(x=>x.call>=minCall).length; const call=sum("call"), cc=L.reduce((s,x)=>s+x.risp,0);
+    return [nm(u),attivi,lav,call,attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
+  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Giorni lavorati","Chiamate","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
+  // 2) matrice SDR × giorni per il dato scelto
+  const met=R.met, ml=(RG_MET.find(x=>x[0]===met)||RG_MET[0])[1];
+  const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; const ok=met==="call"&&n>=minCall; return {html:ok?'<b style="color:#1a7f37">'+n+'</b>':String(n)}; };
+  const rows2=ids.map(u=>[{html:'<a href="#" data-rgu="'+esc(u)+'">'+esc(nm(u))+'</a>'}].concat(days.map(d=>cell(u,d))).concat([days.reduce((s,d)=>s+v(u,d,met),0)]));
+  const foot2=["Totale"].concat(days.map(d=>ids.reduce((s,u)=>s+v(u,d,met),0))).concat([ids.reduce((s,u)=>s+days.reduce((t,d)=>t+v(u,d,met),0),0)]);
+  h+=repTable("rgmatrice",ml+" giorno per giorno",'in verde i giorni lavorati (almeno '+minCall+' chiamate) · tocca un nome per il dettaglio',["SDR"].concat(days.map(d=>(wd(d)?"·":"")+String(+d.slice(8)))).concat(["Mese"]),rows2,foot2);
+  // 3) dettaglio di un SDR, una riga per giorno
+  const u=R.uid&&ids.includes(R.uid)?R.uid:ids[0];
+  if(u){
+    const rows3=days.slice().reverse().filter(d=>st.get(u)&&st.get(u).has(d)).map(d=>{ const x=st.get(u).get(d); const hh=t=>t?new Date(t).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"—";
+      return [fmtD(d),x.call,x.call?Math.round(x.risp/x.call*100)+"%":"—",x.demo,x.ric,x.no,x.az,x.tk,hh(x.first),hh(x.last),x.call>=minCall?"sì":"no"]; });
+    const L=st.get(u)?[...st.get(u).values()]:[]; const sm=k=>L.reduce((s,x)=>s+x[k],0);
+    h+='<div class="panel"><label class="lbl">Dettaglio di <select id="rgU" style="width:auto">'+ids.map(x=>'<option value="'+esc(x)+'"'+(x===u?' selected':'')+'>'+esc(nm(x))+'</option>').join("")+'</select></label></div>';
+    h+=repTable("rgsdr",nm(u)+": giorno per giorno","dal giorno più recente",["Giorno","Chiamate","Risposta","Demo","Richiami","Non interessati","Aziende","Task chiusi","Prima chiamata","Ultima chiamata","Giorno lavorato"],rows3,["Totale",sm("call"),sm("call")?Math.round(sm("risp")/sm("call")*100)+"%":"—",sm("demo"),sm("ric"),sm("no"),new Set(L.flatMap(x=>[...x.azs])).size,sm("tk"),"","",L.filter(x=>x.call>=minCall).length+" giorni"]);
+  }
+  app.innerHTML=h+'</div>';
+  $("#rgMese").value=mese; $("#rgMet").value=met;
+  $("#rgMese").addEventListener("change",e=>{ if(e.target.value){ R.mese=e.target.value; renderRepGiorni(); } });
+  $("#rgMet").addEventListener("change",e=>{ R.met=e.target.value; renderRepGiorni(); });
+  const su=$("#rgU"); if(su) su.addEventListener("change",e=>{ R.uid=e.target.value; renderRepGiorni(); });
+  app.querySelectorAll("[data-rgu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.rgu; renderRepGiorni(); const t=$("#rgU"); if(t) t.scrollIntoView({behavior:"smooth"}); }));
+  app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-"+b.dataset.csv+"-"+mese,S.repT[b.dataset.csv])));
+}
+const REP_PAGES=[["","Riepilogo del periodo"],["giorni","SDR giorno per giorno"],["testo","Testo del giorno"]];
+function repNav(sub){ return '<div class="toolbar"><h1>Report</h1></div><div style="display:flex;gap:6px;flex-wrap:wrap">'+REP_PAGES.map(([k,l])=>'<a class="chip" href="#report'+(k?"/"+k:"")+'" aria-pressed="'+(k===sub)+'" style="text-decoration:none'+(k===sub?';background:var(--pri,#703df2);color:#fff;border-color:transparent':'')+'">'+esc(l)+'</a>').join("")+'</div>'; }
+function renderReport(sub){
+  sub=(sub||"").replace(/^\//,""); if(!REP_PAGES.some(p=>p[0]===sub)) sub="";
+  if(sub==="giorni") return renderRepGiorni();
   const day=S.repDay||today();
   const r=buildReport(day);
-  let h='<div class="stack"><div class="toolbar"><h1>Report</h1></div>';
-  if(S.isOwner){
+  let h='<div class="stack">'+repNav(sub);
+  if(S.isOwner&&sub===""){
     const A=adminReport();
     h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><b>Periodo</b><label class="lbl">dal <input type="date" id="rFrom" style="width:auto" max="'+today()+'"></label><label class="lbl">al <input type="date" id="rTo" style="width:auto" max="'+today()+'"></label><button class="btn mini" data-rp="0">Oggi</button><button class="btn mini" data-rp="6">7 giorni</button><button class="btn mini" data-rp="29">30 giorni</button><span class="sp"></span><label class="lbl">Stato demo <select id="rDst" style="width:auto"><option value="">Tutti</option>'+Object.keys(DSTATO).map(k=>'<option value="'+k+'">'+esc(DSTATO[k][0])+'</option>').join("")+'</select></label></div></div>';
     h+=A.h; S.rep.from=A.from; S.rep.to=A.to;
   }
+  if(sub==="testo"){
   h+='<div class="panel stack"><div class="toolbar"><h2>Testo del report del giorno</h2><input type="date" id="repDay" style="width:auto" max="'+today()+'"><button class="btn" id="copyRep">Copia testo</button></div>';
   h+='<div class="kpis k3"><div class="kpi hi"><span class="lbl">Chiamate</span><b>'+r.calls+'</b></div><div class="kpi"><span class="lbl">SDR attivi</span><b>'+Object.keys(r.per).length+'</b></div><div class="kpi"><span class="lbl">Demo fissate</span><b>'+r.demo.length+'</b></div></div>';
-  h+='<pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div></div>';
+  h+='<pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div>';
+  }
+  h+='</div>';
   app.innerHTML=h;
+  if(sub==="testo"){
   $("#repDay").value=day; $("#repTxt").textContent=r.txt;
-  $("#repDay").addEventListener("change",e=>{ S.repDay=e.target.value; renderReport(); });
+  $("#repDay").addEventListener("change",e=>{ S.repDay=e.target.value; renderReport("testo"); });
   $("#copyRep").addEventListener("click",()=>{ navigator.clipboard.writeText(r.txt).then(()=>toast("Report copiato"),()=>{ const rg=document.createRange(); rg.selectNodeContents($("#repTxt")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(rg); toast("Testo selezionato: copialo"); }); });
-  if(S.isOwner){
+  }
+  if(S.isOwner&&sub===""){
     $("#rFrom").value=S.rep.from; $("#rTo").value=S.rep.to; $("#rDst").value=S.rep.dstato||"";
     $("#rFrom").addEventListener("change",e=>{ S.rep.from=e.target.value; if(S.rep.to&&S.rep.from>S.rep.to) S.rep.to=S.rep.from; renderReport(); });
     $("#rTo").addEventListener("change",e=>{ S.rep.to=e.target.value; if(S.rep.from&&S.rep.from>S.rep.to) S.rep.from=S.rep.to; renderReport(); });
