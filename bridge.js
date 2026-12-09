@@ -236,6 +236,13 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
         return { id: t.id, by: t.data.by, da: t.data.assegnatoDa, fatto: !!t.data.fatto, aid, az: (items.find(x => x.aid === aid) || {}).az, ass: byAid.get(aid) || [], stati: st.map(r => r.id).filter(i => i === t.data.cid || i.startsWith(t.data.cid + "@")) }; });
       return res.json({ out });
     }
+    // ?task=testo: task (e demo) che contengono quel testo
+    const qt = String(req.query.task || "").trim().toLowerCase();
+    if (qt.length >= 3) {
+      const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND lower(data->>'testo') LIKE $1 LIMIT 20", ["%" + qt + "%"]);
+      const { rows: dm } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted AND (lower(data->>'nome') LIKE $1 OR lower(data->>'azienda') LIKE $1) LIMIT 5", ["%" + qt + "%"]);
+      return res.json({ task: tk.map(r => ({ id: r.id, by: r.data.by, fatto: !!r.data.fatto, giorno: r.data.giorno, ora: r.data.ora, testo: r.data.testo, tipo: r.data.tipo, aid: r.data.aid })), demo: dm.map(r => ({ id: r.id, nome: r.data.nome, stato: r.data.stato, sdr: r.data.sdr, meeting: r.data.meeting, aid: r.data.aid })) });
+    }
     // ?az=nome azienda: assegnazione, piani Oggi e task di quell'azienda
     const qa = String(req.query.az || "").trim().toLowerCase();
     if (qa.length >= 3) {
@@ -317,6 +324,23 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     } catch (e) { await client.query("ROLLBACK").catch(() => {}); return res.status(e.status || 500).json({ error: e.message, log }); } finally { client.release(); }
     res.json({ ok: true, prova, cids, log });
   }));
+  // Aggiorna giorno/ora/testo/nota di un task esistente (es. no show da rifissare da una certa data). Il valore precedente resta in "prima".
+  app.post("/api/bridge/task", auth, wrap(async (req, res) => {
+    const b = req.body || {}; const id = String(b.id || "");
+    const { rows } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [id]);
+    if (!rows[0]) return res.status(404).json({ error: "task non trovato" });
+    const t = rows[0].data; const prima = { giorno: t.giorno, ora: t.ora, testo: t.testo, momento: t.momento };
+    const doc = Object.assign({}, t);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(b.giorno || "")) doc.giorno = b.giorno;
+    if (typeof b.ora === "string" && /^(\d{2}:\d{2})?$/.test(b.ora)) doc.ora = b.ora;
+    if (["mattina", "pomeriggio", "giornata"].includes(b.momento)) doc.momento = b.momento;
+    if (b.testo) doc.testo = String(b.testo).slice(0, 300);
+    if (b.dettaglio) doc.dettaglio = String(b.dettaglio).slice(0, 2000);
+    doc.prima = (t.prima || []).concat([Object.assign({ at: new Date().toISOString() }, prima)]).slice(-5);
+    await putDoc("task", id, doc);
+    res.json({ ok: true, prima, ora: { giorno: doc.giorno, ora: doc.ora, testo: doc.testo } });
+  }));
+
   app.get("/api/bridge/info", auth, wrap(async (req, res) => {
     const { rows } = await pool.query("SELECT name,username,attio_email,role FROM users WHERE active ORDER BY name");
     const { rows: m } = await pool.query("SELECT key,value FROM meta WHERE key LIKE 'bridge_%'");
