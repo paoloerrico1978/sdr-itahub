@@ -396,6 +396,8 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
   .chal>.mini.muted{display:none}
   .pod .pav{width:34px;height:34px}
 }
+.fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(235,103,82,.12);border-left:4px solid #eb6752;padding:8px 12px;border-radius:10px;font-size:14px;margin:6px 0}
+.fbar .fb-t{font-weight:700;color:#eb6752}.fbar .sp{flex:1}
 </style>
 
 <header class="top"><div class="in">
@@ -456,6 +458,19 @@ function ownerTag(aid){ const o=ownerOf(aid); if(!S.isOwner){ const L=(S.assignA
 const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),statoRaw:new Map(),astatoRaw:new Map(),assignRaw:new Map(),assignAll:new Map(),ctxCamp:{},campFilter:"",soppAny:new Set(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",st:"open",q:"",day:""},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
   fa:{q:"",st:"",reg:"",tel:false,own:"",show:40},sel:new Set(), fc:{q:"",st:"",reg:"",tel:false,mine:false,sort:"az",show:50}, repDay:""};
 try{ const v=JSON.parse(localStorage.getItem("crm-f2")||"null"); if(v){ Object.assign(S.fa,v.fa||{},{show:40}); Object.assign(S.fc,v.fc||{},{show:50}); } }catch(e){}
+// barra colorata "Filtri attivi" sotto i filtri: legge i controlli (selettore, valore predefinito) e offre "Torna ai predefiniti"
+function fBar(anchor,spec,reset,extra){ if(!anchor) return; const parts=[];
+  for(const [sel,def] of spec){ const el=document.querySelector(sel); if(!el) continue; let on=false,lab="";
+    if(el.type==="checkbox"){ on=el.checked!==!!def; lab=(on&&!el.checked?"non: ":"")+((el.closest("label")||{}).textContent||"").trim(); }
+    else if(el.tagName==="SELECT"){ on=el.value!==(def||""); const o=el.options[el.selectedIndex]; lab=o?o.text:el.value; }
+    else { on=(el.value||"")!==(def||""); lab=el.type==="date"?fmtD(el.value):el.type==="month"?el.value.split("-").reverse().join("/"):'"'+el.value+'"'; }
+    if(on) parts.push(lab); }
+  (extra||[]).forEach(x=>x&&parts.push(x));
+  let bar=anchor.nextElementSibling; if(!bar||!bar.classList.contains("fbar")){ bar=document.createElement("div"); bar.className="fbar"; anchor.after(bar); }
+  bar.style.display=parts.length?"":"none"; if(!parts.length){ bar.innerHTML=""; return; }
+  bar.innerHTML='<span class="fb-t">● Filtri attivi</span><span class="fb-p">'+parts.map(esc).join(" · ")+'</span><span class="sp"></span><button class="btn mini" type="button">Torna ai predefiniti</button>';
+  bar.querySelector("button").onclick=reset;
+}
 function saveF(){ try{ localStorage.setItem("crm-f2",JSON.stringify({fa:S.fa,fc:S.fc})); }catch(e){} }
 
 const $=s=>document.querySelector(s);
@@ -764,6 +779,7 @@ function renderAziende(){
     $("#tel").addEventListener("change",e=>{F.tel=e.target.checked;F.show=40;saveF();renderAziende();});
   } else if(document.activeElement!==$("#q")){ $("#q").value=F.q; $("#st").value=F.st; }
   const res=filtAz(); $("#cnt").textContent=res.length+" di "+S.azList.length;
+  fBar($("#azview .filters"),[["#q",""],["#st",""],["#reg",""],["#own",""],["#campF",""],["#tel",false]],()=>{ Object.assign(S.fa,{q:"",st:"",reg:"",tel:false,own:"",show:40}); S.campFilter=""; S.ctxCamp={}; derive(); saveF(); app.innerHTML=""; renderAziende(); });
   const box=$("#items");
   if(!res.length){ box.innerHTML='<div class="panel empty">Nessuna azienda corrisponde ai filtri.</div>'; return; }
   let h='<div class="list">';
@@ -824,6 +840,7 @@ function renderContatti(){
     ["tel","mine","prio"].forEach(id=>$("#"+id).addEventListener("change",e=>{F[id]=e.target.checked;F.show=50;saveF();renderContatti();}));
   } else if(document.activeElement!==$("#q")){ $("#q").value=F.q; $("#st").value=F.st; }
   const res=filtC(); $("#cnt").textContent=res.length+" di "+S.contacts.length;
+  fBar($("#cview .filters")&&$("#cview .filters").nextElementSibling,[["#q",""],["#st",""],["#reg",""],["#sort","az"],["#tel",false],["#mine",false],["#prio",false]],()=>{ Object.assign(S.fc,{q:"",st:"",reg:"",tel:false,mine:false,prio:false,sort:"az",show:50}); saveF(); app.innerHTML=""; renderContatti(); });
   const box=$("#items");
   if(!res.length){ box.innerHTML='<div class="panel empty">Nessun contatto corrisponde ai filtri.</div>'; return; }
   let h='<div class="list">';
@@ -1882,6 +1899,7 @@ function renderRepGiorni(){
   }
   app.innerHTML=h+'</div>';
   $("#rgMese").value=mese; $("#rgMet").value=met;
+  fBar($("#rgMese").closest(".panel"),[["#rgMese",today().slice(0,7)]],()=>{ S.rg=null; renderReport("giorni"); });
   $("#rgMese").addEventListener("change",e=>{ if(e.target.value){ R.mese=e.target.value; renderRepGiorni(); } });
   $("#rgMet").addEventListener("change",e=>{ R.met=e.target.value; renderRepGiorni(); });
   const su=$("#rgU"); if(su) su.addEventListener("change",e=>{ R.uid=e.target.value; renderRepGiorni(); });
@@ -1931,6 +1949,8 @@ function renderRepPivot(){
   app.innerHTML=h+'</div>';
   $("#pvFrom").value=P.from; $("#pvTo").value=P.to; $("#pvRighe").value=P.righe; $("#pvCol").value=P.col; const m1=$("#pvMet1"); if(m1) m1.value=P.met1;
   const re=()=>renderRepPivot();
+  { const t=today(), m0=t.slice(0,7)+"-01"; const nAll=app.querySelectorAll("[data-pvu]").length;
+    fBar($("#pvFrom").closest(".panel"),[],()=>{ S.pv=null; re(); },[(P.from!==m0||P.to!==t)?"periodo "+fmtD(P.from)+" → "+fmtD(P.to):"",sel.length<nAll?"persone: "+sel.length+" di "+nAll:""]); }
   $("#pvFrom").addEventListener("change",e=>{ if(!e.target.value) return; P.from=e.target.value; if(P.from>P.to) P.to=P.from; re(); });
   $("#pvTo").addEventListener("change",e=>{ if(!e.target.value) return; P.to=e.target.value; if(P.from>P.to) P.from=P.to; re(); });
   $("#pvRighe").addEventListener("change",e=>{ P.righe=e.target.value; if(P.righe==="sdr") P.col="dati"; re(); });
@@ -2820,6 +2840,7 @@ function renderDemoPage(){
   $("#dSt").addEventListener("change",e=>{F.stato=e.target.value;renderDemoPage();});
   let qt; $("#dQ").addEventListener("input",e=>{ F.q=e.target.value; clearTimeout(qt); qt=setTimeout(()=>{ renderDemoPage(); const i=$("#dQ"); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); });
   $("#dReset").addEventListener("click",()=>{ S.demoF={sdr:"",stato:"",q:""}; renderDemoPage(); });
+  fBar($("#dQ").closest(".panel"),[["#dQ",""],["#dSdr",""],["#dSt",""]],()=>{ S.demoF={sdr:"",stato:"",q:""}; renderDemoPage(); });
   app.querySelectorAll(".drow").forEach(r=>r.addEventListener("click",e=>{ if(e.target.closest("a")) return; S.demoOpen=S.demoOpen===r.dataset.did?"":r.dataset.did; S.deDraft={k:"",nota:""}; renderDemoPage(); }));
   wireDemoEsito();
 }
@@ -2883,6 +2904,7 @@ function renderTaskPage(){
   h+='</div>';
   app.innerHTML=h;
   $("#fWho").value=F.who; $("#fCamp").value=F.camp; $("#fSt").value=F.st; $("#fDay").value=F.day||""; $("#fQ").value=F.q||"";
+  fBar($(".tfil").parentElement,[["#fQ",""],["#fDay",""],["#fSt","open"],["#fWho",S.isOwner?"all":"mine"],["#fCamp",""]],()=>{ Object.assign(F,{q:"",day:"",st:"open",who:S.isOwner?"all":"mine",camp:""}); renderTaskPage(); });
   $("#fWho").addEventListener("change",e=>{F.who=e.target.value;renderTaskPage();});
   $("#fCamp").addEventListener("change",e=>{F.camp=e.target.value;renderTaskPage();});
   $("#fSt").addEventListener("change",e=>{F.st=e.target.value;renderTaskPage();});
