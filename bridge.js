@@ -281,8 +281,10 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const accenti = ((await pool.query("SELECT value FROM meta WHERE key='fix_accenti_20261204'")).rows[0] || {}).value || null;
     const { rows: fx } = await pool.query("SELECT count(*)::int AS n, count(*) FILTER (WHERE id LIKE '%@%')::int AS camp FROM docs WHERE col='aziende' AND NOT deleted AND COALESCE(data->>'fisso','')<>''");
     const { rows: fe } = await pool.query("SELECT value FROM meta WHERE key='fisso_sync'");
+    const { rows: dpr } = await pool.query("SELECT count(*)::int AS n, count(*) FILTER (WHERE jsonb_array_length(COALESCE(data->'prodotti','[]'::jsonb))>0)::int AS conp FROM docs WHERE col='demo' AND NOT deleted");
+    const demoProdotti = { demo: dpr[0].n, conProdotti: dpr[0].conp };
     const fissi = { aziendeConFisso: fx[0].n, diCuiPerCampagna: fx[0].camp, contattiAziendali: items.filter(c => c.fissoAz).length, ultimo: fe[0] ? fe[0].value : null };
-    res.json({ fissi, generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
+    res.json({ fissi, demoProdotti, generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
   // Sposta un'azienda da (campagna, SDR) a (campagna, SDR): assegnazione, stato dei contatti e dell'azienda, task aperti. ?prova=1 non scrive.
   app.post("/api/bridge/sposta", auth, wrap(async (req, res) => {
