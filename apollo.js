@@ -98,10 +98,11 @@ module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc,
     const aid = String((req.body || {}).aid || "");
     const ids = [...new Set(((req.body || {}).ids || []).map(String).filter(x => /^[A-Za-z0-9]{6,40}$/.test(x)))].slice(0, 25);
     if (!ids.length) return res.status(400).json({ error: "Scegli almeno una persona" });
+    const cell = (req.body || {}).cell !== false; // scelta utente 9/12: sempre email e cellulare // anche il cellulare: arriva dopo, da Apollo, sull'indirizzo di ritorno (8 crediti in più a persona trovata)
     if (bdgCheck) try { await bdgCheck("Apollo", ids.length); } catch (e) { return res.status(e.status || 429).json({ error: e.message }); }
     const found = [];
     for (let i = 0; i < ids.length; i += 10) {
-      const j = await call("/people/bulk_match?reveal_personal_emails=false&reveal_phone_number=false", { details: ids.slice(i, i + 10).map(id => ({ id })) });
+      const j = await call("/people/bulk_match?reveal_personal_emails=false&reveal_phone_number=" + (cell ? "true&webhook_url=" + encodeURIComponent(hookUrl(req)) : "false"), { details: ids.slice(i, i + 10).map(id => ({ id })) });
       for (const m of (j.matches || [])) if (m && m.id) found.push(m);
     }
     const s = v => String(v || "").trim().slice(0, 200);
@@ -135,6 +136,33 @@ module.exports = function apollo({ app, pool, wrap, needUser, needAdmin, putDoc,
       }
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
-    res.json({ ok: true, added, skipped: skipped.length, missing: ids.length - found.length });
+    res.json({ ok: true, added, skipped: skipped.length, missing: ids.length - found.length, cell });
+  }));
+  // Cellulari: Apollo li manda qui qualche minuto dopo (webhook). La chiave k è derivata dalla chiave API, nessun login.
+  const hookKey = () => require("crypto").createHmac("sha256", key() || "x").update("ponte-telefoni").digest("hex").slice(0, 32);
+  const hookUrl = req => (process.env.PUBLIC_URL || ("https://" + req.get("host"))).replace(/\/$/, "") + "/api/apollo/telefoni?k=" + hookKey();
+  app.post("/api/apollo/telefoni", wrap(async (req, res) => {
+    const k = String(req.query.k || ""), h = hookKey();
+    if (k.length !== h.length || !require("crypto").timingSafeEqual(Buffer.from(k), Buffer.from(h))) return res.status(401).json({ error: "no" });
+    const b = req.body || {}, tel = new Map();
+    for (const p of (Array.isArray(b.people) ? b.people : [])) {
+      const L = (p && Array.isArray(p.phone_numbers) ? p.phone_numbers : []).filter(x => x && (x.sanitized_number || x.raw_number));
+      const m = L.find(x => /mobile/i.test(x.type_cd || "")) || L[0]; if (p && p.id && m) tel.set(String(p.id), String(m.sanitized_number || m.raw_number).slice(0, 40));
+    }
+    let n = 0;
+    if (tel.size) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN"); await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+        const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+        for (const bl of blocks) { let ch = false;
+          const items = (bl.data.items || []).map(x => { const t = x.apollo && tel.get(String(x.apollo)); if (!t) return x; const y = Object.assign({}, x); ch = true; n++;
+            if (!y.tel) y.tel = t; else if (String(y.tel).replace(/\D/g, "").slice(-9) !== t.replace(/\D/g, "").slice(-9)) y.x = Object.assign({}, y.x || {}, { "Cellulare (Apollo)": t }); return y; });
+          if (ch) await putDoc("contatti", bl.id, Object.assign({}, bl.data, { items, n: items.length }), client); }
+        await client.query("COMMIT");
+      } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+    }
+    log("Apollo", "Cellulari (arricchimento)", Number(b.credits_consumed) || tel.size * 8, true, { rif: tel.size + " cellulari trovati su " + ((b.people || []).length) + " persone" });
+    res.json({ ok: true, n });
   }));
 };

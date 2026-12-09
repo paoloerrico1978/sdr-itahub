@@ -990,7 +990,7 @@ function apolloBox(aid){
     h+='<div class="mini muted">'+esc(A.info)+'</div>';
     if(!L.length) h+='<div class="muted">Nessuna persona trovata su Apollo per '+esc(A.list.domains.join(", "))+'.</div>';
     else { h+='<div class="list">'+L.map(p=>'<label class="item" style="cursor:pointer"><span class="nm"><input type="checkbox" data-apid="'+esc(p.id)+'"'+(A.sel.has(p.id)?' checked':'')+(p.gia?' disabled':'')+'> '+esc((p.n+" "+p.c).trim())+'</span><span class="rt">'+(p.gia?'<span class="pill">già in Ponte</span>':'')+(p.email?'<span>✉ email</span>':'')+(p.tel?'<span>'+TEL_ICO+' tel</span>':'')+'</span><span class="sub">'+esc(p.t||"—")+'</span></label>').join("")+'</div>';
-      h+='<div class="pager"><button class="btn pri" id="apAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Aggiungi selezionati ('+A.sel.size+')</button><button class="btn" id="apClose">Chiudi</button></div><div class="mini muted">Aggiungendo, Apollo scala i crediti di arricchimento per ogni persona scelta (nome completo, email, LinkedIn). I numeri di telefono di Apollo non vengono presi.</div>'; }
+      h+='<div class="pager"><button class="btn pri" id="apAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Aggiungi selezionati ('+A.sel.size+')</button><button class="btn" id="apClose">Chiudi</button></div><div class="mini muted">Aggiungendo, Apollo arricchisce ogni persona scelta: nome completo, email di lavoro, LinkedIn e cellulare. Il cellulare arriva da solo dopo qualche minuto.</div>'; }
   }
   return h+'</div>';
 }
@@ -1007,7 +1007,7 @@ function wireApollo(aid){
   const cl=$("#apClose"); if(cl) cl.addEventListener("click",()=>{ S.ap.aid=""; render(true); });
   const ad=$("#apAdd"); if(ad) ad.addEventListener("click",async()=>{
     A.busy=true; render(true);
-    try{ const r=await CRM.api("POST","/api/apollo/add",{aid,ids:[...A.sel]}); await CRM.sync(); toast(r.added.length?"Aggiunti "+r.added.length+" contatti da Apollo"+(r.skipped?" ("+r.skipped+" già presenti)":""):"Nessun contatto nuovo da aggiungere"); S.ap.aid=""; }
+    try{ const r=await CRM.api("POST","/api/apollo/add",{aid,ids:[...A.sel],cell:true}); if(r.cell) setTimeout(()=>toast("I cellulari da Apollo arrivano tra qualche minuto, nei contatti appena aggiunti"),2500); await CRM.sync(); toast(r.added.length?"Aggiunti "+r.added.length+" contatti da Apollo"+(r.skipped?" ("+r.skipped+" già presenti)":""):"Nessun contatto nuovo da aggiungere"); S.ap.aid=""; }
     catch(e){ A.err=e.message; }
     A.busy=false; bdgLoad(); render(true);
   });
