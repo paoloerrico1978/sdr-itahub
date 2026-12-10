@@ -60,6 +60,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
   // Ogni demo no show / da riprogrammare / annullata ha un task aperto di ripresa appuntamento, con azienda e contatto in Ponte.
   // Un task già aperto per quella demo va bene (se è di un SDR sostituito passa al sostituto). prova=true: non scrive.
   async function ensureRecupero(id, doc, prova, sost) {
+    if (doc && doc.nascosta) return null; // demo di prova tolta da Ponte
     if (!doc || !STATI_REC.includes(doc.stato)) return null;
     sost = sost || await sostituti();
     if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza SDR (prenotate dal sito): niente task
@@ -217,6 +218,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const id = "d_" + String(d.deal_id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
       const aid = matchCompany(d); const pc = matchPerson(d);
       const prev = prevDemo.get(id) || {};
+      if (prev.nascosta) continue; // tolta da Ponte (es. demo di prova): Attio non la rimette
       let sdr = findUid(d.sourced_by_email, d.sourced_by_name) || prev.sdr || null; let sdrFrom = sdr ? (prev.sdrFrom || "attio") : null;
       if (!sdr && aid) { sdr = await lastWorker(aid, pc && pc.id, d.created_at); if (sdr) sdrFrom = "crm"; }
       const doc = { deal_id: d.deal_id, nome: d.name || "", stage: d.stage || "", outcome: d.meeting_outcome || "", source: d.source || "", prodotti: d.products || [], creata: d.created_at || prev.creata || new Date().toISOString(),
@@ -427,6 +429,18 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       if (x.stato && x.stato !== d.stato) Object.assign(ch, { stato: x.stato, outcome: x.outcome || d.outcome, statoPrima: d.stato, statoAt: new Date().toISOString(), storia: (d.storia || []).concat([{ stato: x.stato, at: new Date().toISOString(), meeting: d.meeting || "" }]) });
       out[out.length - 1].stato = x.stato || d.stato;
       if (!prova && Object.keys(ch).length) await putDoc("demo", x.id, Object.assign({}, d, ch), null);
+    }
+    res.json({ prova, out });
+  }));
+  // Toglie da Ponte demo di prova: {ids:[...], motivo} (?prova=1 a secco). Il doc resta con nascosta:true (reversibile con {ids, mostra:true}),
+  // così il giro da Attio non la ricrea. Su Attio non si tocca niente.
+  app.post("/api/bridge/demo-nascondi", auth, wrap(async (req, res) => {
+    const b = req.body || {}; const ids = Array.isArray(b.ids) ? b.ids.slice(0, 50).map(String) : []; const prova = req.query.prova === "1"; const out = [];
+    for (const id of ids) {
+      const { rows } = await pool.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted", [id]);
+      if (!rows[0]) { out.push({ id, errore: "demo non trovata" }); continue; }
+      const d = rows[0].data; out.push({ id, azienda: d.azienda || d.nome, creata: d.creata, stato: d.stato, prima: !!d.nascosta, dopo: !b.mostra });
+      if (!prova) await putDoc("demo", id, Object.assign({}, d, b.mostra ? { nascosta: false } : { nascosta: true, nascostaAt: new Date().toISOString(), nascostaMotivo: String(b.motivo || "").slice(0, 200) }), null);
     }
     res.json({ prova, out });
   }));

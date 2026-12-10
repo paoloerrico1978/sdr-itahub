@@ -4386,7 +4386,8 @@ async function boot(){
   },()=>{ clearTimeout(timer); app.innerHTML='<div class="panel empty">Impossibile leggere i contatti in questo momento.</div>'; });
   const sub=(col,map,q)=>(q||db.collection(col)).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") map.delete(ch.doc.id); else map.set(ch.doc.id,ch.doc.data()); } schedule(); },()=>{});
   S.assign=new Map(); sub("assegna",S.assignRaw);
-  S.demo=new Map(); sub("demo",S.demo);
+  // demo tolte da Ponte (nascosta: es. prove di colleghi) non compaiono da nessuna parte
+  S.demo=new Map(); db.collection("demo").onSnapshot(snap=>{ for(const ch of snap.docChanges()){ const v=ch.type==="removed"?null:ch.doc.data(); if(!v||v.nascosta) S.demo.delete(ch.doc.id); else S.demo.set(ch.doc.id,v); } schedule(); },()=>{});
   S.tel=new Map(); sub("tel",S.tel);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
   vediComeUI();
