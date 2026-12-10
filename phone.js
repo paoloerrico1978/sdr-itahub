@@ -75,5 +75,19 @@ module.exports = function phone({ app, pool, wrap, needUser }) {
     const { rows } = await pool.query("SELECT data FROM phone_calls WHERE user_id=$1 AND at > now() - interval '2 minutes'", [uid(req)]);
     res.json({ call: rows[0] ? rows[0].data : null });
   }));
-  return { init };
+  // L'app Android in sottofondo (servizio "Ponte in ascolto") chiede con il token del telefono abbinato
+  // l'ultima chiamata mandata dal computer: se risponde, la notifica di Chrome non serve più.
+  const crypto = require("crypto");
+  app.post("/api/phone/app-last", wrap(async (req, res) => {
+    const m = String(req.headers.authorization || "").match(/^Bearer ([a-f0-9]{64})$/);
+    if (!m) return res.status(401).json({ error: "Telefono non abbinato" });
+    const h = crypto.createHash("sha256").update(m[1]).digest("hex");
+    const { rows: d } = await pool.query("SELECT d.user_id FROM calllog_devices d JOIN users u ON u.id=d.user_id AND u.active WHERE d.token_hash=$1", [h]);
+    if (!d[0]) return res.status(401).json({ error: "Telefono non abbinato" });
+    const u = d[0].user_id; appSeen.set(u, Date.now()); bgSeen.set(u, Date.now());
+    const { rows } = await pool.query("SELECT data FROM phone_calls WHERE user_id=$1 AND at > now() - interval '2 minutes'", [u]);
+    res.json({ call: rows[0] ? rows[0].data : null });
+  }));
+  const bgSeen = new Map();
+  return { init, bgSeen };
 };

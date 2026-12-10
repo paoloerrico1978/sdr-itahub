@@ -51,7 +51,7 @@ public class WebActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return open(r.getUrl()); }
-            @Override public void onPageFinished(WebView v, String url) { CookieManager.getInstance().flush(); autoPair(url); }
+            @Override public void onPageFinished(WebView v, String url) { CookieManager.getInstance().flush(); autoPair(url); pcDaNotifica(); }
         });
         web.setWebChromeClient(new WebChromeClient() {
             /** Nota vocale: Ponte chiede il microfono; lo diamo solo a Ponte, chiedendo prima il permesso ad Android. */
@@ -80,7 +80,24 @@ public class WebActivity extends Activity {
         setContentView(web);
         if (b != null) web.restoreState(b);
         else web.loadUrl(Ponte.BASE + "/");
+        leggiIntent(getIntent());
+        Ascolto.avvia(this);
     }
+
+    // ---------- 📞 dal computer arrivato con la notifica dell'app: la pagina mostra la scheda (o chiama, se l'SDR ha toccato "Chiama") ----------
+    String pcJs = null;
+    void leggiIntent(Intent i) {
+        if (i == null || i.getStringExtra("pcCall") == null) return;
+        pcJs = "window.pontePcCall&&window.pontePcCall(" + i.getStringExtra("pcCall") + "," + i.getBooleanExtra("pcVai", false) + ")";
+        i.removeExtra("pcCall");
+        Ascolto.togliNotifica(this);
+    }
+    void pcDaNotifica() {
+        if (pcJs == null || !mineUrl() || String.valueOf(web.getUrl()).contains("/login")) return;
+        final String js = pcJs; pcJs = null;
+        ui.postDelayed(() -> web.evaluateJavascript(js, null), 400);
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); leggiIntent(i); pcDaNotifica(); }
 
     boolean pairing = false;
     /** Appena entrato in Ponte, il telefono si abbina da solo per mandare chiamate e durate; poi chiede il permesso al registro. */
@@ -111,7 +128,7 @@ public class WebActivity extends Activity {
     boolean asked = false;
     void askPerm() {
         if (asked || Ponte.canRead(this)) return; asked = true;
-        requestPermissions(new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
+        requestPermissions(android.os.Build.VERSION.SDK_INT >= 33 ? new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE, "android.permission.POST_NOTIFICATIONS"} : new String[]{android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_PHONE_STATE}, 1);
     }
     @Override public void onRequestPermissionsResult(int rq, String[] p, int[] g) {
         if (rq == CALL_REQ) return;
@@ -201,12 +218,14 @@ public class WebActivity extends Activity {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("workflow", "Chiamata in corso", android.app.NotificationManager.IMPORTANCE_HIGH));
-            Intent back = new Intent(this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            Intent back = new Intent(this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, back, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
             android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(this, "workflow") : new android.app.Notification.Builder(this);
             b.setSmallIcon(android.R.drawable.sym_action_call).setContentTitle(titolo).setContentText(testo == null ? "" : testo)
                 .setStyle(new android.app.Notification.BigTextStyle().bigText(testo == null ? "" : testo)).setOngoing(true).setContentIntent(pi)
-                .setCategory(android.app.Notification.CATEGORY_CALL).setPriority(android.app.Notification.PRIORITY_HIGH);
+                .setCategory(android.app.Notification.CATEGORY_CALL).setPriority(android.app.Notification.PRIORITY_HIGH)
+                .setVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+            if (android.os.Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(20 * 60000); // non resta appesa se la chiamata non chiude
             nm.notify(NOTIF_ID, b.build());
         } catch (Throwable e) { Ponte.problem(this, "workflow avviso", e); }
     }
@@ -232,13 +251,16 @@ public class WebActivity extends Activity {
         } catch (Throwable e) { Ponte.problem(this, "workflow fine", e); }
         new Thread(() -> Ponte.sync(this, "workflow")).start();
     }
-    @Override protected void onResume() { super.onResume(); if (pendingJs != null) web.evaluateJavascript(pendingJs, null);
+    boolean notifAsked = false;
+    @Override protected void onResume() { super.onResume(); Ascolto.davanti = true; Ascolto.togliNotifica(this); Ascolto.avvia(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked && Ponte.canRead(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) { notifAsked = true; requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, CALL_REQ); }
+        if (pendingJs != null) web.evaluateJavascript(pendingJs, null);
         // tornando dalle impostazioni col permesso appena dato: invio subito
         if (Ponte.canRead(this) && Ponte.prefs(this).getString("token", null) != null) new Thread(() -> Ponte.sync(this, "riapertura")).start();
         web.evaluateJavascript("window.ponteCheckPerm&&window.ponteCheckPerm()", null); }
     @Override protected void onDestroy() { try { unregisterReceiver(phoneRx); } catch (Throwable ignored) {} super.onDestroy(); }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
-    @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
+    @Override protected void onPause() { super.onPause(); Ascolto.davanti = false; CookieManager.getInstance().flush(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 }

@@ -13,7 +13,7 @@ public class Events extends BroadcastReceiver {
 
     void handle(Context c, Intent i) {
         String a = i.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) { if (Ponte.prefs(c).getString("token", null) != null) Ponte.schedule(c); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) { if (Ponte.prefs(c).getString("token", null) != null) { Ponte.schedule(c); Ascolto.avvia(c); } return; }
         if (TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(a) && TelephonyManager.EXTRA_STATE_IDLE.equals(i.getStringExtra(TelephonyManager.EXTRA_STATE))) Ponte.syncSoon(c);
     }
 }

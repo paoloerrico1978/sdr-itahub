@@ -66,6 +66,7 @@ final class Ponte {
         prefs(c).edit().putString("token", r.getString("token")).putString("name", r.optString("name", user))
                 .putLong("since", System.currentTimeMillis() - 7L * 86400000L).commit();
         schedule(c);
+        Ascolto.avvia(c);
     }
 
     /** Abbinamento con la sessione già aperta nell'app (cookie di Ponte). */

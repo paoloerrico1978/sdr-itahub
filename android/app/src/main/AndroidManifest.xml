@@ -10,6 +10,8 @@
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <application android:name=".App" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false">
     <activity android:name=".MainActivity" android:exported="false" android:label="Chiamate di Ponte" android:excludeFromRecents="true" android:noHistory="true" />
     <activity android:name=".WebActivity" android:exported="true" android:label="Ponte" android:icon="@mipmap/ic_launcher" android:launchMode="singleTask" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode" android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize">
@@ -20,6 +22,9 @@
     </activity>
     <service android:name=".SyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
     <receiver android:name=".Alarm" android:exported="false" />
+    <service android:name=".Ascolto" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Riceve il numero da chiamare mandato dal computer dell'utente (CRM Ponte)" />
+    </service>
     <receiver android:name=".Events" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
