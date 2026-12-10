@@ -241,7 +241,7 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
   // stato dell'app per la pagina Telefono di Ponte
   app.get("/api/calllog/devices", wrap(async (req, res) => {
     if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
-    const { rows } = await pool.query("SELECT id,label,created_at,last_seen FROM calllog_devices WHERE user_id=$1 ORDER BY id DESC", [req.user.id]);
+    const { rows } = await pool.query("SELECT id,label,created_at,last_seen,ver,perm,noperm_at,last_read FROM calllog_devices WHERE user_id=$1 ORDER BY id DESC", [req.user.id]);
     res.json(rows);
   }));
   app.post("/api/calllog/devices/remove", wrap(async (req, res) => {

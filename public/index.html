@@ -408,6 +408,10 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 @media (max-width:640px){#scriptBtn{font-size:12px;padding:0 8px!important}}
 .nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 #permBanner{margin:10px 16px 0}
+.sem-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--line);flex:none;vertical-align:middle;margin-right:6px}.sem-verde{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}.sem-giallo{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.2)}.sem-rosso{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+#appSemBtn{display:inline-flex;align-items:center;text-decoration:none}#appSemBtn[hidden]{display:none}#appSemBtn .sem-dot{margin-right:5px}
+.sem-card{border-left:4px solid var(--line)}.sem-c-verde{border-left-color:#16a34a}.sem-c-giallo{border-left-color:#eab308}.sem-c-rosso{border-left-color:#dc2626}
+@media (max-width:640px){#appSemBtn .sem-l{display:none}#appSemBtn .sem-dot{margin-right:0}}
 .fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(235,103,82,.12);border-left:4px solid #eb6752;padding:8px 12px;border-radius:10px;font-size:14px;margin:6px 0}
 .fbar .fb-t{font-weight:700;color:#eb6752}.fbar .sp{flex:1}
 .banner.warn{background:rgba(235,103,82,.14);border-left:4px solid #eb6752}
@@ -416,7 +420,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#workflow" id="t-workflow">Workflow <sup class="beta">beta</sup></a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
+  <div class="me"><a href="#telefono" id="appSemBtn" class="btn mini" hidden><span class="sem-dot" aria-hidden="true"></span><span class="sem-l">App</span></a><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
       <div class="mehd" id="meHd"></div>
       <div id="meVc"></div>
@@ -2833,7 +2837,7 @@ function renderOggi(){
     const rows=ids.map(u=>({u,P:dayPlan(u)})).filter(x=>x.P.items.length||x.P.done.length).sort((a,b)=>teamName(a.u).localeCompare(teamName(b.u),"it"));
     // ogni SDR chiuso di default (liste troppo lunghe): si apre con un clic, si ricorda chi hai aperto
     S.oggiOpen=S.oggiOpen||new Set();
-    plans='<div class="stack"><h2 style="margin:0">La squadra oggi</h2>'+teamConflicts()+(rows.length?rows.map(x=>'<details class="more sqd" data-sqd="'+esc(x.u)+'"'+(S.oggiOpen.has(x.u)?' open':'')+'><summary><b>'+esc(teamName(x.u))+'</b><span class="sp"></span><span class="mini muted">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></summary><div class="stack">'+planPanel(x.u)+'</div></details>').join(""):'<div class="panel muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>';
+    plans='<div class="stack"><h2 style="margin:0">La squadra oggi</h2>'+teamConflicts()+(rows.length?rows.map(x=>'<details class="more sqd" data-sqd="'+esc(x.u)+'"'+(S.oggiOpen.has(x.u)?' open':'')+'><summary>'+uidSemDot(x.u)+'<b>'+esc(teamName(x.u))+'</b><span class="sp"></span><span class="mini muted">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></summary><div class="stack">'+planPanel(x.u)+'</div></details>').join(""):'<div class="panel muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>';
   } else plans=planPanel(ow==="me"?S.uid:ow);
   if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+plans;
   h+='<div class="pager">'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+'<a class="btn" href="#task">Tutti i task</a></div>';
@@ -3087,7 +3091,7 @@ function regHTML(){
     +Q.app.filter(u=>u.role!=="superadmin"||u.app||u.devices.length).map(u=>{
       const d=u.devices[0]; const ls=d&&d.last_seen&&!d.noperm_at?Date.parse(d.last_seen):0; const old=ls&&Date.now()-ls>86400000*2;
       const ver=(d&&d.ver)||(u.app&&u.app.ver)||"";
-      return '<tr><td>'+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):(d.noperm_at?'<span style="color:var(--bad)">manca il permesso al registro chiamate (visto '+esc(agoTxt(Date.parse(d.noperm_at)))+')</span>':'<span class="muted">mai: manca il permesso al registro?</span>')):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.backup?'<b>'+u.backup.n.toLocaleString("it-IT")+'</b> chiamate dal '+esc(fmtD(new Date(u.backup.from).toISOString().slice(0,10)))+' · <a href="/api/admin/backup-chiamate.csv?uid='+esc(u.uid)+'" download>CSV</a>':'—')+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
+      return '<tr><td>'+semDot(appSem(u.devices))+' '+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):(d.noperm_at?'<span style="color:var(--bad)">manca il permesso al registro chiamate (visto '+esc(agoTxt(Date.parse(d.noperm_at)))+')</span>':'<span class="muted">mai: manca il permesso al registro?</span>')):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.backup?'<b>'+u.backup.n.toLocaleString("it-IT")+'</b> chiamate dal '+esc(fmtD(new Date(u.backup.from).toISOString().slice(0,10)))+' · <a href="/api/admin/backup-chiamate.csv?uid='+esc(u.uid)+'" download>CSV</a>':'—')+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
     }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata). "Backup su Ponte" = tutte le chiamate lette dal telefono, anche a numeri non in Ponte: restano qui anche se l\'SDR cancella la cronologia sul telefono. <a href="/api/admin/backup-chiamate.csv" download>Scarica tutto il backup (CSV)</a></div>';
   h+='</div>';
   // registro
@@ -3335,6 +3339,28 @@ window.ponteCheckPerm=function(){
 };
 setTimeout(()=>window.ponteCheckPerm(),2000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(()=>window.ponteCheckPerm(),800); });
+// ---------- Semaforo dell'app sul cellulare (registro chiamate): verde attiva, giallo ferma da un po', rosso non collegata o senza permesso ----------
+function appSem(devs){
+  const L=(devs||[]).slice().sort((a,b)=>(Date.parse(b.last_seen||0)||0)-(Date.parse(a.last_seen||0)||0)||(b.id||0)-(a.id||0));
+  const d=L[0];
+  if(!d) return {c:"rosso",t:"App non collegata",d:"Il cellulare non è abbinato: installa l'app Ponte sul telefono ed entra con email e password."};
+  if(d.noperm_at) return {c:"rosso",t:"Manca il permesso",d:"L'app non può leggere il registro chiamate. Sul telefono: Impostazioni › App › Ponte › ⋮ › Consenti impostazioni con restrizioni, poi Autorizzazioni › Registro chiamate › Consenti."};
+  if(!d.last_seen) return {c:"rosso",t:"Mai inviato",d:"Il telefono è abbinato ma non ha mai mandato le chiamate: quasi sempre manca il permesso Registro chiamate. Apri l'app Ponte sul telefono e segui il riquadro rosso."};
+  const ms=Date.now()-Date.parse(d.last_seen), h=ms/36e5;
+  if(h<=3) return {c:"verde",t:"App attiva",d:"Il telefono manda le chiamate a Ponte. Ultimo invio "+agoTxt(Date.parse(d.last_seen))+"."};
+  const g="Ultimo invio "+agoTxt(Date.parse(d.last_seen))+". Apri l'app Ponte sul telefono; se succede spesso: Impostazioni › App › Ponte › Avvio automatico attivo e Batteria senza restrizioni.";
+  return h<=72?{c:"giallo",t:"Ferma da un po'",d:g}:{c:"rosso",t:"App ferma",d:g};
+}
+function semDot(sem){ return '<span class="sem-dot sem-'+sem.c+'" title="'+esc(sem.t+": "+sem.d)+'" aria-label="'+esc(sem.t)+'"></span>'; }
+S.myDevs=null;
+async function mySemLoad(){ if(!S.loaded){ setTimeout(mySemLoad,2000); return; } try{ S.myDevs=await CRM.api("GET","/api/calllog/devices"); }catch(e){ return; } mySemBadge(); if(route()==="telefono") render(true); }
+function mySemBadge(){ const b=$("#appSemBtn"); if(!b||!S.myDevs) return; const show=!S.isOwner||S.myDevs.length; b.hidden=!show; if(!show) return; const sm=appSem(S.myDevs); b.querySelector(".sem-dot").className="sem-dot sem-"+sm.c; b.title="App sul cellulare: "+sm.t+". "+sm.d; b.setAttribute("aria-label","App sul cellulare: "+sm.t); }
+setTimeout(mySemLoad,2500); setInterval(()=>{ if(!document.hidden) mySemLoad(); },300000);
+// admin: stato app di tutti (per Oggi e Admin)
+S.appStato=null;
+function appStatoLoad(){ if(!S.loaded){ setTimeout(appStatoLoad,2000); return; } if(!S.isOwner) return; CRM.api("GET","/api/admin/app-stato").then(r=>{ S.appStato=r; if(route()==="oggi") render(); }).catch(()=>{}); }
+setTimeout(appStatoLoad,3000); setInterval(()=>{ if(!document.hidden) appStatoLoad(); },300000);
+function uidSemDot(uid){ if(!S.appStato) return ""; const u=S.appStato.find(x=>x.uid===uid); return u?semDot(appSem(u.devices)):""; }
 // ---------- Script di chiamata: guide per gli SDR, si aprono in un pannello laterale durante la chiamata ----------
 S.scripts=new Map();
 function scriptList(){ return [...S.scripts.entries()].map(([id,d])=>Object.assign({id},d)).sort((a,b)=>(+a.ordine||99)-(+b.ordine||99)||String(a.titolo||"").localeCompare(String(b.titolo||""))); }
@@ -3485,7 +3511,9 @@ function wireAppPanel(){
 }
 function renderTelefono(){
   const url=location.origin+"/telefono"; const devs=S.phone.devices;
-  let h='<div class="stack" style="max-width:640px"><div><h1>📱 Chiama col cellulare</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
+  if(!S.myDevs) mySemLoad();
+  const sm=S.myDevs?appSem(S.myDevs):null;
+  let h='<div class="stack" style="max-width:640px">'+(sm?'<div class="panel stack sem-card sem-c-'+sm.c+'"><div style="display:flex;gap:10px;align-items:center">'+semDot(sm)+'<h2 style="margin:0">App sul cellulare: '+esc(sm.t)+'</h2></div><div>'+esc(sm.d)+'</div><div class="mini muted">Verde: il telefono manda le chiamate a Ponte. Giallo: nessun invio da più di 3 ore. Rosso: app non collegata, senza permesso o ferma da giorni.</div></div>':'')+'<div><h1>📱 Chiama col cellulare</h1><div class="muted">Lavori sul computer, chiami col tuo cellulare: premi 📞 sul computer e sul telefono arriva una notifica. La tocchi e parte la chiamata.</div></div>';
   const mode=callMode();
   if(IS_MOBILE){
     // dal telefono: niente QR, il tasto porta dritto alla pagina che attiva le notifiche
