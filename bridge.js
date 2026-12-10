@@ -51,6 +51,42 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     if (demo && demo.company_id) await saveLink("company", r.aid, demo.company_id);
     return Object.assign(plan, { aid: r.aid, cid: r.cid, nuovaAzienda: r.nuovaAz });
   }
+  // Chi riprende le demo saltate: config "sostituti" {u8:"u7", default:"u7"} (Francesca sostituisce Giorgia; senza SDR -> default)
+  async function sostituti() {
+    const { rows } = await pool.query("SELECT data FROM docs WHERE col='config' AND id='sostituti' AND NOT deleted");
+    return rows[0] ? rows[0].data : { u8: "u7", default: "u7" };
+  }
+  const STATI_REC = ["saltata", "riprogrammare", "annullata"];
+  // Ogni demo no show / da riprogrammare / annullata ha un task aperto di ripresa appuntamento, con azienda e contatto in Ponte.
+  // Un task già aperto per quella demo va bene (se è di un SDR sostituito passa al sostituto). prova=true: non scrive.
+  async function ensureRecupero(id, doc, prova, sost) {
+    if (!doc || !STATI_REC.includes(doc.stato)) return null;
+    sost = sost || await sostituti();
+    const target = sost[doc.sdr] || doc.sdr || sost.default || null; if (!target) return { demo: id, motivo: "nessun SDR" };
+    const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE $1 OR id LIKE $2 OR data->>'demo'=$3)", ["noshow\\_" + id + "\\_%", "drec\\_" + id + "\\_%", id]);
+    const aperti = tk.filter(r => !r.data.fatto);
+    const res = { demo: id, azienda: doc.azienda || doc.nome, stato: doc.stato, sdr: doc.sdr || null, a: target };
+    if (aperti.length) {
+      const t = aperti[0]; res.task = t.id;
+      if (t.data.by !== target) { res.spostato = t.data.by; if (!prova) await putDoc("task", t.id, Object.assign({}, t.data, { by: target, byPrima: t.data.by })); }
+      if (!t.data.aid && !prova) { try { await collegaNoShow(t.id, Object.assign({}, t.data, { by: target })); res.collegato = true; } catch (e) { res.errore = e.message; } }
+      return res;
+    }
+    const tid = "noshow_" + id + "_" + String(doc.meeting || "").replace(/-/g, "");
+    if (tk.find(r => r.id === tid)) return Object.assign(res, { motivo: "task già fatto" });
+    res.task = tid; res.creato = true; if (prova) return res;
+    const task = { tipo: "noshow", demo: id, testo: (doc.stato === "saltata" ? "No show: riprendere l'appuntamento · " : doc.stato === "annullata" ? "Demo annullata: prova a recuperarla · " : "Demo da riprogrammare: riprendere l'appuntamento · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""),
+      giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: ((doc.prodotti || [])[0] || ""), fatto: false, by: target, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid || null, cid: doc.cid || null, noAttio: true, origine: "attio", url: doc.url || "" };
+    await putDoc("task", tid, task);
+    if (!task.aid) { try { await collegaNoShow(tid, task); } catch (e) { res.errore = e.message; } }
+    return res;
+  }
+  app.post("/api/bridge/recuperi", auth, wrap(async (req, res) => {
+    const prova = req.query.prova === "1"; const sost = await sostituti();
+    const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted");
+    const out = []; for (const r of rows) { try { const x = await ensureRecupero(r.id, r.data, prova, sost); if (x) out.push(x); } catch (e) { out.push({ demo: r.id, errore: e.message }); } }
+    res.json({ prova, sostituti: sost, out });
+  }));
   app.post("/api/bridge/collega-noshow", auth, wrap(async (req, res) => {
     const prova = req.query.prova === "1";
     const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'tipo'='noshow' AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'aid','')=''");
@@ -214,13 +250,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       doc.meetingPrec = prev.meeting && doc.meeting && prev.meeting !== doc.meeting ? prev.meeting : (prev.meetingPrec || "");
       await putDoc("demo", id, doc); nd++;
       if (d.company_id && aid) await saveLink("company", aid, d.company_id);
-      // No show o da riprogrammare: task per l'SDR che l'aveva presa (uno per esito)
-      if ((doc.stato === "saltata" || doc.stato === "riprogrammare" || doc.stato === "annullata") && sdr) {
-        const tid = "noshow_" + id + "_" + String(doc.meeting || "").replace(/-/g, "");
-        const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
-        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: (doc.stato === "saltata" ? "No show: riprogrammare la demo · " : doc.stato === "annullata" ? "Demo annullata: prova a recuperarla · " : "Demo da riprogrammare · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++;
-          if (!doc.aid) { try { const { rows: tr } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1", [tid]); await collegaNoShow(tid, tr[0].data); } catch (e) { console.error("collega no show", e.message); } } }
-      }
+      // No show o da riprogrammare: task di ripresa appuntamento (SDR della demo, o chi lo sostituisce)
+      try { const r = await ensureRecupero(id, doc); if (r && r.creato) nt++; } catch (e) { console.error("recupero demo", e.message); }
     }
     const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id));
     for (const t of tasks) {
@@ -387,9 +418,12 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     for (const x of list) {
       const { rows } = await pool.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted", [String(x.id || "")]);
       if (!rows[0]) { out.push({ id: x.id, errore: "demo non trovata" }); continue; }
-      const sdr = x.sdr && ok.has(x.sdr) ? x.sdr : null; if (x.sdr && !sdr) { out.push({ id: x.id, errore: "utente non valido" }); continue; }
+      const sdr = x.sdr === undefined ? (rows[0].data.sdr || null) : (x.sdr && ok.has(x.sdr) ? x.sdr : null); if (x.sdr && !sdr) { out.push({ id: x.id, errore: "utente non valido" }); continue; }
       const d = rows[0].data; out.push({ id: x.id, prima: d.sdr || null, dopo: sdr });
-      if (!prova && d.sdr !== sdr) await putDoc("demo", x.id, Object.assign({}, d, { sdr, sdrFrom: sdr ? (x.from || "attio") : null, sdrPrima: d.sdr || null, sdrFix: new Date().toISOString() }), null);
+      const ch = {}; if (x.sdr !== undefined && d.sdr !== sdr) Object.assign(ch, { sdr, sdrFrom: sdr ? (x.from || "attio") : null, sdrPrima: d.sdr || null, sdrFix: new Date().toISOString() });
+      if (x.stato && x.stato !== d.stato) Object.assign(ch, { stato: x.stato, outcome: x.outcome || d.outcome, statoPrima: d.stato, statoAt: new Date().toISOString(), storia: (d.storia || []).concat([{ stato: x.stato, at: new Date().toISOString(), meeting: d.meeting || "" }]) });
+      out[out.length - 1].stato = x.stato || d.stato;
+      if (!prova && Object.keys(ch).length) await putDoc("demo", x.id, Object.assign({}, d, ch), null);
     }
     res.json({ prova, out });
   }));
