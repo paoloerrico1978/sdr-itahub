@@ -3468,7 +3468,7 @@ function hasPhone(){ return S.phone.devices.length>0||!!(S.myDevs&&S.myDevs.leng
   setInterval(async()=>{ if(busy||document.hidden||!S.loaded) return; busy=true;
     try{ const r=await CRM.api("GET","/api/phone/last?app=1"); const k=r&&r.call;
       if(last===null){ last=k?k.id:0; return; }
-      if(k&&k.id>last){ last=k.id;
+      if(k&&k.id>last){ last=k.id; if(Date.now()-k.id>60000) return;
         if(k.test){ toast("Prova ricevuta dall'app Ponte 👍"); return; }
         toast("📞 Chiamo "+(k.nome||k.tel));
         let how="no"; try{ how=N.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){}

@@ -41,12 +41,13 @@ const api=async(m,u,b)=>{ const r=await fetch(u,{method:m,headers:b?{"Content-Ty
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 let current=null, st={key:"",devices:[]}, mySub=null;
 const telHref=t=>"tel:"+String(t).replace(/[^\d+]/g,"");
+const NATIVE=window.PonteNative||null; // dentro l'app Ponte Android: la chiamata parte da sola, niente notifiche di Chrome
 
 function showCall(c,auto){
   if(!c||!c.tel) return;
   current=c; if(c.id) ls.set("lastCall",String(c.id));
   renderCall();
-  if(!c.test){ if(navigator.vibrate) navigator.vibrate([200,100,200]); if(auto) setTimeout(()=>{ location.href=telHref(c.tel); },150); }
+  if(!c.test){ if(navigator.vibrate) navigator.vibrate([200,100,200]); if(NATIVE&&NATIVE.chiamaInfo&&(auto||NATIVE)){ let how="no"; try{ how=NATIVE.chiamaInfo(c.tel,"pc_"+c.id,(c.nome||c.tel)+(c.az?" · "+c.az:""),"Chiamata dal computer"); }catch(e){} if(how==="no"||how==="tel") location.href=telHref(c.tel); } else if(auto) setTimeout(()=>{ location.href=telHref(c.tel); },150); }
 }
 function renderCall(){
   const box=$("#callCard");
@@ -59,6 +60,7 @@ async function renderSetup(){
   const box=$("#setup");
   const supported="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
   let h='<h2 style="margin:0;font-size:18px">Notifiche dal computer</h2>';
+  if(NATIVE){ box.innerHTML='<h2 style="margin:0;font-size:18px">Chiamate dal computer</h2><div class="banner">Sei nell\'app Ponte: non servono le notifiche. Tieni l\'app aperta sul telefono (questa pagina o qualsiasi altra di Ponte) con lo schermo acceso: quando premi 📞 sul computer, il telefono chiama da solo in pochi secondi.</div>'; return; }
   if(!supported){ box.innerHTML=h+'<div class="banner">Questo browser non riceve notifiche push. Usa Chrome sul telefono Android. Puoi comunque tenere aperta questa pagina: il numero compare qui sopra.</div>'; return; }
   const perm=Notification.permission;
   const on=!!mySub&&perm==="granted"&&st.devices.some(d=>d.id===mySub.dbId||true);
@@ -89,7 +91,7 @@ async function enable(){
   }catch(e){ en.disabled=false; alertMsg("Non sono riuscito ad attivarle: "+e.message); }
 }
 async function poll(){
-  try{ const j=await api("GET","/api/phone/last"); const c=j.call; if(c&&String(c.id)!==ls.get("lastCall")) showCall(c,false); }catch(e){}
+  try{ const j=await api("GET","/api/phone/last"+(NATIVE?"?app=1":"")); const c=j.call; if(c&&String(c.id)!==ls.get("lastCall")){ if(NATIVE&&Date.now()-Number(c.id)>20000){ ls.set("lastCall",String(c.id)); return; } showCall(c,false); } }catch(e){}
 }
 (async()=>{
   try{ const me=await api("GET","/api/me"); $("#me").textContent=me.name+" · "+me.username; }catch(e){ return; }
