@@ -3442,7 +3442,7 @@ const IMP_FIELDS=[
   ["last name","Cognome",false,["last name","cognome","surname"]],
   ["title","Ruolo",false,["title","ruolo","job title","posizione","qualifica"]],
   ["email","Email",false,["email","e-mail","mail","email address"]],
-  ["mobile phone","Cellulare",false,["mobile phone","cellulare","mobile","phone","telefono","telefono cellulare"]],
+  ["mobile phone","Cellulare",false,["mobile phone","cellulare","mobile","phone","telefono","telefono cellulare","cell","cell.","cellulare referente","numero cellulare","mobile number","work direct phone","direct phone","telefono diretto","tel","tel."]],
   ["recapito telefonico","Fisso aziendale",false,["recapito telefonico","telefono azienda","company phone","corporate phone","centralino","fisso"]],
   ["website","Sito web",false,["website","sito web","sito","web"]],
   ["industry","Settore",false,["industry","settore","categoria merceologica"]],
@@ -3498,6 +3498,7 @@ function renderImportMap(){
   const unused=M.cols.filter(c=>!Object.values(M.map).includes(c));
   if(unused.length) h+='<div class="mini muted">Colonne del file che non importo: '+esc(unused.join(", "))+'</div>';
   const noAz=!M.map["company name"];
+  if(!M.map["mobile phone"]) h+='<div class="banner warn">⚠️ <b>Nessuna colonna per il Cellulare</b>: i contatti entrerebbero senza numero. Se il file ha i cellulari, scegli la colonna giusta qui sopra.</div>';
   h+='<div class="panel row" style="gap:10px;align-items:center;flex-wrap:wrap">'+(noAz?'<span style="color:#c2410c"><b>Scegli la colonna dell\'azienda</b> per continuare.</span>':'<span class="muted">Poi scegli quali aziende assegnare e a chi.</span>')+'<button class="btn pri" id="imapGo"'+(noAz?' disabled':'')+'>Continua →</button></div></div>';
   app.innerHTML=h;
   app.querySelectorAll(".imap").forEach(sel=>sel.addEventListener("change",()=>{ M.map[sel.dataset.key]=sel.value; renderImportMap(); }));
@@ -3692,7 +3693,7 @@ function renderImportCheck(){
   });
 }
 function impResult(r){
-      app.innerHTML='<div class="stack"><div class="panel stack"><h1>✅ Import fatto</h1><ul style="margin:0;padding-left:18px"><li><b>'+r.imported+'</b> contatti nuovi in <b>'+r.companies+'</b> aziende nuove</li><li><b>'+r.skipped+'</b> righe già presenti</li>'+(r.repaired?'<li><b>'+r.repaired+'</b> contatti sistemati con la loro azienda</li>':'')+'<li><b>'+r.storico+'</b> contatti con note o esito dal file, <b>'+r.richiami+'</b> richiami in agenda</li><li><b>'+r.assigned+'</b> aziende assegnate'+(r.tasks?', <b>'+r.tasks+'</b> task creati':'')+'</li></ul>'
+      app.innerHTML='<div class="stack"><div class="panel stack"><h1>✅ Import fatto</h1><ul style="margin:0;padding-left:18px"><li><b>'+r.imported+'</b> contatti nuovi in <b>'+r.companies+'</b> aziende nuove</li>'+(r.cellulariAggiunti?'<li><b>'+r.cellulariAggiunti+'</b> cellulari aggiunti a contatti che c\'erano già</li>':'')+(r.completati?'<li><b>'+r.completati+'</b> contatti già presenti completati con i dati del file</li>':'')+'<li><b>'+r.skipped+'</b> righe già presenti</li>'+(r.repaired?'<li><b>'+r.repaired+'</b> contatti sistemati con la loro azienda</li>':'')+'<li><b>'+r.storico+'</b> contatti con note o esito dal file, <b>'+r.richiami+'</b> richiami in agenda</li><li><b>'+r.assigned+'</b> aziende assegnate'+(r.tasks?', <b>'+r.tasks+'</b> task creati':'')+'</li></ul>'
         +'<div class="pager"><a class="btn" href="#admin/import">Vedi gli import fatti</a><a class="btn pri" href="#aziende">Vai alle aziende</a></div></div></div>';
 }
 

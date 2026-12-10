@@ -1401,7 +1401,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   const blockOf = new Map(); blocks.forEach(b => (b.data.items || []).forEach(c => blockOf.set(c, b)));
   const noAz = new Map(); for (const c of existing) if (!c.az) noAz.set(((c.em || "") + "|" + (c.n || "") + "|" + (c.c || "")).toLowerCase(), c);
   const histList = []; let histN = 0, ricN = 0;
-  const oldAids = new Set(); const changedBlocks = new Set(); const fissoByAid = new Map(); let repaired = 0;
+  const oldAids = new Set(); const changedBlocks = new Set(); const fissoByAid = new Map(); let repaired = 0, filled = 0, telFilled = 0;
   const fresh = []; let skipped = 0;
   const { rows: urows } = await pool.query("SELECT id,username,attio_email FROM users WHERE active");
   const uidByEmail = new Map(); urows.forEach(u => { uidByEmail.set(u.username.toLowerCase(), "u" + u.id); if (u.attio_email) uidByEmail.set(u.attio_email.toLowerCase(), "u" + u.id); });
@@ -1439,7 +1439,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       n: pick(r, ["first name", "nome"]), c: pick(r, ["last name", "cognome"]), t: pick(r, ["title", "ruolo"]),
       az: pick(r, ["company name for emails", "company name", "company", "azienda", "nome azienda", "ragione sociale", "società", "societa", "organization", "organization name", "organisation", "account", "account name", "impresa", "ditta"]), em: pick(r, ["email", "e-mail", "mail"]),
       sen: pick(r, ["seniority"]), dep: pick(r, ["departments", "dipartimento", "reparto"]), sub: pick(r, ["sub departments"]),
-      tel: pick(r, ["mobile phone", "cellulare", "phone", "telefono"]), set: pick(r, ["industry", "settore", "categoria merceologica"]),
+      tel: pick(r, ["mobile phone", "cellulare", "mobile", "phone", "telefono", "telefono cellulare", "cell", "cellulare referente", "numero cellulare", "mobile number", "work direct phone", "direct phone", "telefono diretto"]), set: pick(r, ["industry", "settore", "categoria merceologica"]),
       li: pick(r, ["person linkedin url", "linkedin referente", "linkedin"]), web: pick(r, ["website", "sito", "sito web"]), lia: pick(r, ["company linkedin url", "linkedin azienda"]),
       ind: pick(r, ["address", "indirizzo"]), cit: pick(r, ["city", "città", "citta"]),
     };
@@ -1480,6 +1480,8 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       skipped++;
       // reimport dello stesso file: note, azioni future e richiami che mancano si aggiungono al contatto che c'è già (senza doppioni)
       const exC = exByKey.get(key); if (exC && hasHist) histList.push({ c: exC, h: hist });
+      // reimport: i campi vuoti del contatto che c'è già (es. cellulare non importato la prima volta) si riempiono dal file, senza toccare quelli pieni
+      if (exC) { let ch = false; for (const f of ["tel", "em", "t", "li", "sen", "dep", "set", "web", "lia", "ind", "cit"]) if (c[f] && !exC[f]) { exC[f] = f === "tel" ? c[f].replace(/^'/, "") : c[f]; ch = true; if (f === "tel") telFilled++; } if (ch && blockOf.get(exC)) { changedBlocks.add(blockOf.get(exC)); filled++; } }
       const oe = pick(r, OWNER_COLS).toLowerCase();
       const exKey = (c.az || "Senza azienda").trim().toLowerCase();
       const ex = aidByName.get(exKey);
@@ -1639,10 +1641,10 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     for (const t of newTasks) attio.onWrite({ col: "task", id: t.tid, prev: null, next: t.task, user: byId.get(t.uid) || null }).catch(e => console.error("attio enqueue", e.message));
   }
   // storico degli import (Admin › Importa contatti): file, chi, quando, numeri e a chi è andato cosa
-  const esitoImp = { imported: fresh.length, repaired, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount };
+  const esitoImp = { imported: fresh.length, repaired, completati: filled, cellulariAggiunti: telFilled, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount };
   const perSdr = {}; for (const [aid, uid] of assignByAid) { const k = uid + "|" + ((planByAid.get(aid) || {}).campagna || impCamp || ""); perSdr[k] = (perSdr[k] || 0) + 1; }
   await pool.query("INSERT INTO import_log(user_id,file,righe,esito,dettagli) VALUES($1,$2,$3,$4,$5)", [req.user.id, String(req.body.file || "").slice(0, 200), rows.length, JSON.stringify(esitoImp), JSON.stringify({ perSdr })]).catch(e => console.error("import_log", e.message));
-  res.json({ ok: true, imported: fresh.length, repaired, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
+  res.json({ ok: true, imported: fresh.length, repaired, completati: filled, cellulariAggiunti: telFilled, storico: histN, richiami: ricN, skipped, companies: new Set(fresh.map(c => c.aid)).size, assigned: assignByAid.size, tasks: taskCount, unknownOwners: [...unknownOwners].slice(0, 10) });
 }));
 
 // ---------- Ponte Attio via connettore (senza chiave API) ----------
