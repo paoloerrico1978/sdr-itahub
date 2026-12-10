@@ -2055,16 +2055,19 @@ function callIdx(){ // aid -> [{by,day}] chiamate/esiti di tutti, su tutte le ca
   S._ci={at:now,m}; return m;
 }
 // conflitto per l'SDR uid sull'azienda aid nel giorno day: chiamata di un collega entro 3 giorni (call) o azienda nel piano/task di un collega negli stessi giorni (plan)
+// vale solo tra SDR: chiamate e task di admin/AE (es. Alice sui recuperi no show) non fanno scattare la regola
+function isSdrUid(u){ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; }
 function azConflict(aid,uid,day){
   uid=uid||S.uid; day=day||today(); let call=null, plan=null;
-  for(const x of callIdx().get(aid)||[]) if(x.by!==uid&&Math.abs(ddiff(day,x.day))<GAP_GG&&(!call||x.day>call.day)) call=x;
-  for(const l of S.oggiAll().values()) if(l.uid!==uid&&l.day&&Math.abs(ddiff(day,l.day))<GAP_GG&&(l.aziende||[]).includes(aid)&&!(call&&call.by===l.uid)) { plan={by:l.uid,day:l.day}; break; }
-  if(!plan) for(const t of allTasks().values()) if(!t.fatto&&t.by&&t.by!==uid&&t.aid===aid&&t.giorno&&Math.abs(ddiff(day,t.giorno))<GAP_GG&&!(call&&call.by===t.by)){ plan={by:t.by,day:t.giorno}; break; }
+  for(const x of callIdx().get(aid)||[]) if(x.by!==uid&&isSdrUid(x.by)&&Math.abs(ddiff(day,x.day))<GAP_GG&&(!call||x.day>call.day)) call=x;
+  for(const l of S.oggiAll().values()) if(l.uid!==uid&&isSdrUid(l.uid)&&l.day&&Math.abs(ddiff(day,l.day))<GAP_GG&&(l.aziende||[]).includes(aid)&&!(call&&call.by===l.uid)) { plan={by:l.uid,day:l.day}; break; }
+  if(!plan) for(const t of allTasks().values()) if(!t.fatto&&t.by&&t.by!==uid&&isSdrUid(t.by)&&t.aid===aid&&t.giorno&&Math.abs(ddiff(day,t.giorno))<GAP_GG&&!(call&&call.by===t.by)){ plan={by:t.by,day:t.giorno}; break; }
   return call||plan?{call,plan}:null;
 }
 function conflictTxt(aid,uid,day){ const k=azConflict(aid,uid,day); if(!k) return ""; const out=[];
   if(k.call){ resolveNames([k.call.by]); const [cy,cm,cd]=k.call.day.split("-").map(Number); const ok=ymd(new Date(cy,cm-1,cd+GAP_GG)); out.push(esc(teamName(k.call.by))+' l\'ha chiamata il '+esc(fmtD(k.call.day))+': non chiamarla prima del '+esc(fmtD(ok))); }
-  if(k.plan){ resolveNames([k.plan.by]); out.push('è anche nel piano di '+esc(teamName(k.plan.by))+' del '+esc(fmtD(k.plan.day))); }
+  // chi la chiamerà prossimamente lo vede solo l'admin (scelta utente 2026-12-10)
+  if(k.plan){ if(S.isOwner){ resolveNames([k.plan.by]); out.push('è anche nel piano di '+esc(teamName(k.plan.by))+' del '+esc(fmtD(k.plan.day))); } else out.push('è già in programma per un collega il '+esc(fmtD(k.plan.day))); }
   return out.join(" · "); }
 function teamConflicts(){ // admin: aziende di oggi in conflitto con la regola dei 3 giorni, per SDR
   const day=today(); const seen=new Set(); const out=[];
