@@ -229,6 +229,16 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
       return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
     }
+    // ?telstat=1: contatti con/senza cellulare per assegnazione (SDR e campagna), e chiavi presenti sui contatti senza cellulare (nessun numero)
+    if (req.query.telstat) {
+      const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted");
+      const byAid = new Map(); for (const r of as) { const aid = r.id.split("@")[0]; const k = r.id.includes("@") ? r.id.split("@")[1] : "vecchio"; (byAid.get(aid) || byAid.set(aid, []).get(aid)).push(k); }
+      const out = {}; const keysNoTel = {};
+      for (const c of items) { if (c.fissoAz || c.test) continue; for (const k of (byAid.get(c.aid) || ["libere"])) { const o = out[k] || (out[k] = { contatti: 0, conCell: 0, fonte: {} }); o.contatti++; if (c.tel) o.conCell++; o.fonte[c.fonte || "?"] = (o.fonte[c.fonte || "?"] || 0) + 1; }
+        if (!c.tel) for (const k of Object.keys(c)) keysNoTel[k] = (keysNoTel[k] || 0) + 1; }
+      const q2 = String(req.query.telstat).toLowerCase(); const ex = q2.length > 2 ? items.filter(c => ((c.n || "") + " " + (c.c || "") + " " + (c.az || "")).toLowerCase().includes(q2)).slice(0, 5).map(c => ({ id: c.id, aid: c.aid, az: c.az, keys: Object.keys(c), tel: c.tel ? "…" + String(c.tel).slice(-3) : "", x: c.x ? Object.keys(c.x) : [], imp: c.imp || c.importato || null })) : [];
+      return res.json({ perAssegnazione: out, chiaviSenzaCell: keysNoTel, esempi: ex });
+    }
     // ?imp=1: task del file importato con SDR del task e SDR/campagne dell'azienda (per trovare task finiti all'SDR sbagliato)
     if (req.query.imp) {
       const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric_%' OR id LIKE 'impaz_%')");
