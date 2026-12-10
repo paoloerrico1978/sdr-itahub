@@ -47,20 +47,21 @@ function showCall(c,auto){
   if(!c||!c.tel) return;
   current=c; if(c.id) ls.set("lastCall",String(c.id));
   renderCall();
-  if(!c.test){ if(navigator.vibrate) navigator.vibrate([200,100,200]); if(NATIVE&&NATIVE.chiamaInfo&&(auto||NATIVE)){ let how="no"; try{ how=NATIVE.chiamaInfo(c.tel,"pc_"+c.id,(c.nome||c.tel)+(c.az?" · "+c.az:""),"Chiamata dal computer"); }catch(e){} if(how==="no"||how==="tel") location.href=telHref(c.tel); } else if(auto) setTimeout(()=>{ location.href=telHref(c.tel); },150); }
+  if(!c.test){ if(navigator.vibrate) navigator.vibrate([200,100,200]); if(NATIVE){ /* nell'app: il numero resta qui, si chiama toccando Chiama */ } else if(auto) setTimeout(()=>{ location.href=telHref(c.tel); },150); }
 }
+document.addEventListener("click",e=>{ const l=e.target.closest&&e.target.closest("#callGo"); if(!l||!NATIVE||!NATIVE.chiamaInfo||!current) return; e.preventDefault(); const c=current; let how="no"; try{ how=NATIVE.chiamaInfo(c.tel,"pc_"+c.id,(c.nome||c.tel)+(c.az?" · "+c.az:""),"Chiamata dal computer"); }catch(x){} if(how==="no"||how==="tel") location.href=telHref(c.tel); });
 function renderCall(){
   const box=$("#callCard");
   if(!current){ box.innerHTML='<div class="wait"><div><span class="pulse"></span><b>In attesa di una chiamata</b></div><div class="muted mini" style="margin-top:8px">Sul computer premi 📞 accanto a un contatto: il numero arriva qui e come notifica.</div></div>'; return; }
   const c=current;
   if(c.test){ box.innerHTML='<div class="wait"><div class="ok" style="font-size:20px">Prova riuscita 👍</div><div class="muted mini" style="margin-top:8px">Il telefono riceve le chiamate dal computer.</div></div>'; return; }
-  box.innerHTML='<div class="muted mini">Da chiamare adesso</div><div class="who">'+esc(c.nome||c.tel)+'</div>'+(c.az?'<div class="muted">'+esc(c.az)+'</div>':'')+'<div class="num">'+esc(c.tel)+'</div><a class="call" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><div class="muted mini">Finita la chiamata, segna l\'esito sul computer.</div>';
+  box.innerHTML='<div class="muted mini">Da chiamare adesso</div><div class="who">'+esc(c.nome||c.tel)+'</div>'+(c.az?'<div class="muted">'+esc(c.az)+'</div>':'')+'<div class="num">'+esc(c.tel)+'</div><a class="call" id="callGo" href="'+esc(telHref(c.tel))+'">📞 Chiama</a><div class="muted mini">Finita la chiamata, segna l\'esito sul computer.</div>';
 }
 async function renderSetup(){
   const box=$("#setup");
   const supported="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
   let h='<h2 style="margin:0;font-size:18px">Notifiche dal computer</h2>';
-  if(NATIVE){ box.innerHTML='<h2 style="margin:0;font-size:18px">Chiamate dal computer</h2><div class="banner">Sei nell\'app Ponte: non servono le notifiche. Tieni l\'app aperta sul telefono (questa pagina o qualsiasi altra di Ponte) con lo schermo acceso: quando premi 📞 sul computer, il telefono chiama da solo in pochi secondi.</div>'; return; }
+  if(NATIVE){ box.innerHTML='<h2 style="margin:0;font-size:18px">Chiamate dal computer</h2><div class="banner">Sei nell\'app Ponte: non servono le notifiche. Tieni l\'app aperta sul telefono (questa pagina o qualsiasi altra di Ponte) con lo schermo acceso: quando premi 📞 sul computer, in pochi secondi il numero compare qui in grande: tocca <b>Chiama</b>.</div>'; return; }
   if(!supported){ box.innerHTML=h+'<div class="banner">Questo browser non riceve notifiche push. Usa Chrome sul telefono Android. Puoi comunque tenere aperta questa pagina: il numero compare qui sopra.</div>'; return; }
   const perm=Notification.permission;
   const on=!!mySub&&perm==="granted"&&st.devices.some(d=>d.id===mySub.dbId||true);

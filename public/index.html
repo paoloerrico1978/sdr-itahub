@@ -3463,21 +3463,29 @@ async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/statu
 function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(d.length<6) return null; return S.contacts.find(c=>c.tel&&String(c.tel).replace(/\D/g,"").slice(-9)===d)||null; }
 // c'è un telefono a cui mandare il numero: notifiche di Chrome abbinate oppure l'app Ponte abbinata
 function hasPhone(){ return S.phone.devices.length>0||!!(S.myDevs&&S.myDevs.length); }
-// App Ponte aperta sul telefono: il numero mandato dal computer parte da qui, senza passare dalle notifiche di Chrome
+// App Ponte aperta sul telefono: il numero mandato dal computer compare qui in grande con il tasto Chiama (non parte da solo)
 (function(){ const N=window.PonteNative; if(!N||!N.chiamaInfo) return; let last=null, busy=false;
   setInterval(async()=>{ if(busy||document.hidden||!S.loaded) return; busy=true;
     try{ const r=await CRM.api("GET","/api/phone/last?app=1"); const k=r&&r.call;
       if(last===null){ last=k?k.id:0; return; }
       if(k&&k.id>last){ last=k.id; if(Date.now()-k.id>60000) return;
         if(k.test){ toast("Prova ricevuta dall'app Ponte 👍"); return; }
-        toast("📞 Chiamo "+(k.nome||k.tel));
-        let how="no"; try{ how=N.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){}
-        if(how==="no"||how==="tel") location.href=telHref(k.tel); } }
+        pcCallCard(k); } }
     catch(e){} finally{ busy=false; } },3000); })();
+function pcCallCard(k){
+  const old=$("#pcCall"); if(old) old.remove();
+  try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
+  const m=document.createElement("div"); m.className="modal"; m.id="pcCall"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Chiamata dal computer");
+  m.innerHTML='<div class="box" style="text-align:center"><div class="muted mini">Dal computer · da chiamare adesso</div><h2 style="margin:6px 0 2px"></h2><div class="muted az"></div><div class="pc-num" style="font-size:26px;font-weight:700;margin:10px 0 14px;letter-spacing:.02em"></div><div class="pager" style="justify-content:center"><button type="button" class="btn pri" id="pcGo" style="min-height:52px;font-size:18px;padding:0 28px">📞 Chiama</button><button type="button" class="btn" id="pcNo">Ignora</button></div></div>';
+  m.querySelector("h2").textContent=k.nome||k.tel; m.querySelector(".az").textContent=k.az||""; m.querySelector(".pc-num").textContent=k.tel;
+  document.body.appendChild(m);
+  m.querySelector("#pcNo").addEventListener("click",()=>m.remove());
+  m.querySelector("#pcGo").addEventListener("click",()=>{ m.remove(); let how="no"; try{ how=window.PonteNative.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){} if(how==="no"||how==="tel") location.href=telHref(k.tel); });
+}
 async function sendToPhone(tel,c){
   const a=c&&c.aid?S.az.get(c.aid):null;
   try{ const r=await CRM.api("POST","/api/phone/call",{tel,nome:c?nome(c):"",az:a?a.nome:(c&&c.az)||"",cid:c?c.id:""});
-    toast(r.app?"📱 Chiamo dall'app Ponte sul telefono · "+(c?nome(c):tel):r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"📱 Inviato: con l'app Ponte aperta sul telefono la chiamata parte da sola");
+    toast(r.app?"📱 Il numero è sull'app Ponte del telefono: tocca Chiama · "+(c?nome(c):tel):r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"📱 Inviato: con l'app Ponte aperta sul telefono la chiamata parte da sola");
     if(!r.devices){ S.phone.devices=[]; phoneStatus(); } }
   catch(e){ toast(e.message); }
 }
