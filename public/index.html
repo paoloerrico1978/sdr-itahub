@@ -229,6 +229,8 @@ details.more{border:1px solid var(--line);border-radius:14px;padding:0 14px;back
 .plan-i.now{background:var(--accent-soft)}.plan-i .tx{min-width:0;overflow-wrap:anywhere}
 .nocamp{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--bad-soft);color:var(--bad)}
 .s-sopp{background:var(--bg);color:var(--muted);text-decoration:line-through}
+a.blk{text-decoration:line-through;opacity:.55;filter:grayscale(1)}
+.blkbtn{color:var(--muted)}
 .dhead{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .dtitle{font-size:22px;font-weight:700;line-height:1.25}
 .dcs{display:flex;flex-direction:column;gap:8px}
@@ -503,6 +505,35 @@ function fmtDT(iso){ try{ const d=new Date(iso); if(isNaN(d)) return String(iso|
 function fmtT(iso){ try{ return new Date(iso).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
 function fmtD(d){ try{ const [y,m,g]=d.split("-"); return new Date(+y,+m-1,+g).toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short"}); }catch(e){ return d; } }
 function telHref(n){ return "tel:"+String(n).replace(/[^\d+]/g,""); }
+// ---------- Blacklist dei numeri (scelta utente 2026-12-10): chi è in blacklist non si chiama da nessuna parte ----------
+const BL_MOTIVI=[["noncontattare","Ha chiesto di non essere più chiamato"],["errato","Numero errato o inesistente"],["privato","Numero personale o privato"],["nontarget","Non pertinente / fuori target"],["altro","Altro"]];
+const BL_L=Object.fromEntries(BL_MOTIVI);
+function blKey(v){ let d=String(v||"").replace(/\D/g,""); if(d.startsWith("0039")) d=d.slice(4); else if(d.startsWith("39")&&d.length>10) d=d.slice(2); return d.length>=6?d.slice(-9):""; }
+function blackOf(tel){ if(!S.black||!S.black.size) return null; const k=blKey(tel); const d=k&&S.black.get(k); return d&&d.attivo!==false?d:null; }
+function blTxt(d){ return (BL_L[d.motivo]||d.motivo||"")+(d.nota?" · "+d.nota:""); }
+function blBlocked(tel){ const d=blackOf(tel); if(!d) return false; toast("🚫 Numero in blacklist, non si chiama: "+blTxt(d)); return true; }
+function blBtn(tel,c,aid){ if(!tel||!S.uid||!S.canWrite||blackOf(tel)) return ""; return '<button type="button" class="btn mini blkbtn" data-blk="'+esc(tel)+'"'+(c?' data-blkc="'+esc(c.id)+'"':'')+(aid?' data-blka="'+esc(aid)+'"':'')+' title="Mette il numero in blacklist: nessuno lo chiamerà più">🚫 Sopprimi numero</button>'; }
+function blBanner(tel){ const d=blackOf(tel); if(!d) return ""; resolveNames([d.by]); return '<div class="banner warn">🚫 <b>Numero in blacklist</b> ('+esc(tel)+'): '+esc(blTxt(d))+' · da '+esc(teamName(d.by))+' il '+esc(fmtDT(d.at))+'. Non si chiama più.'+(S.isOwner?' <button type="button" class="btn mini" data-blkoff="'+esc(blKey(tel))+'">Togli dalla blacklist</button>':' Solo l\'admin può toglierlo.')+'</div>'; }
+function blModal(tel,c,aid){
+  const old=$("#blkM"); if(old) old.remove();
+  const a=aid?S.az.get(aid):(c?S.az.get(c.aid):null);
+  const m=document.createElement("div"); m.className="modal"; m.id="blkM"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Sopprimi numero");
+  m.innerHTML='<div class="box stack" style="max-width:420px"><h2 style="margin:0">🚫 Sopprimi questo numero</h2><div><b class="bn"></b> <span class="muted bw"></span></div><div class="mini muted">Il numero va in blacklist per tutti: non compare più nei piani, nel Workflow e il 📞 non lo chiama. Solo l\'admin può toglierlo.</div><div class="stack" id="blkR" style="gap:6px">'+BL_MOTIVI.map(([k,l],i)=>'<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="blkm" value="'+k+'"'+(i===0?' checked':'')+'> '+esc(l)+'</label>').join("")+'</div><div><label class="lbl" for="blkN">Nota (obbligatoria con "Altro")</label><textarea id="blkN" rows="2" maxlength="1000" placeholder="Es. chiesto al telefono il 10/12"></textarea></div><div class="pager"><button type="button" class="btn pri" id="blkOk">Metti in blacklist</button><button type="button" class="btn" id="blkNo">Annulla</button></div></div>';
+  m.querySelector(".bn").textContent=tel; m.querySelector(".bw").textContent=[c?nome(c):"",a?a.nome:""].filter(Boolean).join(" · ");
+  document.body.appendChild(m);
+  m.querySelector("#blkNo").addEventListener("click",()=>m.remove());
+  m.querySelector("#blkOk").addEventListener("click",async e=>{ const b=e.target; const motivo=(m.querySelector('input[name=blkm]:checked')||{}).value; const nota=m.querySelector("#blkN").value.trim();
+    if(motivo==="altro"&&!nota){ toast("Con \"Altro\" scrivi il motivo nella nota"); return; }
+    b.disabled=true;
+    try{ const r=await CRM.api("POST","/api/blacklist",{tel,motivo,nota,cid:c?c.id:"",aid:aid||(c?c.aid:""),nome:c?nome(c):"",az:a?a.nome:""}); await CRM.sync(); m.remove(); toast(r.gia?"Il numero era già in blacklist":"🚫 "+tel+" in blacklist: non verrà più chiamato"); render(true); }
+    catch(x){ b.disabled=false; toast(x.message); } });
+}
+async function blOff(k){ if(!confirm("Togliere il numero dalla blacklist? Tornerà chiamabile.")) return; try{ await CRM.api("POST","/api/blacklist/"+encodeURIComponent(k)+"/togli",{}); await CRM.sync(); toast("Numero tolto dalla blacklist"); render(true); }catch(e){ toast(e.message); } }
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-blk],[data-blkoff]"); if(!b) return; e.preventDefault();
+  if(b.dataset.blkoff){ blOff(b.dataset.blkoff); return; }
+  blModal(b.dataset.blk,b.dataset.blkc?S.byId.get(b.dataset.blkc):null,b.dataset.blka||""); });
+// i link 📞 ai numeri in blacklist si vedono barrati
+new MutationObserver(()=>{ if(!S.black||!S.black.size) return; document.querySelectorAll('a[href^="tel:"]:not(.blk-chk)').forEach(l=>{ l.classList.add("blk-chk"); if(blackOf(decodeURIComponent(l.getAttribute("href").slice(4)))){ l.classList.add("blk"); l.title="Numero in blacklist: non si chiama"; } }); }).observe(document.documentElement,{childList:true,subtree:true});
 function nome(c){ return ((c.n||"")+" "+(c.c||"")).trim()||"Senza nome"; }
 // Ruoli da chiamare per primi: marketing, comunicazione, tech (dal ruolo del contatto)
 const RUOLI={mkt:"Marketing",com:"Comunicazione",tech:"Tech"};
@@ -546,6 +577,7 @@ function derive(){
   const st=new Map(), sopp=new Set();
   for(const [id,d] of S.statoRaw){ if(!d) continue; const i=id.indexOf("@"); const cid=i<0?id:id.slice(0,i); if(d.soppresso) sopp.add(cid); if(i<0){ continue; } const c=S.byId.get(cid); if(c&&id.slice(i+1)===campOf(c.aid)) st.set(cid,d); }
   for(const [id,d] of S.statoRaw) if(id.indexOf("@")<0&&!st.has(id)) st.set(id,d); // dati di prima delle campagne
+  S.blkC=new Set(); if(S.black&&S.black.size) for(const c of S.contacts) if(c.tel&&blackOf(c.tel)){ sopp.add(c.id); S.blkC.add(c.id); }
   S.stato=st; S.soppAny=sopp;
   const as=new Map();
   for(const [id,d] of S.astatoRaw) if(id.indexOf("@")<0) as.set(id,Object.assign({},d));
@@ -583,7 +615,7 @@ function who(uid){ if(!uid) return "—"; if(uid===S.uid) return "tu"; return S.
 function whoFull(uid){ if(!uid) return "—"; return S.names[uid]||(uid===S.uid?"tu":"collega"); }
 
 // stato contatto / azienda
-function stC(id){ const s=S.stato.get(id); if(s&&s.soppresso) return "sopp"; if(!s||!s.esito) return "nuovo"; return s.esito==="app"?"demo":s.esito; }
+function stC(id){ const s=S.stato.get(id); if(s&&s.soppresso) return "sopp"; if(S.blkC&&S.blkC.has(id)) return "sopp"; if(!s||!s.esito) return "nuovo"; return s.esito==="app"?"demo":s.esito; }
 function labC(k){ return k==="nuovo"?"Da lavorare":(LC[k]||k); }
 function stA(aid){ const s=S.astato.get(aid); if(s&&s.esito==="chiusa") return LCH[s.chiusura]?s.chiusura:"altro"; if(s&&s.esito) return "in"; const a=S.az.get(aid); if(!a) return "nuovo"; if((s&&s.storico&&s.storico.length)||a.contacts.some(c=>stC(c.id)!=="nuovo")) return "in"; return "nuovo"; }
 function labA(k){ return k==="nuovo"?"Da lavorare":(LA[k]||k); }
@@ -1084,7 +1116,7 @@ function roBanner(){ return S.canWrite?'':'<div class="banner">Hai accesso in so
 function fissoBox(aid,s){
   const f=s.fisso||"";
   if(S.fEdit===aid||!f) return S.canWrite?'<div class="adm-row"><span class="lbl">Fisso aziendale</span><input type="text" id="nFisso" inputmode="tel" maxlength="40" placeholder="Es. 091 123 4567" value="'+esc(f)+'" style="width:auto;min-width:180px"><button class="btn mini pri" id="fSave">Salva</button>'+(f?'<button class="btn mini" id="fX">Annulla</button>':'')+'</div>':(f?'<div class="adm-row"><span class="lbl">Fisso aziendale</span>'+esc(f)+'</div>':'');
-  return '<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+TEL_ICO+' Chiama il fisso</a><a class="phone" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+esc(f)+'</a>'+(S.canWrite?'<button class="btn mini" id="fEdit">Modifica</button>':'')+'</div>';
+  return blBanner(f)+'<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+TEL_ICO+' Chiama il fisso</a><a class="phone" href="'+esc(telHref(f))+'" data-fisso="'+esc(aid)+'">'+esc(f)+'</a>'+(S.canWrite?'<button class="btn mini" id="fEdit">Modifica</button>':'')+blBtn(f,null,aid)+'</div>';
 }
 function wireFisso(aid){
   const e=$("#fEdit"); if(e) e.addEventListener("click",()=>{ S.fEdit=aid; render(true); });
@@ -1220,7 +1252,7 @@ function renderContatto(id){
   h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a>'+fitTag(c.aid)+'</div><h1>'+esc(nome(c))+'</h1><div class="facts">'+[c.t,c.sen].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join("")+(c.li?'<span><a href="'+esc(safeUrl(c.li))+'" target="_blank" rel="noopener">LinkedIn</a></span>':'')+(c.em?'<span><a href="mailto:'+esc(c.em)+'">'+esc(c.em)+'</a></span>':'')+'</div></div><div class="hdside">'+pillC(k)+demoChk(c)+demoBtn()+'</div></div>';
   { const pl=pqLine(pqOf(c.aid),"Chi sono"); if(pl) h+='<div class="pqmini mini"><b>'+esc(c.az||"L'azienda")+':</b> '+esc(pl)+'</div>'; }
   if(c.tel){
-    h+='<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama <span class="cnum">'+esc(c.tel)+'</span></a><button class="btn mini dsk" id="qrBtn">QR</button><button class="btn mini dsk" id="copy">Copia</button></div>';
+    h+=blBanner(c.tel)+'<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama <span class="cnum">'+esc(c.tel)+'</span></a><button class="btn mini dsk" id="qrBtn">QR</button><button class="btn mini dsk" id="copy">Copia</button>'+blBtn(c.tel,c)+'</div>';
   } else h+='<div class="banner">Nessun cellulare in lista. Prova il centralino dalla <a href="#a-'+esc(c.aid)+'">scheda azienda</a> o cerca il numero su LinkedIn.</div>';
   if(s.soppresso) h+='<div class="banner">Contatto soppresso'+(s.soppressoAt?' il '+esc(fmtDT(s.soppressoAt)):'')+': non viene più proposto. <button class="btn mini" id="restoreC">Ripristina</button></div>';
   if(noCampTxt(c.id)) h+='<div class="mini">Non interessato a: '+noCampTxt(c.id)+'</div>';
@@ -1662,7 +1694,7 @@ function wfMotivo(it){
 }
 function wfCur(){ const W=S.wf; return W&&W.q[W.i]; }
 function wfChiama(){
-  const W=S.wf, it=wfCur(); if(!it) return; const c=S.byId.get(it.cid); if(!c||!c.tel){ wfNext(); return; }
+  const W=S.wf, it=wfCur(); if(!it) return; const c=S.byId.get(it.cid); if(!c||!c.tel||blackOf(c.tel)){ if(c&&c.tel&&blackOf(c.tel)) toast("🚫 "+nome(c)+": numero in blacklist, saltato"); wfNext(); return; }
   const a=S.az.get(c.aid); W.phase="call"; W.dur=null; W.esito=""; W.nota=""; W.key=it.tid+"|"+Date.now();
   logDial({c},c.tel);
   let how="tel";
@@ -2993,14 +3025,30 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["soppressi","Numeri soppressi","La blacklist dei numeri di telefono, con chi li ha soppressi e perché"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+function blAdmHTML(){
+  const all=[...(S.black||new Map()).entries()].map(([k,d])=>Object.assign({k},d)).sort((a,b)=>String(b.toltoAt||b.at||"").localeCompare(String(a.toltoAt||a.at||"")));
+  resolveNames(all.flatMap(d=>[d.by,d.toltoDa]));
+  const q=(S.blkQ||"").trim().toLowerCase(), qd=q.replace(/\D/g,"");
+  const hit=d=>!q||[d.tel,d.nome,d.az,BL_L[d.motivo],d.nota,teamName(d.by)].join(" ").toLowerCase().includes(q)||(qd.length>=3&&String(d.k).includes(qd));
+  const on=all.filter(d=>d.attivo!==false&&hit(d)), off=all.filter(d=>d.attivo===false&&hit(d));
+  const per={}; for(const d of all) if(d.attivo!==false) per[d.motivo]=(per[d.motivo]||0)+1;
+  const card=(d,attivo)=>'<div class="item" style="grid-template-columns:1fr auto;align-items:center"><span><span class="nm">'+esc(d.tel||d.k)+'</span> '+(d.nome||d.az?'<span class="muted">'+(d.cid&&S.byId.has(d.cid)?'<a href="#c-'+esc(d.cid)+'">'+esc(d.nome||"contatto")+'</a>':esc(d.nome||""))+(d.az?' · '+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.az)+'</a>':esc(d.az)):'')+'</span>':'')+'<span class="sub" style="display:block"><b>'+esc(BL_L[d.motivo]||d.motivo||"")+'</b>'+(d.nota?' · '+esc(d.nota):'')+'</span><span class="sub mini" style="display:block">soppresso da '+esc(teamName(d.by))+' il '+esc(fmtDT(d.at))+(attivo?'':' · tolto da '+esc(teamName(d.toltoDa))+' il '+esc(fmtDT(d.toltoAt)))+'</span></span>'+(attivo?'<button type="button" class="btn mini" data-blkoff="'+esc(d.k)+'">Togli</button>':'<span></span>')+'</div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>🚫 Numeri soppressi</h2><span class="muted mini">'+on.length+' in blacklist'+(off.length?' · '+off.length+' tolti':'')+'</span></div>';
+  h+='<div class="mini muted">Gli SDR mettono un numero in blacklist dal tasto “🚫 Sopprimi numero” sulla scheda contatto o sul fisso dell\'azienda. Quel numero non si chiama più (anche se è su altri contatti o arriva da un nuovo import) e sparisce da piani e Workflow. Solo l\'admin lo toglie.</div>';
+  if(Object.keys(per).length) h+='<div class="facts">'+BL_MOTIVI.filter(([k])=>per[k]).map(([k,l])=>'<span><b>'+per[k]+'</b> '+esc(l)+'</span>').join("")+'</div>';
+  h+='<input type="search" id="blkQ" placeholder="🔎 Cerca numero, nome, azienda, motivo…" value="'+esc(S.blkQ||"")+'" aria-label="Cerca nei numeri soppressi">';
+  h+=on.length?'<div class="list">'+on.slice(0,500).map(d=>card(d,true)).join("")+'</div>':'<div class="muted">'+(q?'Nessun numero trovato.':'Nessun numero in blacklist.')+'</div>';
+  if(off.length) h+='<details><summary class="mini">Tolti dalla blacklist ('+off.length+')</summary><div class="list">'+off.slice(0,300).map(d=>card(d,false)).join("")+'</div></details>';
+  return h+'</div>';
+}
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
   sub=(sub||"").replace(/^\//,"");
   if(!ADM_PAGES.some(p=>p[0]===sub)){
     if(!S.adm.users&&!S.adm.loading) loadAdm();
-    const info={utenti:S.adm.users?S.adm.users.filter(u=>u.active).length+' utenti attivi':'',obiettivi:goalFor(today())+' aziende oggi per SDR',campagne:campagne().length+' campagne',import:S.contacts.length+' contatti in '+S.azList.length+' aziende',attio:S.adm.attio?(S.adm.attio.configured?(S.adm.attio.failed?S.adm.attio.failed+' errori':'collegato'):'non collegato'):''};
+    const info={soppressi:[...(S.black||new Map()).values()].filter(d=>d.attivo!==false).length+' numeri in blacklist',utenti:S.adm.users?S.adm.users.filter(u=>u.active).length+' utenti attivi':'',obiettivi:goalFor(today())+' aziende oggi per SDR',campagne:campagne().length+' campagne',import:S.contacts.length+' contatti in '+S.azList.length+' aziende',attio:S.adm.attio?(S.adm.attio.configured?(S.adm.attio.failed?S.adm.attio.failed+' errori':'collegato'):'non collegato'):''};
     let h='<div class="stack"><div><h1>Admin</h1><div class="muted">Solo gli admin vedono questa sezione. Scegli cosa gestire.</div></div><div class="admcards">';
     for(const [k,l,d] of ADM_PAGES) h+='<a class="panel admcard" href="#admin/'+k+'"><h2>'+esc(l)+'</h2><span class="muted mini">'+esc(d)+'</span>'+(info[k]?'<b class="mini">'+esc(info[k])+'</b>':'')+'</a>';
     app.innerHTML=h+'</div></div>'; return;
@@ -3009,6 +3057,7 @@ function renderAdmin(sub){
   if(sub==="obiettivi"){ h+=goalAdmHTML()+adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); wireGoalAdm(); return; }
   if(sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
+  if(sub==="soppressi"){ if(document.activeElement&&document.activeElement.id==="blkQ") return; h+=blAdmHTML()+'</div>'; app.innerHTML=h; const q=$("#blkQ"); if(q) q.addEventListener("input",()=>{ S.blkQ=q.value; const pos=q.selectionStart; q.blur(); render(true); const n=$("#blkQ"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } }); return; }
   if(sub==="script"){ if($("#scrForm")&&S.scrEd&&!S.scrRedraw) return; S.scrRedraw=false; h+=scriptAdmHTML()+'</div>'; app.innerHTML=h; wireScriptAdm(); return; }
   if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }
   h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
@@ -3490,7 +3539,7 @@ function pcCallCard(k){
   m.querySelector("#pcNo").addEventListener("click",()=>m.remove());
   m.querySelector("#pcGo").addEventListener("click",()=>{ m.remove(); pcDial(k); });
 }
-function pcDial(k){ let how="no"; try{ how=window.PonteNative.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){} if(how==="no"||how==="tel") location.href=telHref(k.tel); }
+function pcDial(k){ if(blBlocked(k.tel)) return; let how="no"; try{ how=window.PonteNative.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){} if(how==="no"||how==="tel") location.href=telHref(k.tel); }
 async function sendToPhone(tel,c){
   const a=c&&c.aid?S.az.get(c.aid):null;
   try{ const r=await CRM.api("POST","/api/phone/call",{tel,nome:c?nome(c):"",az:a?a.nome:(c&&c.az)||"",cid:c?c.id:""});
@@ -3501,6 +3550,7 @@ async function sendToPhone(tel,c){
 document.addEventListener("click",e=>{
   const l=e.target.closest&&e.target.closest('a[href^="tel:"]'); if(!l) return;
   const tel=decodeURIComponent(l.getAttribute("href").slice(4));
+  if(blackOf(tel)){ e.preventDefault(); e.stopImmediatePropagation(); blBlocked(tel); return; }
   const cid=l.dataset.call||(l.closest("[data-cid]")&&l.closest("[data-cid]").dataset.cid);
   const c=(cid&&S.byId.get(cid))||contactByTel(tel);
   // attività: numero chiamato, con data e ora
@@ -3513,6 +3563,7 @@ document.addEventListener("click",e=>{
 },true);
 // Chiamata partita da codice (es. Workflow): stessa regola del clic sul numero
 function dialOut(tel,c){
+  if(blBlocked(tel)) return;
   if(IS_MOBILE||callMode()==="computer"){ location.href=telHref(tel); return; }
   if(hasPhone()) sendToPhone(tel,c); else noPhoneModal(tel,c);
 }
@@ -4389,6 +4440,7 @@ async function boot(){
   // demo tolte da Ponte (nascosta: es. prove di colleghi) non compaiono da nessuna parte
   S.demo=new Map(); db.collection("demo").onSnapshot(snap=>{ for(const ch of snap.docChanges()){ const v=ch.type==="removed"?null:ch.doc.data(); if(!v||v.nascosta) S.demo.delete(ch.doc.id); else S.demo.set(ch.doc.id,v); } schedule(); },()=>{});
   S.tel=new Map(); sub("tel",S.tel);
+  S.black=new Map(); sub("blacklist",S.black);
   try{ S.team=await CRM.api("GET","/api/team"); for(const t of S.team) S.names[t.id]=t.name.split(" ")[0]; }catch(e){ S.team=[]; }
   vediComeUI();
   sub("obiettivi",S.obiettivi);

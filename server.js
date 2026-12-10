@@ -37,7 +37,7 @@ const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
-  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin", tel: "admin", script: "admin",
+  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin", tel: "admin", script: "admin", blacklist: "admin",
 };
 
 async function migrate() {
@@ -557,6 +557,30 @@ app.delete("/api/docs/:col/:id", needUser, wrap(async (req, res) => {
 const SICILIA = /sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|agrigento|caltanissetta|enna|marsala|gela|acireale|bagheria/i;
 const SARDEGNA = /sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function pick(row, names) { for (const n of names) { const k = Object.keys(row).find(k => k.trim().toLowerCase() === n); if (k && row[k] != null && String(row[k]).trim() !== "") return String(row[k]).trim(); } return ""; }
+// ---------- Blacklist dei numeri (scelta utente 2026-12-10) ----------
+// blacklist/<chiave numero> {tel, motivo, nota, by, at, cid, aid, nome, az, attivo}. Aggiunge chiunque (SDR compresi), toglie solo l'admin.
+const BL_MOTIVI = { noncontattare: "Ha chiesto di non essere più chiamato", errato: "Numero errato o inesistente", privato: "Numero personale o privato", nontarget: "Non pertinente / fuori target", altro: "Altro" };
+function blKey(v) { let d = String(v || "").replace(/\D/g, ""); if (d.startsWith("0039")) d = d.slice(4); else if (d.startsWith("39") && d.length > 10) d = d.slice(2); return d.length >= 6 ? d.slice(-9) : ""; }
+app.post("/api/blacklist", needUser, wrap(async (req, res) => {
+  const b = req.body || {}; const s = (v, n) => String(v || "").trim().slice(0, n);
+  const k = blKey(b.tel); if (!k) return res.status(400).json({ error: "Numero non valido" });
+  const motivo = BL_MOTIVI[b.motivo] ? b.motivo : ""; if (!motivo) return res.status(400).json({ error: "Scegli il motivo" });
+  const nota = s(b.nota, 1000); if (motivo === "altro" && !nota) return res.status(400).json({ error: "Con \"Altro\" scrivi il motivo nella nota" });
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='blacklist' AND id=$1 AND NOT deleted", [k]);
+  const prev = rows[0] ? rows[0].data : null;
+  if (prev && prev.attivo !== false) return res.json({ ok: true, gia: true, doc: prev });
+  const doc = { tel: s(b.tel, 40), motivo, nota, by: "u" + req.user.id, at: new Date().toISOString(), cid: s(b.cid, 60) || null, aid: s(b.aid, 60) || null, nome: s(b.nome, 160), az: s(b.az, 160), attivo: true, storia: ((prev && prev.storia) || []).concat(prev ? [{ tolto: prev.toltoAt, da: prev.toltoDa, motivo: prev.motivo }] : []).slice(-10) };
+  await putDoc("blacklist", k, doc);
+  res.json({ ok: true, doc });
+}));
+app.post("/api/blacklist/:k/togli", needUser, needAdmin, wrap(async (req, res) => {
+  const k = String(req.params.k);
+  const { rows } = await pool.query("SELECT data FROM docs WHERE col='blacklist' AND id=$1 AND NOT deleted", [k]);
+  if (!rows[0]) return res.status(404).json({ error: "Numero non trovato" });
+  await putDoc("blacklist", k, Object.assign({}, rows[0].data, { attivo: false, toltoAt: new Date().toISOString(), toltoDa: "u" + req.user.id, toltoNota: String((req.body || {}).nota || "").slice(0, 500) }));
+  res.json({ ok: true });
+}));
+
 // Nuovo contatto trovato al telefono: lo aggiunge all'azienda (anche gli SDR)
 app.post("/api/contacts", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const aid = String(b.aid || "");
