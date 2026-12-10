@@ -64,10 +64,14 @@ module.exports = function phone({ app, pool, wrap, needUser }) {
     if (tel.replace(/\D/g, "").length < 5) return res.status(400).json({ error: "Numero non valido" });
     const data = { type: "call", id: Date.now(), tel, nome: String(b.nome || "").slice(0, 120), az: String(b.az || "").slice(0, 160), cid: String(b.cid || "").slice(0, 60), test: !!b.test };
     await pool.query("INSERT INTO phone_calls(user_id,id,data,at) VALUES($1,$2,$3,now()) ON CONFLICT (user_id) DO UPDATE SET id=EXCLUDED.id,data=EXCLUDED.data,at=now()", [uid(req), data.id, data]);
+    // app Ponte aperta sul telefono (ha chiesto l'ultima chiamata negli ultimi 15 s): chiama lei, niente notifica di Chrome
+    if ((appSeen.get(uid(req)) || 0) > Date.now() - 15000) return res.json({ ok: true, app: true, sent: 1, devices: 1 });
     res.json(Object.assign({ ok: true }, await sendAll(uid(req), data)));
   }));
   // Per la pagina /telefono aperta: l'ultima chiamata inviata (ultimi 2 minuti)
+  const appSeen = new Map();
   app.get("/api/phone/last", needUser, wrap(async (req, res) => {
+    if (req.query.app === "1") appSeen.set(uid(req), Date.now());
     const { rows } = await pool.query("SELECT data FROM phone_calls WHERE user_id=$1 AND at > now() - interval '2 minutes'", [uid(req)]);
     res.json({ call: rows[0] ? rows[0].data : null });
   }));

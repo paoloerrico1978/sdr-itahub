@@ -3461,10 +3461,23 @@ function setCallMode(m){ try{ localStorage.setItem("ponteCallMode",m); }catch(e)
 function phoneBadge(){ const el=$("#phoneSt"); if(!el) return; if(IS_MOBILE){ el.textContent=S.phone.devices.length?"📱 ✓":"📱 Chiamate"; return; } el.textContent=callMode()==="computer"?"💻 Chiama col Mac":(S.phone.devices.length?"📱 Chiama col cell ✓":"📱 Chiama col cell"); const l=$("#phoneLink"); if(l) l.title=callMode()==="computer"?"Le chiamate partono da questo computer (FaceTime). Clicca per cambiare.":"Le chiamate partono dal cellulare. Clicca per cambiare o abbinare il telefono."; }
 async function phoneStatus(){ try{ const j=await CRM.api("GET","/api/phone/status"); S.phone={devices:j.devices||[],loaded:true}; }catch(e){ S.phone.loaded=true; } phoneBadge(); return S.phone; }
 function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(d.length<6) return null; return S.contacts.find(c=>c.tel&&String(c.tel).replace(/\D/g,"").slice(-9)===d)||null; }
+// c'è un telefono a cui mandare il numero: notifiche di Chrome abbinate oppure l'app Ponte abbinata
+function hasPhone(){ return S.phone.devices.length>0||!!(S.myDevs&&S.myDevs.length); }
+// App Ponte aperta sul telefono: il numero mandato dal computer parte da qui, senza passare dalle notifiche di Chrome
+(function(){ const N=window.PonteNative; if(!N||!N.chiamaInfo) return; let last=null, busy=false;
+  setInterval(async()=>{ if(busy||document.hidden||!S.loaded) return; busy=true;
+    try{ const r=await CRM.api("GET","/api/phone/last?app=1"); const k=r&&r.call;
+      if(last===null){ last=k?k.id:0; return; }
+      if(k&&k.id>last){ last=k.id;
+        if(k.test){ toast("Prova ricevuta dall'app Ponte 👍"); return; }
+        toast("📞 Chiamo "+(k.nome||k.tel));
+        let how="no"; try{ how=N.chiamaInfo(k.tel,"pc_"+k.id,(k.nome||k.tel)+(k.az?" · "+k.az:""),"Chiamata dal computer"); }catch(e){}
+        if(how==="no"||how==="tel") location.href=telHref(k.tel); } }
+    catch(e){} finally{ busy=false; } },3000); })();
 async function sendToPhone(tel,c){
   const a=c&&c.aid?S.az.get(c.aid):null;
   try{ const r=await CRM.api("POST","/api/phone/call",{tel,nome:c?nome(c):"",az:a?a.nome:(c&&c.az)||"",cid:c?c.id:""});
-    toast(r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"Numero inviato, ma la notifica non è partita: apri Ponte sul cellulare");
+    toast(r.app?"📱 Chiamo dall'app Ponte sul telefono · "+(c?nome(c):tel):r.sent?"📱 Inviato al telefono: tocca la notifica per chiamare "+(c?nome(c):tel):"📱 Inviato: con l'app Ponte aperta sul telefono la chiamata parte da sola");
     if(!r.devices){ S.phone.devices=[]; phoneStatus(); } }
   catch(e){ toast(e.message); }
 }
@@ -3478,13 +3491,13 @@ document.addEventListener("click",e=>{
   else if(c) logDial({c},tel);
   if(IS_MOBILE||callMode()==="computer") return;
   e.preventDefault();
-  if(S.phone.devices.length) sendToPhone(tel,c);
+  if(hasPhone()) sendToPhone(tel,c);
   else noPhoneModal(tel,c);
 },true);
 // Chiamata partita da codice (es. Workflow): stessa regola del clic sul numero
 function dialOut(tel,c){
   if(IS_MOBILE||callMode()==="computer"){ location.href=telHref(tel); return; }
-  if(S.phone.devices.length) sendToPhone(tel,c); else noPhoneModal(tel,c);
+  if(hasPhone()) sendToPhone(tel,c); else noPhoneModal(tel,c);
 }
 // Nessun telefono abbinato: niente FaceTime, mostro il QR del numero e come abbinare il cellulare
 function noPhoneModal(tel,c){
