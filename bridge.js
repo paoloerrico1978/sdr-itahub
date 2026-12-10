@@ -285,6 +285,11 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const { rows: cr } = await pool.query("SELECT user_id,at,tipo,ver,left(stack,200) s FROM calllog_crash ORDER BY at DESC LIMIT 5");
       return res.json({ devices: dv, app: ap, ultimi7gg: cl, errori: cr });
     }
+    // ?demos=1: tutte le demo con chi le ha prese e da dove viene l'attribuzione
+    if (req.query.demos) {
+      const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted ORDER BY data->>'creata' DESC");
+      return res.json(rows.map(r => ({ id: r.id, deal: r.data.deal_id, az: r.data.azienda || r.data.nome, creata: r.data.creata, meeting: r.data.meeting, stato: r.data.stato, sdr: r.data.sdr, sdrFrom: r.data.sdrFrom, srcName: r.data.sourcedName || null, ae: r.data.ae, fonte: r.data.fonte || null, source: r.data.source })));
+    }
     // ?task=testo: task (e demo) che contengono quel testo
     const qt = String(req.query.task || "").trim().toLowerCase();
     if (qt.length >= 3) {
