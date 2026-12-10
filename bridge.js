@@ -17,7 +17,7 @@ function fmtRome(iso) { try { return new Date(iso).toLocaleString("it-IT", { tim
 function romeDay(iso) { try { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); } catch (e) { return ""; } }
 function romeTime(iso) { try { return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)); } catch (e) { return ""; } }
 
-module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
+module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzContatto }) {
   const TOKEN = () => (process.env.BRIDGE_TOKEN || "").trim();
   const auth = (req, res, next) => {
     const t = TOKEN(); const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -31,6 +31,32 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
     const out = []; rows.forEach(r => out.push(...(r.data.items || []))); return out;
   }
   async function link(kind, id) { const { rows } = await pool.query("SELECT attio_id FROM attio_links WHERE kind=$1 AND local_id=$2", [kind, id]); return rows[0] ? rows[0].attio_id : null; }
+
+  // No show senza azienda in Ponte: crea azienda e contatto dalla demo (o dal task Attio), li assegna all'SDR sulla campagna
+  // e collega task e demo. prova=true: non scrive niente, dice cosa farebbe.
+  async function collegaNoShow(tid, t, prova) {
+    if (!ensureAzContatto || !t || t.aid || !t.by) return null;
+    let demo = null, demoId = t.demo || ((String(tid).match(/^(?:noshow|dsdr)_(d_[^_]+(?:-[^_]+)*)_/) || [])[1]);
+    if (demoId) { const { rows } = await pool.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted", [demoId]); demo = rows[0] ? rows[0].data : null; }
+    const att = t.att || {};
+    const nome = (demo && demo.azienda) || att.company_name || ""; if (!nome) return { tid, motivo: "nessun nome azienda" };
+    const pc = demo && demo.contatto ? { nome: demo.contatto.nome, email: demo.contatto.email, tel: demo.contatto.tel } : { nome: att.person_name, email: att.person_email };
+    const campagna = t.campagna || (demo && (demo.prodotti || [])[0]) || "Generale";
+    const plan = { tid, azienda: nome, contatto: pc.nome || "", conTel: !!pc.tel, sdr: t.by, campagna, demo: demoId || null };
+    if (prova) return plan;
+    const r = await ensureAzContatto({ nome, web: (demo && demo.dominio) || att.company_domain || "", persona: pc, uid: t.by, campagna, by: "attio", fonte: "attio" });
+    if (!r) return plan;
+    await putDoc("task", tid, Object.assign({}, t, { aid: r.aid, cid: r.cid || t.cid || null, campagna }));
+    if (demo && demoId && !demo.aid) await putDoc("demo", demoId, Object.assign({}, demo, { aid: r.aid, cid: demo.cid || r.cid || null }));
+    if (demo && demo.company_id) await saveLink("company", r.aid, demo.company_id);
+    return Object.assign(plan, { aid: r.aid, cid: r.cid, nuovaAzienda: r.nuovaAz });
+  }
+  app.post("/api/bridge/collega-noshow", auth, wrap(async (req, res) => {
+    const prova = req.query.prova === "1";
+    const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'tipo'='noshow' AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'aid','')=''");
+    const out = []; for (const r of rows) { try { out.push(await collegaNoShow(r.id, r.data, prova)); } catch (e) { out.push({ tid: r.id, errore: e.message }); } }
+    res.json({ prova, n: out.length, out });
+  }));
   async function saveLink(kind, id, attioId) { if (!id || !attioId) return; await pool.query("INSERT INTO attio_links(kind,local_id,attio_id) VALUES($1,$2,$3) ON CONFLICT (kind,local_id) DO UPDATE SET attio_id=EXCLUDED.attio_id", [kind, id, attioId]); }
 
   async function companyRef(aid, byAid) {
@@ -157,7 +183,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       let sdr = findUid(d.sourced_by_email, d.sourced_by_name) || prev.sdr || null; let sdrFrom = sdr ? (prev.sdrFrom || "attio") : null;
       if (!sdr && aid) { sdr = await lastWorker(aid, pc && pc.id, d.created_at); if (sdr) sdrFrom = "crm"; }
       const doc = { deal_id: d.deal_id, nome: d.name || "", stage: d.stage || "", outcome: d.meeting_outcome || "", source: d.source || "", prodotti: d.products || [], creata: d.created_at || prev.creata || new Date().toISOString(),
-        meeting: d.meeting_date || prev.meeting || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || "", url: d.url || "", fonte: String(d.fonte || prev.fonte || "").slice(0, 40), aggiornata: new Date().toISOString() };
+        meeting: d.meeting_date || prev.meeting || "", ae: findUid(d.owner_email, d.owner_name), ae_nome: d.owner_name || "", sdr, sdrFrom, aid: aid || null, cid: pc ? pc.id : null, azienda: d.company_name || prev.azienda || "", dominio: String(d.company_domain || prev.dominio || "").slice(0, 120), company_id: d.company_id || prev.company_id || "", url: d.url || "", fonte: String(d.fonte || prev.fonte || "").slice(0, 40), aggiornata: new Date().toISOString() };
       // Informazioni e note arrivate da Calic / Attio (se il giro le manda; altrimenti restano quelle di prima)
       const str = (v, n) => String(v == null ? "" : v).slice(0, n);
       if (Array.isArray(d.notes)) doc.note = d.notes.filter(n => n && (n.title || n.content)).map(n => ({ title: str(n.title, 200), content: str(n.content, 3000), at: str(n.created_at, 40) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 15);
@@ -192,7 +218,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       if ((doc.stato === "saltata" || doc.stato === "riprogrammare" || doc.stato === "annullata") && sdr) {
         const tid = "noshow_" + id + "_" + String(doc.meeting || "").replace(/-/g, "");
         const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
-        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: (doc.stato === "saltata" ? "No show: riprogrammare la demo · " : doc.stato === "annullata" ? "Demo annullata: prova a recuperarla · " : "Demo da riprogrammare · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++; }
+        if (!ex[0]) { await putDoc("task", tid, { tipo: "noshow", testo: (doc.stato === "saltata" ? "No show: riprogrammare la demo · " : doc.stato === "annullata" ? "Demo annullata: prova a recuperarla · " : "Demo da riprogrammare · ") + (doc.azienda || doc.nome) + (doc.meeting ? " (era il " + doc.meeting.split("-").reverse().join("/") + ")" : ""), giorno: romeDay(new Date().toISOString()), ora: "", momento: "mattina", campagna: (doc.prodotti[0] || ""), fatto: false, by: sdr, assegnatoDa: doc.ae || null, creato: new Date().toISOString(), aid: doc.aid, cid: doc.cid, noAttio: true, origine: "attio", url: doc.url }); nt++;
+          if (!doc.aid) { try { const { rows: tr } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1", [tid]); await collegaNoShow(tid, tr[0].data); } catch (e) { console.error("collega no show", e.message); } } }
       }
     }
     const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id));
@@ -211,6 +238,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO }) {
       if (!prev) { doc.creato = t.created_at || new Date().toISOString(); doc.fatto = !!t.is_completed; }
       else if (t.is_completed && !prev.fatto) { doc.fatto = true; doc.fattoAt = new Date().toISOString(); }
       await putDoc("task", tid, doc); nt++;
+      if (doc.tipo === "noshow" && !doc.aid && !doc.fatto) { try { await collegaNoShow(tid, doc); } catch (e) { console.error("collega no show", e.message); } }
     }
     await meta("bridge_in", new Date().toISOString());
     res.json({ ok: true, demos: nd, tasks: nt });

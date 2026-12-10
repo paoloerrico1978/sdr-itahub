@@ -357,6 +357,44 @@ async function assignMany(aids, uid, by, client, plan) {
     else await del("(id=$1 OR id LIKE $2)", [aid + "@" + camp, aid + "@" + camp + ":%"]);
   }
 }
+// Crea (o ritrova per nome) l'azienda e il contatto di una demo/no show arrivata da Attio, e la assegna all'SDR sulla campagna.
+// Usata dal bridge: i no show arrivano spesso da liste non importate in Ponte.
+async function ensureAzContatto({ nome, web, cit, persona, uid, campagna, by, fonte }) {
+  const s = (v, n) => String(v || "").trim().slice(0, n || 200);
+  const nomeAz = s(nome, 160); if (!nomeAz) return null;
+  const P = persona || {}; const em = s(P.email, 160).toLowerCase();
+  const parts = s(P.nome, 160).split(/\s+/).filter(Boolean);
+  const c0 = { n: parts[0] || "", c: parts.slice(1).join(" "), t: s(P.ruolo), tel: s(P.tel, 40), em };
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE docs IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: blocks } = await client.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted ORDER BY id");
+    let maxC = 0, maxA = 0, aid = null, cidHit = null, segn = null;
+    const dom = s(web, 300).toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+    for (const bl of blocks) for (const x of (bl.data.items || [])) {
+      maxC = Math.max(maxC, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0); maxA = Math.max(maxA, parseInt(String(x.aid || "").replace(/\D/g, ""), 10) || 0);
+      const xd = String(x.web || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+      if (!aid && (String(x.az || "").trim().toLowerCase() === nomeAz.toLowerCase() || (dom && xd === dom))) aid = x.aid;
+    }
+    if (aid) for (const bl of blocks) for (const x of (bl.data.items || [])) if (x.aid === aid) { if (x.segnaposto) segn = { bl, x }; if ((em && String(x.em || "").toLowerCase() === em) || (c0.n && x.n === c0.n && x.c === c0.c)) cidHit = x.id; }
+    const nuovaAz = !aid; if (!aid) aid = "a" + String(maxA + 1).padStart(4, "0");
+    const now = new Date().toISOString(); let cid = cidHit;
+    const hasC = !!(c0.n || c0.c || c0.em);
+    if (!cid && (hasC || nuovaAz)) {
+      const item = Object.assign({}, hasC ? c0 : {}, { az: nomeAz, reg: "Altro", web: web ? (/^https?:/i.test(web) ? web : "https://" + web) : "", cit: s(cit) }, { aid, id: "c" + String(maxC + 1).padStart(4, "0"), nuovo: true, da: by || null, creato: now, fonte: fonte || "attio" }, hasC ? {} : { segnaposto: true });
+      for (const k of Object.keys(item)) if (item[k] === "") delete item[k];
+      if (segn && hasC) { Object.assign(segn.x, item, { id: segn.x.id }); delete segn.x.segnaposto; await putDoc("contatti", segn.bl.id, { items: segn.bl.data.items, n: segn.bl.data.items.length }, client); cid = segn.x.id; }
+      else { const last = blocks[blocks.length - 1];
+        if (last && (last.data.items || []).length < 100) { const items = (last.data.items || []).concat([item]); await putDoc("contatti", last.id, { items, n: items.length }, client); }
+        else await putDoc("contatti", "b" + String(blocks.length).padStart(2, "0"), { items: [item], n: 1 }, client);
+        cid = hasC ? item.id : null; }
+    }
+    if (uid) await assignMany([aid], uid, by || "attio", client, { campagna: s(campagna, 60) || "Generale" });
+    await client.query("COMMIT");
+    return { aid, cid, nuovaAz };
+  } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
+}
 async function validUid(uid) {
   if (!uid) return true;
   const id = parseInt(String(uid).replace(/^u/, ""), 10);
@@ -1651,7 +1689,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
 require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt, bdgCheck });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
-const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO });
+const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO, ensureAzContatto });
 
 // Esito della demo dato dall'SDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
 const ESITI_DEMO = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
