@@ -151,6 +151,14 @@ public class WebActivity extends Activity {
 
     class Bridge {
         @JavascriptInterface public String ver() { return App.versione(WebActivity.this); }
+        /** "ok" se l'app può leggere il registro chiamate, "no" se manca il permesso, "nopair" se il telefono non è abbinato. */
+        @JavascriptInterface public String permesso() { if (Ponte.prefs(WebActivity.this).getString("token", null) == null) return "nopair"; return Ponte.canRead(WebActivity.this) ? "ok" : "no"; }
+        /** Ultimo stato dell'invio chiamate (es. "10/12 11:02 · Invio automatico riuscito ..."). */
+        @JavascriptInterface public String statoInvio() { return Ponte.prefs(WebActivity.this).getString("last", ""); }
+        /** Apre la pagina di Ponte nelle impostazioni di Android (permessi, menu ⋮ per le impostazioni con restrizioni). */
+        @JavascriptInterface public void impostazioni() { ui.post(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { } }); }
+        /** Chiede di nuovo il permesso e, se c'è, manda subito il registro. */
+        @JavascriptInterface public void riprova() { ui.post(() -> { asked = false; askPerm(); if (Ponte.canRead(WebActivity.this)) new Thread(() -> Ponte.sync(WebActivity.this, "manuale")).start(); }); }
         /** Chiama subito il numero (permesso CALL_PHONE); senza permesso apre il compositore. Risponde "call", "dial" o "no". */
         @JavascriptInterface public String chiama(String num, String id) { return chiamaInfo(num, id, null, null); }
         /** Come chiama, e durante la chiamata una notifica dice chi è, l'azienda e perché lo chiami. */
@@ -224,7 +232,10 @@ public class WebActivity extends Activity {
         } catch (Throwable e) { Ponte.problem(this, "workflow fine", e); }
         new Thread(() -> Ponte.sync(this, "workflow")).start();
     }
-    @Override protected void onResume() { super.onResume(); if (pendingJs != null) web.evaluateJavascript(pendingJs, null); }
+    @Override protected void onResume() { super.onResume(); if (pendingJs != null) web.evaluateJavascript(pendingJs, null);
+        // tornando dalle impostazioni col permesso appena dato: invio subito
+        if (Ponte.canRead(this) && Ponte.prefs(this).getString("token", null) != null) new Thread(() -> Ponte.sync(this, "riapertura")).start();
+        web.evaluateJavascript("window.ponteCheckPerm&&window.ponteCheckPerm()", null); }
     @Override protected void onDestroy() { try { unregisterReceiver(phoneRx); } catch (Throwable ignored) {} super.onDestroy(); }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }

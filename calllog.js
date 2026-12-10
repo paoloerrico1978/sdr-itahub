@@ -46,6 +46,7 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
       ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS perm BOOLEAN;
       ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_read INT;
       ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_matched INT;
+      ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS noperm_at TIMESTAMPTZ;
       CREATE TABLE IF NOT EXISTS calllog_app (user_id INT PRIMARY KEY, ver TEXT, ua TEXT, first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), seen_at TIMESTAMPTZ NOT NULL DEFAULT now());
       CREATE TABLE IF NOT EXISTS calllog_raw (
         user_id INT NOT NULL,
@@ -155,13 +156,23 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     return idx;
   }
 
+  // l'app dice che non può leggere il registro chiamate (permesso mancante o bloccato da Android)
+  app.post("/api/calllog/stato", wrap(async (req, res) => {
+    const dev = await deviceUser(req);
+    if (!dev) return res.status(401).json({ error: "Telefono non abbinato: rifai l'accesso nell'app" });
+    const b = req.body || {};
+    await pool.query("UPDATE calllog_devices SET perm=$2, noperm_at=CASE WHEN $2 THEN NULL ELSE now() END, ver=COALESCE($3,ver), android=COALESCE($4,android) WHERE id=$1",
+      [dev.id, b.perm === true, b.ver ? String(b.ver).slice(0, 20) : null, b.android ? String(b.android).slice(0, 40) : null]);
+    res.json({ ok: true });
+  }));
+
   // l'app manda le ultime chiamate: [{n:numero, t:ms, d:secondi, ty:tipo CallLog}]
   app.post("/api/calllog/upload", wrap(async (req, res) => {
     const dev = await deviceUser(req);
     if (!dev) return res.status(401).json({ error: "Telefono non abbinato: rifai l'accesso nell'app" });
     const calls = Array.isArray((req.body || {}).calls) ? req.body.calls.slice(0, 500) : [];
     const bb = req.body || {};
-    await pool.query("UPDATE calllog_devices SET last_seen=now(), last_read=$2, ver=COALESCE($3,ver), android=COALESCE($4,android), perm=true WHERE id=$1",
+    await pool.query("UPDATE calllog_devices SET last_seen=now(), last_read=$2, ver=COALESCE($3,ver), android=COALESCE($4,android), perm=true, noperm_at=NULL WHERE id=$1",
       [dev.id, calls.length, bb.ver ? String(bb.ver).slice(0, 20) : null, bb.android ? String(bb.android).slice(0, 40) : null]);
     // 1) backup di tutte le chiamate lette (anche numeri non in Ponte): non si sovrascrive e non si cancella
     const good = [], seenK = new Set();
@@ -253,7 +264,7 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
   app.get("/api/admin/app-stato", wrap(async (req, res) => {
     if (!isAdm(req)) return res.status(403).json({ error: "Solo admin" });
     const { rows: us } = await pool.query("SELECT id,name,role,active FROM users WHERE active ORDER BY name");
-    const { rows: dv } = await pool.query("SELECT id,user_id,label,created_at,last_seen,ver,android,perm,last_read,last_matched FROM calllog_devices ORDER BY id DESC");
+    const { rows: dv } = await pool.query("SELECT id,user_id,label,created_at,last_seen,ver,android,perm,last_read,last_matched,noperm_at FROM calllog_devices ORDER BY id DESC");
     const { rows: ap } = await pool.query("SELECT user_id,ver,first_seen,seen_at FROM calllog_app");
     const { rows: cl } = await pool.query("SELECT user_id, COUNT(*)::int n7, MAX(ts)::bigint last_ts FROM calllog WHERE ts > (extract(epoch from now())*1000 - 7*86400000) GROUP BY 1");
     const { rows: rw } = await pool.query("SELECT user_id, COUNT(*)::int n, MIN(ts)::bigint min_ts, MAX(ts)::bigint max_ts FROM calllog_raw GROUP BY 1");

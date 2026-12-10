@@ -90,7 +90,11 @@ final class Ponte {
         SharedPreferences p = prefs(c);
         String token = p.getString("token", null);
         if (token == null) return "Non collegato";
-        if (!canRead(c)) return save(c, "Manca il permesso al registro chiamate");
+        if (!canRead(c)) {
+            // lo diciamo a Ponte, così l'admin vede che manca il permesso (su Xiaomi spesso serve "Consenti impostazioni con restrizioni")
+            try { JSONObject b = new JSONObject(); b.put("perm", false); b.put("ver", App.versione(c)); b.put("android", Build.VERSION.RELEASE); post("/api/calllog/stato", b, token); } catch (Exception e) { }
+            return save(c, "Manca il permesso al registro chiamate");
+        }
         long since = p.getLong("since", System.currentTimeMillis() - 7L * 86400000L);
         // la prima volta con questa versione si manda tutto lo storico che c'è sul telefono (backup su Ponte)
         boolean storico = !p.getBoolean("storicoInviato", false);

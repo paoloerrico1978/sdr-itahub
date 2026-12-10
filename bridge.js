@@ -311,7 +311,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     // ?calllog=1: stato dell'app telefono per utente (solo conteggi e date, niente numeri)
     if (req.query.calllog) {
-      const { rows: dv } = await pool.query("SELECT user_id,label,ver,android,perm,last_read,last_matched,created_at,last_seen FROM calllog_devices ORDER BY user_id");
+      const { rows: dv } = await pool.query("SELECT user_id,label,ver,android,perm,last_read,last_matched,created_at,last_seen,noperm_at FROM calllog_devices ORDER BY user_id");
       const { rows: ap } = await pool.query("SELECT user_id,ver,seen_at FROM calllog_app ORDER BY user_id");
       const { rows: cl } = await pool.query("SELECT user_id, COUNT(*)::int n, COUNT(*) FILTER (WHERE tipo=2)::int uscenti, COUNT(*) FILTER (WHERE tipo=2 AND dur>=2)::int risposte, MAX(to_timestamp(ts/1000.0)) ultima, MAX(at) ricevuta FROM calllog WHERE to_timestamp(ts/1000.0) > now() - interval '7 days' GROUP BY 1 ORDER BY 1");
       const { rows: cr } = await pool.query("SELECT user_id,at,tipo,ver,left(stack,200) s FROM calllog_crash ORDER BY at DESC LIMIT 5");

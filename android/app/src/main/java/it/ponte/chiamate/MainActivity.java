@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         SharedPreferences pr = Ponte.prefs(this);
         text("Ponte Chiamate", 26, true, 0xFF15151F).setGravity(Gravity.START);
         button("← Apri Ponte", true, v -> { startActivity(new Intent(this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); });
-        text("Manda a Ponte durata e risposta delle chiamate che fai ai contatti. Le chiamate ad altri numeri non vengono salvate.", 15, false, 0xFF666677);
+        text("Manda a Ponte il registro delle chiamate (durata e risposta): resta salvato su Ponte anche se lo cancelli dal telefono.", 15, false, 0xFF666677);
         String token = pr.getString("token", null);
         if (token == null) {
             text("Accedi con il tuo account Ponte", 17, true, 0xFF15151F);
