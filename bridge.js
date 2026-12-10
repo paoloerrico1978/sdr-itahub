@@ -62,6 +62,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
   async function ensureRecupero(id, doc, prova, sost) {
     if (!doc || !STATI_REC.includes(doc.stato)) return null;
     sost = sost || await sostituti();
+    if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza SDR (prenotate dal sito): niente task
     const target = sost[doc.sdr] || doc.sdr || sost.default || null; if (!target) return { demo: id, motivo: "nessun SDR" };
     const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE $1 OR id LIKE $2 OR data->>'demo'=$3)", ["noshow\\_" + id + "\\_%", "drec\\_" + id + "\\_%", id]);
     const aperti = tk.filter(r => !r.data.fatto);
