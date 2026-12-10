@@ -406,6 +406,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .scr-ed{min-height:320px;max-height:70vh;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.scr-ed:focus{outline:2px solid var(--brand)}
 @media (min-width:1200px){body.sp-open main.wrap{margin-right:470px}}
 @media (max-width:640px){#scriptBtn{font-size:12px;padding:0 8px!important}}
+.nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 .fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(235,103,82,.12);border-left:4px solid #eb6752;padding:8px 12px;border-radius:10px;font-size:14px;margin:6px 0}
 .fbar .fb-t{font-weight:700;color:#eb6752}.fbar .sp{flex:1}
 .banner.warn{background:rgba(235,103,82,.14);border-left:4px solid #eb6752}
@@ -1112,6 +1113,7 @@ function azTasksBox(a){ // task aperti dell'azienda e dei suoi contatti
   if(!L.length) return "";
   return '<div class="stack" style="gap:6px"><div class="lbl">Task aperti ('+L.length+')</div>'+L.slice(0,8).map(([id,t])=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><a class="mini" href="#t-'+esc(id)+'">'+(t.daNota?'✨ ':'📌 ')+esc((t.giorno||"").split("-").reverse().join("/"))+(t.ora?' '+esc(t.ora):'')+' · '+esc(t.testo||"")+'</a>'+(S.isOwner?whoTag(t.by):'')+'</div>').join("")+'</div>';
 }
+const NOLAV=["err","nref"]; // esiti che tolgono il contatto dall'elenco da lavorare (finisce nel menu a scomparsa)
 function renderAzienda(arg){
   const [aid,tid]=String(arg).split("/"); const pt=tid?allTasks().get(tid):null;
   const a=S.az.get(aid);
@@ -1144,7 +1146,11 @@ function renderAzienda(arg){
   h+=azTasksBox(a);
   h+='<div class="facts"><span><b>'+a.contacts.length+'</b> contatti · '+lav+' lavorati</span>'+(callsA(aid)?'<span><b>'+callsA(aid)+'</b> chiamate'+(s.chiamate?' ('+s.chiamate+' al centralino)':'')+'</span>':'')+telSumm(telAz(aid,a))+'<span>'+(campOf(aid)!=="generale"?esc(campName(campOf(aid)))+' · ':'')+ownerTag(aid)+'</span></div></div>';
   // ② i contatti
-  h+='<div class="panel stack step"><div class="sec-t"><h2><span class="stepn">2</span>Chiama i contatti</h2><span class="muted mini">esita al volo dai tasti, tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); } return L.map(c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; }).join("")||'<div class="muted">Nessun contatto: aggiungine uno o cercali su Apollo.</div>'; })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'');
+  h+='<div class="panel stack step"><div class="sec-t"><h2><span class="stepn">2</span>Chiama i contatti</h2><span class="muted mini">esita al volo dai tasti, tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); }
+    const nolav=c=>NOLAV.includes(stC(c.id))&&c.id!==fcid; const H=L.filter(nolav); L=L.filter(c=>!nolav(c));
+    const row=c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; };
+    return (L.map(row).join("")||(H.length?'<div class="muted">Nessun contatto da lavorare: gli altri hanno numero errato o referente non corretto.</div>':'<div class="muted">Nessun contatto: aggiungine uno o cercali su Apollo.</div>'))
+      +(H.length?'<details class="nolav"><summary>Non lavorabili ('+H.length+') · numero errato o referente non corretto</summary><div class="list">'+H.map(row).join("")+'</div></details>':''); })()+'</div>'+(a.contacts.some(c=>isSopp(c.id))?'<div class="mini muted">'+a.contacts.filter(c=>isSopp(c.id)).length+' contatti soppressi nascosti</div>':'');
   if(S.canWrite&&!LCH[k]){
     h+='<div id="ncPanel" class="stack"><div style="display:flex;gap:6px;flex-wrap:wrap">'+(S.ncAz===aid?'':'<button class="btn mini" id="ncOpen">+ Nuovo contatto</button>')+'<button class="btn mini" id="apGo">🔎 Cerca contatti su Apollo</button></div>';
     h+=apolloBox(aid);
