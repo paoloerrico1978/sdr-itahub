@@ -379,6 +379,20 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     res.json({ ok: true, prova, cids, log });
   }));
   // Aggiorna giorno/ora/testo/nota di un task esistente (es. no show da rifissare da una certa data). Il valore precedente resta in "prima".
+  // Correzione di chi ha preso la demo: [{id, sdr:"u7", from:"attio"}] (?prova=1 a secco). Tiene il valore di prima in sdrPrima.
+  app.post("/api/bridge/demo-sdr", auth, wrap(async (req, res) => {
+    const list = Array.isArray((req.body || {}).demos) ? req.body.demos.slice(0, 100) : []; const prova = req.query.prova === "1"; const out = [];
+    const { rows: us } = await pool.query("SELECT id FROM users WHERE active");
+    const ok = new Set(us.map(u => "u" + u.id));
+    for (const x of list) {
+      const { rows } = await pool.query("SELECT data FROM docs WHERE col='demo' AND id=$1 AND NOT deleted", [String(x.id || "")]);
+      if (!rows[0]) { out.push({ id: x.id, errore: "demo non trovata" }); continue; }
+      const sdr = x.sdr && ok.has(x.sdr) ? x.sdr : null; if (x.sdr && !sdr) { out.push({ id: x.id, errore: "utente non valido" }); continue; }
+      const d = rows[0].data; out.push({ id: x.id, prima: d.sdr || null, dopo: sdr });
+      if (!prova && d.sdr !== sdr) await putDoc("demo", x.id, Object.assign({}, d, { sdr, sdrFrom: sdr ? (x.from || "attio") : null, sdrPrima: d.sdr || null, sdrFix: new Date().toISOString() }), null);
+    }
+    res.json({ prova, out });
+  }));
   app.post("/api/bridge/task", auth, wrap(async (req, res) => {
     const b = req.body || {}; const id = String(b.id || "");
     const { rows } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [id]);
