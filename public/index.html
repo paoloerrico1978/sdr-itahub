@@ -1646,7 +1646,7 @@ function wfChiama(){
   logDial({c},c.tel);
   let how="tel";
   try{ if(NATIVE) how=NATIVE.chiamaInfo(c.tel,W.key,nome(c)+(a?" · "+a.nome:""),wfMotivo(it).join(" · ")); }catch(e){ how="tel"; }
-  if(how==="tel"||how==="no") location.href=telHref(c.tel);
+  if(how==="tel"||how==="no") dialOut(c.tel,c);
   W.native=how==="call"||how==="dial"; renderWorkflow(true);
 }
 window.ponteFineChiamata=function(o){
@@ -3332,6 +3332,11 @@ document.addEventListener("click",e=>{
   if(S.phone.devices.length) sendToPhone(tel,c);
   else noPhoneModal(tel,c);
 },true);
+// Chiamata partita da codice (es. Workflow): stessa regola del clic sul numero
+function dialOut(tel,c){
+  if(IS_MOBILE||callMode()==="computer"){ location.href=telHref(tel); return; }
+  if(S.phone.devices.length) sendToPhone(tel,c); else noPhoneModal(tel,c);
+}
 // Nessun telefono abbinato: niente FaceTime, mostro il QR del numero e come abbinare il cellulare
 function noPhoneModal(tel,c){
   const m=document.createElement("div"); m.className="modal"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Chiama col cellulare");
