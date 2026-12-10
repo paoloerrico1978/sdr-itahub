@@ -153,10 +153,17 @@ function fixMojibake(s) {
 function fixMojibakeDeep(v) { if (typeof v === "string") return fixMojibake(v); if (Array.isArray(v)) return v.map(fixMojibakeDeep); if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixMojibakeDeep(v[k]); return o; } return v; }
 // Script telefonici per gli SDR: alla prima partenza si carica lo script Signitic (poi li gestisce l'admin)
 async function seedScript() {
-  const { rows } = await pool.query("SELECT 1 FROM docs WHERE col='script' LIMIT 1"); if (rows[0]) return;
-  let html = ""; try { html = require("fs").readFileSync(path.join(__dirname, "seed", "script-signitic.html"), "utf8"); } catch (e) { return; }
-  await putDoc("script", "signitic-outbound", { titolo: "Signitic · Outbound", campagna: "Signitic", tipo: "Outbound", html, ordine: 1, at: new Date().toISOString(), by: "seed" }, null);
-  console.log("script Signitic caricato");
+  // ogni script si carica una volta sola (se l'admin lo cancella non torna)
+  const SEED = [
+    { id: "signitic-outbound", file: "script-signitic.html", titolo: "Signitic · Outbound", campagna: "Signitic", tipo: "Outbound", ordine: 1 },
+    { id: "user-freddo", file: "script-user.html", titolo: "User · Chiamata a freddo", campagna: "USER", tipo: "Chiamata a freddo", ordine: 2 },
+  ];
+  for (const x of SEED) {
+    const { rows } = await pool.query("SELECT 1 FROM docs WHERE col='script' AND id=$1", [x.id]); if (rows[0]) continue;
+    let html = ""; try { html = require("fs").readFileSync(path.join(__dirname, "seed", x.file), "utf8"); } catch (e) { continue; }
+    await putDoc("script", x.id, { titolo: x.titolo, campagna: x.campagna, tipo: x.tipo, html, ordine: x.ordine, at: new Date().toISOString(), by: "seed" }, null);
+    console.log("script caricato: " + x.titolo);
+  }
 }
 async function putDoc(col, id, data, client) {
   // le schede azienda/stato si leggono per "bucket": senza il campo non arrivano alle pagine
