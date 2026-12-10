@@ -37,7 +37,7 @@ const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 // Collezioni ammesse e chi può scriverle
 const COLLECTIONS = {
-  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin", tel: "admin",
+  contatti: "admin", assegna: "admin", demo: "admin", stato: "user", aziende: "user", task: "user", oggi: "user", obiettivi: "admin", config: "admin", tel: "admin", script: "admin",
 };
 
 async function migrate() {
@@ -151,6 +151,13 @@ function fixMojibake(s) {
   });
 }
 function fixMojibakeDeep(v) { if (typeof v === "string") return fixMojibake(v); if (Array.isArray(v)) return v.map(fixMojibakeDeep); if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixMojibakeDeep(v[k]); return o; } return v; }
+// Script telefonici per gli SDR: alla prima partenza si carica lo script Signitic (poi li gestisce l'admin)
+async function seedScript() {
+  const { rows } = await pool.query("SELECT 1 FROM docs WHERE col='script' LIMIT 1"); if (rows[0]) return;
+  let html = ""; try { html = require("fs").readFileSync(path.join(__dirname, "seed", "script-signitic.html"), "utf8"); } catch (e) { return; }
+  await putDoc("script", "signitic-outbound", { titolo: "Signitic · Outbound", campagna: "Signitic", tipo: "Outbound", html, ordine: 1, at: new Date().toISOString(), by: "seed" }, null);
+  console.log("script Signitic caricato");
+}
 async function putDoc(col, id, data, client) {
   // le schede azienda/stato si leggono per "bucket": senza il campo non arrivano alle pagine
   if ((col === "aziende" || col === "stato") && data && data.bucket == null) data = Object.assign({}, data, { bucket: (parseInt(baseOf(id).replace(/\D/g, ""), 10) || 0) % 4 });
@@ -2017,7 +2024,7 @@ migrate().then(() => oneTimeFixes()).then(() => fixBucket()).then(() => fixMulti
   if ((await pool.query("SELECT 1 FROM meta WHERE key='backup_pre_reimport_20261205'")).rows[0]) return;
   await pool.query("CREATE TABLE IF NOT EXISTS docs_backup_20261205 AS SELECT * FROM docs");
   await pool.query("INSERT INTO meta(key,value) VALUES('backup_pre_reimport_20261205',$1)", [JSON.stringify({ at: new Date().toISOString() })]);
-  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => resetImportati("fix_reset_importati_20261209", "20261209")).then(() => fixRicSuperati()).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
+  console.log("backup docs_backup_20261205 fatto"); }).then(() => fixTaskDenise()).then(() => fixImpSuperati()).then(() => fixRiassegnate()).then(() => fixAssegnaDenise()).then(() => resetAttivita()).then(() => resetImportati()).then(() => resetImportati("fix_reset_importati_20261204b", "20261204b")).then(() => resetImportati("fix_reset_importati_20261204c", "20261204c")).then(() => resetImportati("fix_reset_importati_20261209", "20261209")).then(() => fixRicSuperati()).then(() => seedScript()).then(() => phoneApi.init()).then(() => calllogApi.init()).then(() => {
   attio.init(pool, { getDoc });
   app.listen(PORT, () => console.log("Ponte in ascolto sulla porta " + PORT));
 }).catch(e => { console.error("Avvio non riuscito", e); process.exit(1); });

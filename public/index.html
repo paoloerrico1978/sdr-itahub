@@ -396,6 +396,15 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
   .chal>.mini.muted{display:none}
   .pod .pav{width:34px;height:34px}
 }
+#scriptPanel{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);z-index:70;background:var(--surface);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgba(0,0,0,.18);display:flex;flex-direction:column}
+.sp-hd{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}.sp-hd select{flex:1;min-width:0}.sp-ico{font-size:18px}
+.sp-tools{padding:8px 12px 0}.sp-tools input{width:100%}
+.sp-toc{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line-soft)}.sp-toc button{font:inherit;font-size:12px;border:1px solid var(--line);border-radius:999px;background:none;padding:5px 10px;cursor:pointer;color:var(--fg);min-height:30px}.sp-toc button:hover{border-color:var(--brand)}
+.sp-body{flex:1;overflow:auto;padding:12px 16px 40px;font-size:15px;line-height:1.55;color:var(--fg)}.sp-body h2{font-size:15px;letter-spacing:.02em;margin:22px 0 8px;padding-top:10px;border-top:1px solid var(--line-soft);color:var(--brand)}.sp-body h2:first-child{margin-top:4px;border-top:0}.sp-body h3{font-size:15px;margin:14px 0 4px}.sp-body p{margin:0 0 8px}.sp-body em{color:var(--muted)}.sp-body ul,.sp-body ol{margin:0 0 8px;padding-left:20px}.sp-body a{color:var(--brand);word-break:break-all}
+.sp-body .sp-hit{background:rgba(235,103,82,.12);border-radius:4px}.sp-body .sp-cur{background:rgba(235,103,82,.3);outline:2px solid #eb6752}
+.scr-ed{min-height:320px;max-height:70vh;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.scr-ed:focus{outline:2px solid var(--brand)}
+@media (min-width:1200px){body.sp-open main.wrap{margin-right:470px}}
+@media (max-width:640px){#scriptBtn{font-size:12px;padding:0 8px!important}}
 .fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(235,103,82,.12);border-left:4px solid #eb6752;padding:8px 12px;border-radius:10px;font-size:14px;margin:6px 0}
 .fbar .fb-t{font-weight:700;color:#eb6752}.fbar .sp{flex:1}
 .banner.warn{background:rgba(235,103,82,.14);border-left:4px solid #eb6752}
@@ -404,7 +413,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#workflow" id="t-workflow">Workflow <sup class="beta">beta</sup></a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
+  <div class="me"><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
       <div class="mehd" id="meHd"></div>
       <div id="meVc"></div>
@@ -1697,7 +1706,7 @@ function renderWorkflow(force){
   h+='<div class="panel stack wfcard"><div class="lbl">'+(W.phase==="call"?'📞 In chiamata':W.phase==="nota"?'✍️ Nota ed esito':'Prossima chiamata')+'</div><div class="dtitle">'+esc(nome(c))+'</div><div>'+(a?'<a href="#a-'+esc(a.aid)+'"><b>'+esc(a.nome)+'</b></a> ':'')+'<span class="muted mini">'+esc([c.t,c.tel].filter(Boolean).join(" · "))+'</span></div>'
     +'<ul class="wfwhy">'+wfMotivo(it).map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>';
   if(W.phase==="pronto") h+='<div><button class="btn pri callbtn" id="wfCall">'+TEL_ICO+' Chiama</button></div>';
-  if(W.phase==="call") h+='<div class="panel stack"><div>Metti giù quando hai finito: '+(W.native?'Ponte se ne accorge da solo e apre la nota.':'poi premi qui.')+'</div><div><button class="btn'+(W.native?'':' pri')+'" id="wfEnd">Ho finito la chiamata</button></div></div>';
+  if(W.phase==="call") h+='<div class="panel stack"><div>'+scriptBtnHTML()+'</div><div>Metti giù quando hai finito: '+(W.native?'Ponte se ne accorge da solo e apre la nota.':'poi premi qui.')+'</div><div><button class="btn'+(W.native?'':' pri')+'" id="wfEnd">Ho finito la chiamata</button></div></div>';
   if(W.phase==="nota"){
     h+='<div class="panel stack">'+(W.dur!=null?'<div class="mini muted">Durata '+fmtDur(W.dur)+'</div>':'')
       +'<div class="chips" id="wfChips">'+ESITI_C.map(e=>'<button type="button" class="chip" data-k="'+e.k+'" aria-pressed="'+(W.esito===e.k)+'">'+esc(e.t)+'</button>').join("")+'</div>'
@@ -2365,7 +2374,7 @@ function renderTaskCard(id){
   if(ro) h+='<div class="banner">Sola lettura'+(S.realOwner?': sei in “Vedi come”. Esci da “Vedi come” per modificare.':'.')+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><span class="lbl">Task'+(t.fatto?' · fatto':'')+'</span></div><h1 style="margin:0">'+esc(t.testo||"Task")+'</h1><div>'+whoTag(t.by)+'</div>';
   h+='<div class="facts mini muted">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span> ':'')+'per <b>'+esc(t.by===S.uid?"te":who(t.by))+'</b>'+(t.assegnatoDa?' · assegnato da '+esc(who(t.assegnatoDa)):'')+(t.creato?' · creato il '+esc(fmtDT(t.creato)):'')+(t.fatto&&t.fattoAt?' · fatto il '+esc(fmtDT(t.fattoAt)):'')+'</div>';
-  if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">'+TEL_ICO+' '+esc(t.tel)+'</a>':'')+'</div>';
+  if(c||a) h+='<div class="facts">'+(a?'<a class="btn mini" href="#a-'+esc(t.aid)+'">🏢 '+esc(a.nome)+'</a>':'')+(c?'<a class="btn mini" href="#c-'+esc(t.cid)+'">👤 '+esc(nome(c))+'</a>':'')+(t.tel?'<a class="btn mini" href="tel:'+esc(t.tel)+'">'+TEL_ICO+' '+esc(t.tel)+'</a>':'')+scriptBtnHTML()+'</div>';
   h+=taskInfo(t)+'</div>';
   h+=taskCtxHTML(t,c,a);
   const dis=ro?' disabled':'';
@@ -2969,7 +2978,7 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
 function admNav(sub){ return '<nav class="admnav">'+ADM_PAGES.map(([k,l])=>'<a href="#admin/'+k+'"'+(k===sub?' class="on" aria-current="page"':'')+'>'+esc(l)+'</a>').join("")+'</nav>'; }
 function renderAdmin(sub){
   if(!S.isOwner){ app.innerHTML='<div class="panel empty"><h2>Sezione riservata</h2><p>Solo gli admin possono modificare obiettivi, campagne e utenti.</p></div>'; return; }
@@ -2985,6 +2994,7 @@ function renderAdmin(sub){
   if(sub==="obiettivi"){ h+=goalAdmHTML()+adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); wireGoalAdm(); return; }
   if(sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
+  if(sub==="script"){ if($("#scrForm")&&S.scrEd&&!S.scrRedraw) return; S.scrRedraw=false; h+=scriptAdmHTML()+'</div>'; app.innerHTML=h; wireScriptAdm(); return; }
   if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }
   h+=adminExtraHTML(sub)+'</div>'; app.innerHTML=h; wireAdminExtra();
 }
@@ -3302,6 +3312,97 @@ function renderInstalla(){
   const b=$("#doInstall"); if(b) b.addEventListener("click",installNow);
 }
 
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#reloadBtn"); if(!b) return; b.disabled=true; b.textContent="…"; location.reload(); });
+// ---------- Script di chiamata: guide per gli SDR, si aprono in un pannello laterale durante la chiamata ----------
+S.scripts=new Map();
+function scriptList(){ return [...S.scripts.entries()].map(([id,d])=>Object.assign({id},d)).sort((a,b)=>(+a.ordine||99)-(+b.ordine||99)||String(a.titolo||"").localeCompare(String(b.titolo||""))); }
+function cleanHTML(html){
+  const t=document.createElement("template"); t.innerHTML=String(html||"");
+  const OK=new Set(["P","BR","STRONG","B","EM","I","U","UL","OL","LI","H1","H2","H3","H4","A","BLOCKQUOTE","TABLE","THEAD","TBODY","TR","TD","TH","SPAN","DIV"]);
+  const DROP=/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|IMG|SVG|META|LINK|TITLE|XML|O:P)$/i;
+  const walk=n=>{ for(const c of [...n.childNodes]){
+    if(c.nodeType===3) continue; if(c.nodeType!==1){ c.remove(); continue; }
+    if(DROP.test(c.tagName)){ c.remove(); continue; }
+    walk(c);
+    if(!OK.has(c.tagName.toUpperCase())){ c.replaceWith(...c.childNodes); continue; }
+    const href=c.tagName==="A"?c.getAttribute("href"):null; for(const a of [...c.attributes]) c.removeAttribute(a.name);
+    if(href&&/^https?:\/\//i.test(href)){ c.setAttribute("href",href); c.setAttribute("target","_blank"); c.setAttribute("rel","noopener"); }
+  } };
+  walk(t.content); return t.innerHTML;
+}
+function scriptCtxCamp(){ const r=route(); let m;
+  try{
+    if((m=r.match(/^lavora\/(.+)/))||(m=r.match(/^t-(.+)/))){ const t=allTasks().get(decodeURIComponent(m[1])); if(t&&t.campagna) return t.campagna; if(t&&t.aid) return campName(campOf(t.aid)); }
+    if((m=r.match(/^a-([^/]+)/))) return campName(campOf(m[1]));
+    if((m=r.match(/^c-(.+)/))){ const c=S.byId.get(m[1]); if(c&&c.aid) return campName(campOf(c.aid)); }
+    if(r==="workflow"&&S.wf){ const it=wfCur(); const t=it&&allTasks().get(it.tid); if(t&&t.campagna) return t.campagna; const c=it&&S.byId.get(it.cid); if(c&&c.aid) return campName(campOf(c.aid)); }
+  }catch(e){}
+  return "";
+}
+function openScript(id){
+  const L=scriptList();
+  if(!L.length){ toast(S.isOwner?"Nessuno script: aggiungilo da Admin › Script di chiamata":"Nessuno script per ora: chiedi all'admin"); return; }
+  let cur=id&&S.scripts.has(id)?id:null;
+  if(!cur){ const c=scriptCtxCamp(); const m=c&&L.find(s=>s.campagna&&slugC(s.campagna)===slugC(c)); let last=""; try{ last=localStorage.getItem("ponteScript")||""; }catch(e){} cur=(m&&m.id)||(S.scripts.has(last)?last:L[0].id); }
+  try{ localStorage.setItem("ponteScript",cur); }catch(e){}
+  let p=$("#scriptPanel");
+  if(!p){ p=document.createElement("aside"); p.id="scriptPanel"; p.setAttribute("aria-label","Script di chiamata"); document.body.appendChild(p); document.addEventListener("keydown",scriptEsc); }
+  document.body.classList.add("sp-open");
+  const s=S.scripts.get(cur)||{};
+  p.innerHTML='<div class="sp-hd"><span class="sp-ico" aria-hidden="true">📜</span><select id="spSel" aria-label="Scegli lo script">'+L.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===cur?' selected':'')+'>'+esc(x.titolo||x.id)+(x.campagna?' ('+esc(x.campagna)+')':'')+'</option>').join("")+'</select><button type="button" class="btn mini" id="spX" aria-label="Chiudi lo script">✕</button></div>'
+    +'<div class="sp-tools"><input id="spQ" type="search" placeholder="Cerca nello script (es. Aruba, obiezioni)" aria-label="Cerca nello script"></div><nav class="sp-toc" aria-label="Sezioni"></nav><div class="sp-body">'+cleanHTML(s.html)+'</div>';
+  const body=p.querySelector(".sp-body"), toc=p.querySelector(".sp-toc");
+  body.querySelectorAll("h2").forEach(h=>{ const b=document.createElement("button"); b.type="button"; b.textContent=h.textContent.replace(/^\d+\.\s*/,"").toLowerCase().replace(/^./,x=>x.toUpperCase()).slice(0,40); b.addEventListener("click",()=>h.scrollIntoView({behavior:"smooth",block:"start"})); toc.appendChild(b); });
+  if(!toc.children.length) toc.remove();
+  p.querySelector("#spSel").addEventListener("change",e=>openScript(e.target.value));
+  p.querySelector("#spX").addEventListener("click",closeScript);
+  const q=p.querySelector("#spQ"); let qi=0;
+  const find=next=>{ const v=q.value.trim().toLowerCase(); body.querySelectorAll(".sp-hit").forEach(x=>x.classList.remove("sp-hit","sp-cur")); if(v.length<2) return; const hits=[...body.querySelectorAll("p,li,h2,h3,td")].filter(x=>x.textContent.toLowerCase().includes(v)); hits.forEach(x=>x.classList.add("sp-hit")); if(!hits.length) return; qi=next?(qi+1)%hits.length:0; hits[qi].classList.add("sp-cur"); hits[qi].scrollIntoView({block:"center"}); };
+  q.addEventListener("input",()=>find(false)); q.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); find(true); } });
+}
+function closeScript(){ const p=$("#scriptPanel"); if(p) p.remove(); document.body.classList.remove("sp-open"); document.removeEventListener("keydown",scriptEsc); }
+function scriptEsc(e){ if(e.key==="Escape"&&$("#scriptPanel")&&(!e.target.closest||!e.target.closest("textarea,[contenteditable]"))) closeScript(); }
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#scriptBtn,[data-script]"); if(!b) return; e.preventDefault(); if($("#scriptPanel")&&b.id==="scriptBtn") closeScript(); else openScript(b.dataset.script||""); });
+function scriptBtnHTML(){ return S.scripts.size?'<button type="button" class="btn mini" data-script="">📜 Script</button>':''; }
+// Admin › Script di chiamata
+function scriptAdmHTML(){
+  const E=S.scrEd; const L=scriptList(); let h='';
+  if(E){
+    const camps=campagne();
+    h+='<div class="panel stack" id="scrForm"><div class="sec-t"><h2>'+(E.nuovo?'Nuovo script':'Modifica script')+'</h2><span class="muted mini">puoi incollare il testo direttamente da Word: titoli, grassetti ed elenchi restano</span></div>'
+      +'<div class="anag-ed"><label class="lbl">Titolo<input id="scrT" maxlength="80" value="'+esc(E.titolo||"")+'" placeholder="es. Signitic · Outbound"></label>'
+      +'<label class="lbl">Campagna<select id="scrC"><option value="">Tutte le campagne</option>'+camps.map(c=>'<option'+(c===E.campagna?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select></label>'
+      +'<label class="lbl">Tipo<input id="scrK" maxlength="40" value="'+esc(E.tipo||"")+'" placeholder="es. Outbound, No show, Terzo settore"></label>'
+      +'<label class="lbl">Ordine<input id="scrO" type="number" min="1" max="99" value="'+esc(E.ordine||"")+'" placeholder="1"></label></div>'
+      +'<div class="toolbar" role="toolbar" aria-label="Formattazione"><button type="button" class="btn mini" data-fmt="h2">Titolo sezione</button><button type="button" class="btn mini" data-fmt="h3">Sottotitolo</button><button type="button" class="btn mini" data-fmt="p">Testo</button><button type="button" class="btn mini" data-fmt="bold"><b>G</b></button><button type="button" class="btn mini" data-fmt="italic"><i>C</i></button><button type="button" class="btn mini" data-fmt="insertUnorderedList">• Elenco</button></div>'
+      +'<div id="scrH" class="sp-body scr-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Testo dello script">'+cleanHTML(E.html||"")+'</div>'
+      +'<div class="mini muted">I "Titoli sezione" diventano i bottoni per saltare alle parti dello script (Introduzione, Obiezioni…).</div>'
+      +'<div class="pager"><button type="button" class="btn pri" id="scrSave">Salva</button><button type="button" class="btn" id="scrCancel">Annulla</button>'+(!E.nuovo?'<button type="button" class="btn" data-script="'+esc(E.id)+'">Anteprima</button>':'')+'</div></div>';
+  }
+  h+='<div class="panel stack"><div class="sec-t"><h2>Script di chiamata</h2><span class="muted mini">gli SDR li aprono col tasto 📜 Script in alto, anche durante la chiamata: si apre lo script della campagna su cui stanno lavorando</span></div>';
+  h+=L.length?'<div class="list">'+L.map(s=>'<div class="task"><span></span><div class="tx"><b>'+esc(s.titolo||s.id)+'</b> <span class="muted mini">'+esc(s.campagna||"Tutte le campagne")+(s.tipo?' · '+esc(s.tipo):'')+'</span></div><div class="meta"><button type="button" class="btn mini" data-script="'+esc(s.id)+'">Apri</button><button type="button" class="btn mini" data-scred="'+esc(s.id)+'">Modifica</button><button type="button" class="btn mini" data-scrdel="'+esc(s.id)+'">'+(S.scrDel===s.id?'Conferma: elimina':'Elimina')+'</button></div></div>').join("")+'</div>':'<div class="muted">Nessuno script.</div>';
+  h+='<div><button type="button" class="btn pri" id="scrNew">+ Nuovo script</button></div></div>';
+  return h;
+}
+function wireScriptAdm(){
+  const E=S.scrEd; const redraw=()=>{ S.scrRedraw=true; render(true); };
+  app.querySelectorAll("[data-scred]").forEach(b=>b.addEventListener("click",()=>{ const d=S.scripts.get(b.dataset.scred)||{}; S.scrEd=Object.assign({id:b.dataset.scred},d); redraw(); setTimeout(()=>{ const f=$("#scrForm"); if(f) f.scrollIntoView({block:"start"}); },50); }));
+  app.querySelectorAll("[data-scrdel]").forEach(b=>b.addEventListener("click",async()=>{ const id=b.dataset.scrdel; if(S.scrDel!==id){ S.scrDel=id; redraw(); return; } S.scrDel=null; try{ await S.db.collection("script").doc(id).delete(); S.scripts.delete(id); toast("Script eliminato"); }catch(e){ failSave(e); } redraw(); }));
+  const nw=$("#scrNew"); if(nw) nw.addEventListener("click",()=>{ S.scrEd={nuovo:true,titolo:"",campagna:"",tipo:"",ordine:"",html:""}; redraw(); setTimeout(()=>{ const t=$("#scrT"); if(t) t.focus(); },50); });
+  if(!E) return;
+  const ed=$("#scrH");
+  const keep=()=>{ E.titolo=$("#scrT").value; E.campagna=$("#scrC").value; E.tipo=$("#scrK").value; E.ordine=$("#scrO").value; E.html=ed.innerHTML; };
+  ["#scrT","#scrC","#scrK","#scrO"].forEach(s=>$(s).addEventListener("input",keep)); ed.addEventListener("input",keep);
+  ed.addEventListener("paste",e=>{ const html=e.clipboardData&&e.clipboardData.getData("text/html"); if(!html) return; e.preventDefault(); document.execCommand("insertHTML",false,cleanHTML(html)); keep(); });
+  app.querySelectorAll("[data-fmt]").forEach(b=>b.addEventListener("mousedown",e=>{ e.preventDefault(); const f=b.dataset.fmt; if(/^(h2|h3|p)$/.test(f)) document.execCommand("formatBlock",false,f); else document.execCommand(f); keep(); }));
+  $("#scrCancel").addEventListener("click",()=>{ S.scrEd=null; redraw(); });
+  $("#scrSave").addEventListener("click",async()=>{ keep(); const titolo=String(E.titolo||"").trim(); if(!titolo){ toast("Scrivi un titolo"); return; }
+    const html=cleanHTML(E.html); if(!ed.textContent.trim()){ toast("Lo script è vuoto"); return; }
+    const id=E.nuovo?(slugC(titolo).slice(0,60)+"-"+Date.now().toString(36)):E.id;
+    const doc={titolo,campagna:E.campagna||"",tipo:String(E.tipo||"").trim(),ordine:+E.ordine||99,html,at:new Date().toISOString(),by:S.uid};
+    const b=$("#scrSave"); b.disabled=true;
+    try{ await S.db.collection("script").doc(id).set(doc); S.scripts.set(id,doc); S.scrEd=null; toast("Script salvato"); redraw(); }catch(e){ b.disabled=false; failSave(e); } });
+}
 // ---------- Chiama dal telefono ----------
 // Sul computer il 📞 non apre FaceTime: manda il numero al telefono abbinato (notifica push + pagina /telefono).
 const IS_MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -4211,6 +4312,7 @@ async function boot(){
   vediComeUI();
   sub("obiettivi",S.obiettivi);
   sub("config",S.config);
+  sub("script",S.scripts);
   S.oggiTutti=new Map(); sub("oggi",S.oggiTutti,db.collection("oggi").where("day",">=",ymd(new Date(Date.now()-7*864e5))));
   db.collection("task").where("fatto","==",false).onSnapshot(snap=>{ for(const ch of snap.docChanges()){ if(ch.type==="removed") S.taskOpen.delete(ch.doc.id); else S.taskOpen.set(ch.doc.id,ch.doc.data()); } S.taskReady=true; schedule(); },()=>{});
   sub("task",S.taskRecent,db.collection("task").where("giorno",">=",ymd(new Date(Date.now()-7*864e5))));
