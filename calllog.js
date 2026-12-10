@@ -1,6 +1,7 @@
 // App Android "Ponte Chiamate": legge il registro chiamate del telefono dell'SDR e manda a Ponte
 // durata e risposta delle chiamate fatte ai numeri dei contatti (o al fisso delle aziende).
-// Le chiamate a numeri che non sono in Ponte vengono scartate subito: non si salvano.
+// Tutte le chiamate lette dal telefono restano anche in calllog_raw (backup: non si cancellano mai,
+// così se l'SDR svuota la cronologia sul telefono non si perde nulla). In calllog vanno quelle ai numeri di Ponte.
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 
@@ -46,7 +47,62 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
       ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_read INT;
       ALTER TABLE calllog_devices ADD COLUMN IF NOT EXISTS last_matched INT;
       CREATE TABLE IF NOT EXISTS calllog_app (user_id INT PRIMARY KEY, ver TEXT, ua TEXT, first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), seen_at TIMESTAMPTZ NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS calllog_raw (
+        user_id INT NOT NULL,
+        ts BIGINT NOT NULL,
+        num TEXT NOT NULL,
+        raw TEXT,
+        dur INT NOT NULL,
+        tipo INT NOT NULL,
+        device_id INT,
+        at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, ts, num)
+      );
     `);
+    // le chiamate già salvate entrano anche nel backup (una volta sola)
+    await pool.query("INSERT INTO calllog_raw(user_id,ts,num,dur,tipo,at) SELECT user_id,ts,num,dur,tipo,at FROM calllog ON CONFLICT DO NOTHING");
+    setTimeout(() => rematch().catch(e => console.error("rematch", e.message)), 60000);
+    setInterval(() => rematch().catch(e => console.error("rematch", e.message)), 30 * 60000);
+  }
+  // chiave del backup: numKey, o le cifre per i numeri corti/nascosti
+  const rawKey = n => numKey(n) || ("x" + String(n || "").replace(/\D/g, "").slice(0, 20));
+
+  // salva in calllog le chiamate ai numeri di Ponte e aggiorna la scheda telefono di contatto/azienda
+  async function storeMatched(userId, list, idx) {
+    const uid = "u" + userId; const touched = new Map(); let matched = 0;
+    for (const x of list) {
+      const hit = x.num && idx.get(x.num); if (!hit) continue;
+      const r = await pool.query("INSERT INTO calllog(user_id,ts,num,dur,tipo,cid,aid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [userId, x.ts, x.num, x.dur, x.tipo, hit.cid, hit.aid]);
+      if (!r.rowCount) continue;
+      matched++;
+      const docId = hit.cid || ("az_" + hit.aid);
+      if (!touched.has(docId)) touched.set(docId, { cid: hit.cid, aid: hit.aid, add: [] });
+      touched.get(docId).add.push({ at: new Date(x.ts).toISOString(), d: x.dur, ty: x.tipo, by: uid });
+    }
+    for (const [id, t] of touched) {
+      const { rows } = await pool.query("SELECT data FROM docs WHERE col='tel' AND id=$1 AND NOT deleted", [id]);
+      const prev = rows[0] ? rows[0].data : {};
+      const list2 = (prev.calls || []).concat(t.add).sort((a, b) => a.at.localeCompare(b.at)).slice(-100);
+      await putDoc("tel", id, { cid: t.cid, aid: t.aid, calls: list2 }, null);
+    }
+    return matched;
+  }
+
+  // ogni 30 minuti: chiamate del backup (ultimi 120 giorni) a numeri entrati in Ponte dopo (es. contatti importati dopo la chiamata)
+  let rematching = false;
+  async function rematch() {
+    if (rematching) return 0; rematching = true;
+    try {
+      const { rows } = await pool.query(`SELECT r.user_id, r.ts::bigint ts, r.num, r.dur, r.tipo FROM calllog_raw r
+        WHERE r.ts > (extract(epoch from now())*1000 - 120::bigint*86400000) AND r.num NOT LIKE 'x%' AND r.tipo IN (1,2,3,5)
+        AND NOT EXISTS (SELECT 1 FROM calllog c WHERE c.user_id=r.user_id AND c.ts=r.ts AND c.num=r.num) ORDER BY r.ts`);
+      if (!rows.length) return 0;
+      const idx = await numberIndex(); const by = new Map();
+      for (const r of rows) { if (!idx.has(r.num)) continue; if (!by.has(r.user_id)) by.set(r.user_id, []); by.get(r.user_id).push({ ts: Number(r.ts), num: r.num, dur: r.dur, tipo: r.tipo }); }
+      let n = 0; for (const [u, l] of by) n += await storeMatched(u, l, idx);
+      if (n) console.log("calllog rematch: " + n + " chiamate collegate a contatti di Ponte");
+      return n;
+    } finally { rematching = false; }
   }
 
   // abbinamento dall'app: email e password di Ponte -> token del telefono
@@ -107,27 +163,28 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const bb = req.body || {};
     await pool.query("UPDATE calllog_devices SET last_seen=now(), last_read=$2, ver=COALESCE($3,ver), android=COALESCE($4,android), perm=true WHERE id=$1",
       [dev.id, calls.length, bb.ver ? String(bb.ver).slice(0, 20) : null, bb.android ? String(bb.android).slice(0, 40) : null]);
-    const idx = await numberIndex(); const uid = "u" + dev.user_id;
-    const touched = new Map(); let matched = 0;
+    // 1) backup di tutte le chiamate lette (anche numeri non in Ponte): non si sovrascrive e non si cancella
+    const good = [], seenK = new Set();
     for (const x of calls) {
       const ts = Number(x.t), dur = Math.max(0, Math.min(36000, parseInt(x.d, 10) || 0)), ty = parseInt(x.ty, 10) || 0;
-      if (!Number.isFinite(ts) || ts < 1.6e12 || ts > Date.now() + 864e5 || ![1, 2, 3, 5].includes(ty)) continue;
-      const k = numKey(x.n); const hit = k && idx.get(k); if (!hit) continue; // numero non in Ponte: scartato
-      const r = await pool.query("INSERT INTO calllog(user_id,ts,num,dur,tipo,cid,aid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [dev.user_id, ts, k, dur, ty, hit.cid, hit.aid]);
-      if (!r.rowCount) continue;
-      matched++;
-      const docId = hit.cid || ("az_" + hit.aid);
-      if (!touched.has(docId)) touched.set(docId, { cid: hit.cid, aid: hit.aid, add: [] });
-      touched.get(docId).add.push({ at: new Date(ts).toISOString(), d: dur, ty, by: uid });
+      if (!Number.isFinite(ts) || ts < 1.6e12 || ts > Date.now() + 864e5) continue;
+      const nk = rawKey(x.n); if (seenK.has(ts + "|" + nk)) continue; seenK.add(ts + "|" + nk);
+      good.push({ ts, num: nk, raw: String(x.n || "").replace(/[^\d+*#]/g, "").slice(0, 30) || null, dur, tipo: ty });
     }
-    for (const [id, t] of touched) {
-      const { rows } = await pool.query("SELECT data FROM docs WHERE col='tel' AND id=$1 AND NOT deleted", [id]);
-      const prev = rows[0] ? rows[0].data : {};
-      const list = (prev.calls || []).concat(t.add).sort((a, b) => a.at.localeCompare(b.at)).slice(-100);
-      await putDoc("tel", id, { cid: t.cid, aid: t.aid, calls: list }, null);
+    let saved = 0;
+    if (good.length) {
+      const r = await pool.query(`INSERT INTO calllog_raw(user_id,ts,num,raw,dur,tipo,device_id)
+        SELECT $1, t.ts, t.num, t.raw, t.dur, t.tipo, $2 FROM unnest($3::bigint[],$4::text[],$5::text[],$6::int[],$7::int[]) AS t(ts,num,raw,dur,tipo)
+        ON CONFLICT (user_id,ts,num) DO UPDATE SET raw=COALESCE(calllog_raw.raw,EXCLUDED.raw), device_id=COALESCE(calllog_raw.device_id,EXCLUDED.device_id)
+        RETURNING (xmax = 0) AS nuovo`,
+        [dev.user_id, dev.id, good.map(g => g.ts), good.map(g => g.num), good.map(g => g.raw), good.map(g => g.dur), good.map(g => g.tipo)]);
+      saved = r.rows.filter(x => x.nuovo).length;
     }
+    // 2) le chiamate ai numeri di Ponte vanno nel registro di lavoro
+    const idx = await numberIndex();
+    const matched = await storeMatched(dev.user_id, good.filter(g => [1, 2, 3, 5].includes(g.tipo)), idx);
     await pool.query("UPDATE calllog_devices SET last_matched=$2 WHERE id=$1", [dev.id, matched]);
-    res.json({ ok: true, received: calls.length, matched });
+    res.json({ ok: true, received: calls.length, saved, matched });
   }));
 
   // chiamate fatte dal telefono, per SDR e giorno (ora di Roma): uscenti, risposte, di almeno 2 secondi,
@@ -199,12 +256,14 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const { rows: dv } = await pool.query("SELECT id,user_id,label,created_at,last_seen,ver,android,perm,last_read,last_matched FROM calllog_devices ORDER BY id DESC");
     const { rows: ap } = await pool.query("SELECT user_id,ver,first_seen,seen_at FROM calllog_app");
     const { rows: cl } = await pool.query("SELECT user_id, COUNT(*)::int n7, MAX(ts)::bigint last_ts FROM calllog WHERE ts > (extract(epoch from now())*1000 - 7*86400000) GROUP BY 1");
+    const { rows: rw } = await pool.query("SELECT user_id, COUNT(*)::int n, MIN(ts)::bigint min_ts, MAX(ts)::bigint max_ts FROM calllog_raw GROUP BY 1");
     const { rows: cr } = await pool.query("SELECT DISTINCT ON (user_id) user_id,at,tipo,ver FROM calllog_crash WHERE user_id IS NOT NULL ORDER BY user_id, at DESC");
     res.json(us.map(u => ({ uid: "u" + u.id, name: u.name, role: u.role,
       app: ap.find(a => a.user_id === u.id) || null,
       devices: dv.filter(d => d.user_id === u.id),
       calls7: (cl.find(c => c.user_id === u.id) || {}).n7 || 0,
       lastCall: Number((cl.find(c => c.user_id === u.id) || {}).last_ts) || null,
+      backup: (b => b ? { n: b.n, from: Number(b.min_ts), to: Number(b.max_ts) } : null)(rw.find(b => b.user_id === u.id)),
       crash: cr.find(c => c.user_id === u.id) || null })));
   }));
   app.get("/api/admin/registro-chiamate", wrap(async (req, res) => {
@@ -215,10 +274,35 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     const uid = parseInt(String(req.query.uid || "").replace(/^u/, ""), 10);
     const args = [from, to]; let w = "";
     if (Number.isFinite(uid)) { args.push(uid); w = " AND user_id=$3"; }
-    const { rows } = await pool.query(`SELECT user_id, ts::bigint ts, num, dur, tipo, cid, aid FROM calllog
-      WHERE to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') BETWEEN $1 AND $2${w} ORDER BY ts DESC LIMIT 3000`, args);
-    res.json({ from, to, rows: rows.map(r => ({ uid: "u" + r.user_id, ts: Number(r.ts), num: r.num, dur: r.dur, tipo: r.tipo, cid: r.cid, aid: r.aid })) });
+    const tutti = req.query.tutti === "1";
+    const { rows } = await pool.query(tutti
+      ? `SELECT r.user_id, r.ts::bigint ts, r.num, r.dur, r.tipo, c.cid, c.aid, (c.ts IS NOT NULL) inponte FROM calllog_raw r LEFT JOIN calllog c ON c.user_id=r.user_id AND c.ts=r.ts AND c.num=r.num
+        WHERE to_char(to_timestamp(r.ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') BETWEEN $1 AND $2${w.replace("user_id", "r.user_id")} ORDER BY r.ts DESC LIMIT 3000`
+      : `SELECT user_id, ts::bigint ts, num, dur, tipo, cid, aid, true inponte FROM calllog
+        WHERE to_char(to_timestamp(ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') BETWEEN $1 AND $2${w} ORDER BY ts DESC LIMIT 3000`, args);
+    res.json({ from, to, tutti, rows: rows.map(r => ({ uid: "u" + r.user_id, ts: Number(r.ts), num: r.num, dur: r.dur, tipo: r.tipo, cid: r.cid, aid: r.aid, inPonte: !!r.inponte })) });
   }));
 
-  return { init, numKey, appSeen };
+  // Admin: scarica il backup completo delle chiamate (CSV, separatore ;) per periodo e utente
+  app.get("/api/admin/backup-chiamate.csv", wrap(async (req, res) => {
+    if (!isAdm(req)) return res.status(403).json({ error: "Solo admin" });
+    const okD = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const from = okD(req.query.from) ? req.query.from : "2000-01-01", to = okD(req.query.to) ? req.query.to : "2999-12-31";
+    const uid = parseInt(String(req.query.uid || "").replace(/^u/, ""), 10);
+    const args = [from, to]; let w = "";
+    if (Number.isFinite(uid)) { args.push(uid); w = " AND r.user_id=$3"; }
+    const { rows } = await pool.query(`SELECT u.name, r.ts::bigint ts, r.num, r.raw, r.dur, r.tipo, c.cid, c.aid,
+        to_char(to_timestamp(r.ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD HH24:MI:SS') quando
+      FROM calllog_raw r LEFT JOIN users u ON u.id=r.user_id LEFT JOIN calllog c ON c.user_id=r.user_id AND c.ts=r.ts AND c.num=r.num
+      WHERE to_char(to_timestamp(r.ts/1000.0) AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') BETWEEN $1 AND $2${w} ORDER BY r.ts`, args);
+    const tipo = t => ({ 1: "In arrivo", 2: "Uscente", 3: "Persa", 4: "Segreteria", 5: "Rifiutata", 6: "Bloccata" })[t] || ("Tipo " + t);
+    const q = v => { v = v == null ? "" : String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const out = ["Data e ora;Utente;Tipo;Durata (s);Numero;Contatto Ponte;Azienda Ponte"].concat(rows.map(r =>
+      [r.quando, r.name || "", tipo(r.tipo), r.dur, r.raw || r.num, r.cid || "", r.aid || ""].map(q).join(";")));
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="backup-chiamate-' + (from === "2000-01-01" ? "tutto" : from + "_" + to) + '.csv"');
+    res.send("\ufeff" + out.join("\r\n"));
+  }));
+
+  return { init, numKey, appSeen, rematch };
 };

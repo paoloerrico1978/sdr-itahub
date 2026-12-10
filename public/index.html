@@ -1678,7 +1678,7 @@ function renderWorkflow(force){
   if(!force&&W&&(W.phase==="nota"||W.phase==="call")&&$("#wf")) return;
   let h='<div class="stack" id="wf"><div><h1>Workflow <sup class="beta">beta</sup></h1><div class="muted">Sequenza di '+WF_N+' chiamate: chiami, metti giù, detti la nota, scegli l\'esito e parte la prossima.</div></div>';
   if(!S.canWrite){ app.innerHTML=h+'<div class="panel muted">Accesso in sola lettura.</div></div>'; return; }
-  if(!NATIVE) h+='<div class="banner">Funziona al meglio nell\'app Ponte sul telefono (versione 1.9.2): chiama da sola e sa quando metti giù. Da qui il numero si apre col telefono e premi tu "Ho finito".</div>';
+  if(!NATIVE) h+='<div class="banner">Funziona al meglio nell\'app Ponte sul telefono (versione 1.9.3): chiama da sola e sa quando metti giù. Da qui il numero si apre col telefono e premi tu "Ho finito".</div>';
   if(!W||W.phase==="fine"){
     const q=wfBuild();
     if(W&&W.phase==="fine") h+='<div class="panel"><h2>Sequenza finita 🎉</h2><p>'+(W.fatte||0)+' chiamate esitate.</p></div>';
@@ -3052,8 +3052,8 @@ function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>
   }); }
 // ---------- Admin › Chiamate e app: stato dell'app per utente e registro delle chiamate ----------
 function regLoad(){
-  const R=S.reg=S.reg||{from:today(),to:today(),uid:""}; const key=R.from+"|"+R.to+"|"+R.uid; R.key=key;
-  CRM.api("GET","/api/admin/registro-chiamate?from="+R.from+"&to="+R.to+(R.uid?"&uid="+R.uid:"")).then(r=>{ if(R.key!==key) return; R.rows=r.rows; R.err=""; if(route()==="admin/chiamate") render(true); }).catch(e=>{ R.err=e.message; if(route()==="admin/chiamate") render(true); });
+  const R=S.reg=S.reg||{from:today(),to:today(),uid:""}; const key=R.from+"|"+R.to+"|"+R.uid+"|"+(R.tutti?1:0); R.key=key;
+  CRM.api("GET","/api/admin/registro-chiamate?from="+R.from+"&to="+R.to+(R.uid?"&uid="+R.uid:"")+(R.tutti?"&tutti=1":"")).then(r=>{ if(R.key!==key) return; R.rows=r.rows; R.err=""; if(route()==="admin/chiamate") render(true); }).catch(e=>{ R.err=e.message; if(route()==="admin/chiamate") render(true); });
   CRM.api("GET","/api/admin/app-stato").then(r=>{ R.app=r; if(route()==="admin/chiamate") render(true); }).catch(()=>{});
 }
 function regTipo(x){ return x.tipo===2?(x.dur>0?"Uscente, risposta":"Uscente, non risposta"):x.tipo===1?"In arrivo":x.tipo===3?"Persa":"Rifiutata"; }
@@ -3063,18 +3063,18 @@ function regHTML(){
   const Q=S.reg; let h='';
   // stato app
   const sdrs=(S.team||[]).filter(t=>t.active);
-  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.9.2 · si aggiorna riscaricando l\'app</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>App sui telefoni</h2><span class="muted mini">ultima versione: 1.9.3 · si aggiorna riscaricando l\'app</span></div>';
   if(!Q.app) h+='<div class="muted">Carico…</div>';
-  else h+='<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>App aperta</th><th>Versione</th><th>Telefono associato</th><th>Ultimo invio chiamate</th><th>Chiamate 7 gg</th><th>Ultimo errore</th></tr></thead><tbody>'
+  else h+='<div class="tscroll"><table class="rtab"><thead><tr><th>Utente</th><th>App aperta</th><th>Versione</th><th>Telefono associato</th><th>Ultimo invio chiamate</th><th>Chiamate 7 gg</th><th>Backup su Ponte</th><th>Ultimo errore</th></tr></thead><tbody>'
     +Q.app.filter(u=>u.role!=="superadmin"||u.app||u.devices.length).map(u=>{
       const d=u.devices[0]; const ls=d&&d.last_seen?Date.parse(d.last_seen):0; const old=ls&&Date.now()-ls>86400000*2;
       const ver=(d&&d.ver)||(u.app&&u.app.ver)||"";
-      return '<tr><td>'+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):'<span class="muted">mai: manca il permesso al registro?</span>'):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
-    }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata).</div>';
+      return '<tr><td>'+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):'<span class="muted">mai: manca il permesso al registro?</span>'):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.backup?'<b>'+u.backup.n.toLocaleString("it-IT")+'</b> chiamate dal '+esc(fmtD(new Date(u.backup.from).toISOString().slice(0,10)))+' · <a href="/api/admin/backup-chiamate.csv?uid='+esc(u.uid)+'" download>CSV</a>':'—')+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
+    }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata). "Backup su Ponte" = tutte le chiamate lette dal telefono, anche a numeri non in Ponte: restano qui anche se l\'SDR cancella la cronologia sul telefono. <a href="/api/admin/backup-chiamate.csv" download>Scarica tutto il backup (CSV)</a></div>';
   h+='</div>';
   // registro
-  h+='<div class="panel stack"><div class="sec-t"><h2>Registro chiamate</h2><span class="muted mini">solo chiamate a numeri presenti in Ponte</span></div>'
-    +'<div class="toolbar"><label class="mini">Dal <input type="date" id="rgF" value="'+esc(Q.from)+'" style="width:auto"></label><label class="mini">al <input type="date" id="rgT" value="'+esc(Q.to)+'" style="width:auto"></label><select id="rgU" style="width:auto"><option value="">Tutti</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(Q.uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select><select id="rgK" style="width:auto"><option value="">Tutte</option><option value="ok"'+(Q.k==="ok"?' selected':'')+'>Solo chiamate fatte (risposte, almeno 2 s)</option><option value="out"'+(Q.k==="out"?' selected':'')+'>Solo uscenti</option></select></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Registro chiamate</h2><span class="muted mini">'+(Q.tutti?'tutte le chiamate del backup, anche numeri non in Ponte':'solo chiamate a numeri presenti in Ponte')+'</span></div>'
+    +'<div class="toolbar"><label class="mini">Dal <input type="date" id="rgF" value="'+esc(Q.from)+'" style="width:auto"></label><label class="mini">al <input type="date" id="rgT" value="'+esc(Q.to)+'" style="width:auto"></label><select id="rgU" style="width:auto"><option value="">Tutti</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(Q.uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select><select id="rgK" style="width:auto"><option value="">Tutte</option><option value="ok"'+(Q.k==="ok"?' selected':'')+'>Solo chiamate fatte (risposte, almeno 2 s)</option><option value="out"'+(Q.k==="out"?' selected':'')+'>Solo uscenti</option></select><label class="mini" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="rgAll"'+(Q.tutti?' checked':'')+' style="width:auto"> Anche numeri non in Ponte</label><a class="btn mini" href="/api/admin/backup-chiamate.csv?from='+esc(Q.from)+'&to='+esc(Q.to)+(Q.uid?'&uid='+esc(Q.uid):'')+'" download>Scarica CSV del periodo</a></div>';
   if(Q.err) h+='<div class="muted">'+esc(Q.err)+'</div>';
   else if(!Q.rows) h+='<div class="muted">Carico…</div>';
   else {
@@ -3083,13 +3083,14 @@ function regHTML(){
     h+='<div class="facts">'+[...per].map(([u,p])=>'<span><b>'+esc(teamName(u))+'</b>: '+p.n+' chiamate · '+p.num.size+' fatte (numeri diversi) · '+fmtDur(p.dur)+' al telefono</span>').join("")+'</div>';
     h+=L.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Quando</th><th>SDR</th><th>Durata</th><th>Tipo</th><th>Contatto</th><th>Azienda</th><th>Numero</th></tr></thead><tbody>'
       +L.slice(0,1000).map(x=>{ const c=x.cid&&S.byId.get(x.cid), a=(x.aid&&S.az.get(x.aid))||(c&&c.aid&&S.az.get(c.aid)); const d=new Date(x.ts);
-        return '<tr><td>'+esc(d.toLocaleDateString("it-IT",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}))+'</td><td>'+esc(teamName(x.uid))+'</td><td>'+(x.dur>0?fmtDur(x.dur):'—')+'</td><td>'+esc(regTipo(x))+'</td><td>'+(c?'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a>':(x.cid?'':'<span class="muted">centralino</span>'))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':'')+'</td><td class="mini muted">…'+esc(String(x.num).slice(-4))+'</td></tr>'; }).join("")+'</tbody></table></div>'+(L.length>1000?'<div class="mini muted">Mostrate le prime 1000: restringi le date.</div>':''):'<div class="muted">Nessuna chiamata nel periodo.</div>';
+        return '<tr><td>'+esc(d.toLocaleDateString("it-IT",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}))+'</td><td>'+esc(teamName(x.uid))+'</td><td>'+(x.dur>0?fmtDur(x.dur):'—')+'</td><td>'+esc(regTipo(x))+'</td><td>'+(c?'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a>':(x.cid?'':x.inPonte===false?'<span class="muted">non in Ponte</span>':'<span class="muted">centralino</span>'))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':'')+'</td><td class="mini muted">…'+esc(String(x.num).slice(-4))+'</td></tr>'; }).join("")+'</tbody></table></div>'+(L.length>1000?'<div class="mini muted">Mostrate le prime 1000: restringi le date.</div>':''):'<div class="muted">Nessuna chiamata nel periodo.</div>';
   }
   return h+'</div>';
 }
 function wireReg(){
   const R=S.reg; const go=()=>{ R.rows=null; regLoad(); render(true); };
-  const f=$("#rgF"), t=$("#rgT"), u=$("#rgU"), k=$("#rgK");
+  const f=$("#rgF"), t=$("#rgT"), u=$("#rgU"), k=$("#rgK"), al=$("#rgAll");
+  if(al) al.addEventListener("change",()=>{ R.tutti=al.checked; go(); });
   if(f) f.addEventListener("change",()=>{ R.from=f.value||today(); if(R.to<R.from) R.to=R.from; go(); });
   if(t) t.addEventListener("change",()=>{ R.to=t.value||R.from; if(R.to<R.from) R.from=R.to; go(); });
   if(u) u.addEventListener("change",()=>{ R.uid=u.value; go(); });

@@ -79,7 +79,7 @@ final class Ponte {
 
     static boolean canRead(Context c) { return c.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED; }
 
-    /** Manda le chiamate dall'ultimo invio (con un giorno di margine: Ponte scarta i doppioni). Ritorna un messaggio di stato. */
+    /** Manda le chiamate dall'ultimo invio (con un giorno di margine: Ponte scarta i doppioni); la prima volta tutto lo storico. Ritorna un messaggio di stato. */
     static String sync(Context c) { return sync(c, "manuale"); }
 
     static synchronized String sync(Context c, String how) {
@@ -92,26 +92,36 @@ final class Ponte {
         if (token == null) return "Non collegato";
         if (!canRead(c)) return save(c, "Manca il permesso al registro chiamate");
         long since = p.getLong("since", System.currentTimeMillis() - 7L * 86400000L);
-        long from = since - 86400000L, maxTs = since;
-        JSONArray calls = new JSONArray();
+        // la prima volta con questa versione si manda tutto lo storico che c'è sul telefono (backup su Ponte)
+        boolean storico = !p.getBoolean("storicoInviato", false);
+        long from = storico ? 0L : since - 86400000L, maxTs = since;
+        int lette = 0, nuove = 0;
         String[] cols = {CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE};
-        try (Cursor cur = c.getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, CallLog.Calls.DATE + ">?",
-                new String[]{String.valueOf(from)}, CallLog.Calls.DATE + " ASC")) {
-            if (cur != null) while (cur.moveToNext() && calls.length() < 500) {
-                JSONObject x = new JSONObject();
-                x.put("n", cur.getString(0)); long t = cur.getLong(1); x.put("t", t); x.put("d", cur.getLong(2)); x.put("ty", cur.getInt(3));
-                calls.put(x); if (t > maxTs) maxTs = t;
-            }
-        } catch (Exception e) { return save(c, "Errore lettura registro: " + e.getMessage()); }
-        try {
-            JSONObject b = new JSONObject(); b.put("calls", calls); b.put("ver", App.versione(c)); b.put("android", Build.VERSION.RELEASE);
-            JSONObject r = post("/api/calllog/upload", b, token);
-            p.edit().putLong("since", maxTs).apply();
-            return save(c, "Invio " + how + " riuscito: " + r.optInt("matched") + " nuove chiamate ai contatti (" + calls.length() + " lette)");
-        } catch (PonteError e) {
-            if (e.code == 401) { p.edit().remove("token").apply(); return save(c, "Collegamento scaduto: rientra con email e password"); }
-            return save(c, "Errore: " + e.getMessage());
-        } catch (Exception e) { return save(c, "Invio non riuscito, riprovo più tardi (" + e + ")"); }
+        for (int giro = 0; giro < 60; giro++) {
+            JSONArray calls = new JSONArray(); long last = from;
+            try (Cursor cur = c.getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, CallLog.Calls.DATE + ">?",
+                    new String[]{String.valueOf(from)}, CallLog.Calls.DATE + " ASC")) {
+                if (cur != null) while (cur.moveToNext() && calls.length() < 500) {
+                    JSONObject x = new JSONObject();
+                    x.put("n", cur.getString(0)); long t = cur.getLong(1); x.put("t", t); x.put("d", cur.getLong(2)); x.put("ty", cur.getInt(3));
+                    calls.put(x); if (t > maxTs) maxTs = t; if (t > last) last = t;
+                }
+            } catch (Exception e) { return save(c, "Errore lettura registro: " + e.getMessage()); }
+            try {
+                JSONObject b = new JSONObject(); b.put("calls", calls); b.put("ver", App.versione(c)); b.put("android", Build.VERSION.RELEASE);
+                JSONObject r = post("/api/calllog/upload", b, token);
+                p.edit().putLong("since", maxTs).apply();
+                lette += calls.length(); nuove += r.optInt("matched");
+            } catch (PonteError e) {
+                if (e.code == 401) { p.edit().remove("token").apply(); return save(c, "Collegamento scaduto: rientra con email e password"); }
+                return save(c, "Errore: " + e.getMessage());
+            } catch (Exception e) { return save(c, "Invio non riuscito, riprovo più tardi (" + e + ")"); }
+            // pieno: c'è dell'altro, si continua dall'ultima chiamata letta (Ponte scarta i doppioni)
+            if (calls.length() < 500 || last <= from) break;
+            from = last - 1;
+        }
+        if (storico) p.edit().putBoolean("storicoInviato", true).apply();
+        return save(c, "Invio " + how + " riuscito: " + nuove + " nuove chiamate ai contatti (" + lette + " lette" + (storico ? ", storico completo salvato su Ponte" : "") + ")");
     }
 
     static String save(Context c, String msg) {
