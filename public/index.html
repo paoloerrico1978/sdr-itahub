@@ -2208,7 +2208,7 @@ function planRank(t){
   if(k==="richiama"&&t.cid&&isPrio(S.byId.get(t.cid))) r-=0.5;
   return r;
 }
-function taskWorked(t){ return tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,today())&&!t.fatto; }
+function taskWorked(t){ return !t.fatto&&((tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,today()))||ricSuperato(t)); }
 function dayPlan(uid){
   uid=uid||S.uid; const day=today(); const D=new Date(); const nowM=D.getHours()*60+D.getMinutes();
   const mine=[...allTasks()].filter(([id,t])=>t.by===uid&&!(!t.fatto&&t.aid&&isChiusa(t.aid))&&!(!t.fatto&&tipoOf(t)==="azienda"&&t.aid&&(azConflict(t.aid,uid,day)||{}).call)&&((!t.fatto&&t.giorno<=day)||(t.fatto&&t.fattoAt&&dayOf(t.fattoAt)===day)));
@@ -2841,7 +2841,17 @@ async function writeStato(c,ev,extra){
 }
 async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); if(!d.campagna&&d.aid){ const k=campOf(d.aid); if(k!=="generale") d.campagna=campName(k); } await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
 // nuovo esito di chiamata su un contatto: i suoi richiami aperti precedenti (anche quelli del file importato) non servono più
-async function closeOldRic(cid,keep){ for(const [id,t] of allTasks()) if(!t.fatto&&!t.daNota&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
+// richiamo superato: sul contatto (o sull'azienda, se il task non ha contatto) è arrivato un esito almeno 30 minuti dopo la nascita del task.
+// I task dalla nota nati insieme all'esito restano aperti (sono il "dopo"); quelli vecchi no (segnalazione Francesca 2026-12-11).
+const RIC_MARGINE=30*60000;
+function ricSuperato(t){
+  if(!t||t.fatto||tipoOf(t)!=="richiama") return false; const c0=Date.parse(t.creato||""); if(!c0) return false;
+  const ok=e=>e&&e.esito&&!e.imp&&Date.parse(e.at||"")>c0+RIC_MARGINE;
+  if(t.cid){ for(const [id,d] of S.statoRaw) if(d&&id.split("@")[0]===t.cid&&(d.storico||[]).some(ok)) return true; return false; }
+  if(t.aid){ for(const [id,d] of S.astatoRaw) if(d&&id.split("@")[0]===t.aid&&(d.storico||[]).some(ok)) return true; }
+  return false;
+}
+async function closeOldRic(cid,keep){ const lim=Date.now()-RIC_MARGINE; for(const [id,t] of allTasks()) if(!t.fatto&&(!t.daNota||Date.parse(t.creato||"")<lim)&&t.cid===cid&&id!==keep&&(t.tipo==="richiama"||/^imp(ric|az)_/.test(id))){ try{ await closeTask(id); }catch(e){} } }
 async function closeTask(tid){ const upd={fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null}; await S.db.collection("task").doc(tid).update(upd); const t=allTasks().get(tid); if(t){ Object.assign(t,upd); S.taskRecent.set(tid,t); } }
 async function dialSave(tid){
   if(saving) return; const D=S.dl, st=D.st[tid], t=allTasks().get(tid); if(!t) return;
@@ -2983,7 +2993,10 @@ setInterval(()=>{ try{ avvCheck(); }catch(e){ console.warn("avvisi",e); } },6000
 async function rolloverTasks(){
   const day=today(); const old=[...S.taskOpen].filter(([id,t])=>t.by===S.uid&&!t.fatto&&t.giorno&&t.giorno<day).slice(0,400);
   if(!old.length) return; let n=0;
+  let chiusi=0;
   for(const [id,t] of old){
+    // già lavorati: richiamo superato da un esito successivo, o azienda lavorata nel giorno in cui era in piano → si chiudono invece di tornare in coda
+    if(ricSuperato(t)||(tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,t.giorno))){ try{ await S.db.collection("task").doc(id).update({fatto:true,fattoAt:new Date().toISOString(),fattoDa:S.uid||null,chiusoAuto:"già lavorato"}); t.fatto=true; chiusi++; }catch(e){ console.warn("rollover",e); } continue; }
     const upd={giorno:day,ora:"",daIeri:true,giornoOrig:t.giornoOrig||t.giorno};
     try{ await S.db.collection("task").doc(id).update(upd); Object.assign(t,upd); n++; }catch(e){ console.warn("rollover",e); }
   }
