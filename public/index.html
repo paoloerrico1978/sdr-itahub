@@ -2935,9 +2935,10 @@ function renderOggi(){
 
 // ---------- Avvisi sul desktop (scelta utente 2026-12-11) ----------
 // Admin: un SDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
-// SDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, 9-13 e 14-18, con Ponte aperto (anche in un'altra scheda).
+// SDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, negli orari di lavoro (WORK_SLOTS), con Ponte aperto (anche in un'altra scheda).
 const AVV={idle:15, ritardo:5, ripeti:30};
-function avvOrario(d){ d=d||new Date(); if(!d.getDay()||d.getDay()===6||festivo(d)) return null; const m=d.getHours()*60+d.getMinutes(); for(const [a,b] of PLAN.slots){ const s0=hm2m(a), e=hm2m(b); if(m>=s0&&m<e) return {m,s0,e}; } return null; }
+const WORK_SLOTS=[["09:15","11:00"],["11:15","13:00"],["14:00","16:00"],["16:15","18:00"]]; // orari di lavoro per pause e avvisi (utente 2026-12-11)
+function avvOrario(d){ d=d||new Date(); if(!d.getDay()||d.getDay()===6||festivo(d)) return null; const m=d.getHours()*60+d.getMinutes(); for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=hm2m(b); if(m>=s0&&m<e) return {m,s0,e}; } return null; }
 function lastActivity(uid,day){ let t=0; const f=x=>{ const v=Date.parse(x||""); if(v&&dayOf(x)===day&&v>t) t=v; };
   for(const [,d] of S.statoRaw) if(d) for(const e of d.storico||[]) if(e.by===uid&&!e.imp) f(e.at);
   for(const [,d] of S.astatoRaw) if(d) for(const e of d.storico||[]) if(e.by===uid&&!e.imp) f(e.at);
@@ -2967,8 +2968,8 @@ function avvCheck(){
   }
   if(!myList(day)) return;
   const P=dayPlan(); const tot=P.done.length+P.items.length; if(!tot) return;
-  // quante attività del piano dovresti aver chiuso a quest'ora (15 l'ora negli orari del piano, contando dalle 9)
-  let mins=0; for(const [a,b] of PLAN.slots){ const s0=hm2m(a), e=hm2m(b); mins+=Math.max(0,Math.min(o.m,e)-s0); }
+  // quante attività del piano dovresti aver chiuso a quest'ora (15 l'ora negli orari di lavoro, contando dalle 9:15)
+  let mins=0; for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=hm2m(b); mins+=Math.max(0,Math.min(o.m,e)-s0); }
   const atteso=Math.min(tot,Math.floor(mins/(60/PLAN.per))); const dietro=atteso-P.done.length;
   const fissiLate=P.items.filter(x=>x.fix&&x.late).length;
   if(dietro<AVV.ritardo&&!fissiLate){ S.avv.late=0; S.avv.lateN=0; return; }
@@ -3123,8 +3124,8 @@ async function pauseLoad(){ const P=S.pz; const k=P.from+"|"+P.to; if(P.loading)
 function pauseAdmHTML(){
   const P=S.pz; if(!P.from){ P.from=today(); P.to=today(); }
   if(!P.data||P.key!==P.from+"|"+P.to||(Date.now()-(P.at||0)>120000)) setTimeout(pauseLoad,0);
-  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-13 e 14-18</span></div>';
-  h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; la pausa pranzo (13-14) non conta. Aggiornate ogni 5 minuti.</div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9:15-11, 11:15-13, 14-16, 16:15-18</span></div>';
+  h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; le pause 11-11:15, 13-14 e 16-16:15 non contano. Aggiornate ogni 5 minuti.</div>';
   h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button></div>';
   const D=P.data;
   if(!D||P.key!==P.from+"|"+P.to) return h+'<div class="muted">Caricamento…</div></div>';

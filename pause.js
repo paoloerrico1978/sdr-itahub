@@ -1,9 +1,9 @@
 // Pause degli SDR (scelta utente 2026-12-11): ogni intervallo senza attività di almeno 15 minuti negli orari di lavoro
-// (lun-ven, 9-13 e 14-18, ora di Roma) viene registrato nella tabella sdr_pause. Lo vede solo l'admin.
+// (lun-ven, 9:15-11, 11:15-13, 14-16, 16:15-18, ora di Roma) viene registrato nella tabella sdr_pause. Lo vede solo l'admin.
 // Attività = eventi su contatti/aziende (click sul numero, chiamate, esiti, note, email), task chiusi, chiamate dal telefono.
 const TZ = "Europe/Rome";
 const SOGLIA = 15;
-const SLOTS = [[9 * 60, 13 * 60], [14 * 60, 18 * 60]];
+const SLOTS = [[9 * 60 + 15, 11 * 60], [11 * 60 + 15, 13 * 60], [14 * 60, 16 * 60], [16 * 60 + 15, 18 * 60]]; // orari di lavoro (utente 2026-12-11): pause 11-11:15, 13-14, 16-16:15
 
 function romeParts(ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
@@ -22,7 +22,8 @@ function feriale(day) { const [y, m, d] = day.split("-").map(Number); const g = 
 function calcola(mins, nowMin) {
   const out = []; if (!mins.length) return out;
   const pts = mins.slice().sort((a, b) => a - b);
-  const seg = (a, b, inCorso) => { for (const [s0, e] of SLOTS) { const x = Math.max(a, s0), y = Math.min(b, e); if (y - x >= SOGLIA) out.push({ da: x, a: y, min: y - x, inCorso: !!(inCorso && y === b) }); } };
+  // minuti di lavoro tra due attività (le pause previste non contano): se sono almeno 15 è una pausa, anche a cavallo di una pausa prevista
+  const seg = (a, b, inCorso) => { let min = 0, x0 = null, y1 = null; for (const [s0, e] of SLOTS) { const x = Math.max(a, s0), y = Math.min(b, e); if (y > x) { min += y - x; if (x0 == null) x0 = x; y1 = y; } } if (min >= SOGLIA) out.push({ da: x0, a: y1, min, inCorso: !!(inCorso && y1 === b) }); };
   for (let i = 1; i < pts.length; i++) seg(pts[i - 1], pts[i], false);
   if (nowMin != null) seg(pts[pts.length - 1], nowMin, true);
   return out;
