@@ -2100,6 +2100,10 @@ function campagne(){ const c=S.config.get("campagne"); return c&&Array.isArray(c
 function momentoOf(t){ if(t.ora) return t.ora<"13:00"?"mattina":"pomeriggio"; return t.momento==="pomeriggio"?"pomeriggio":t.momento===""&&t.import?"giornata":"mattina"; }
 function myListId(day){ return day+"_"+S.uid; }
 function myList(day){ return S.uid?S.oggiAll().get(myListId(day)):null; }
+function myWorkedAids(day,uid){ uid=uid||S.uid; const out=new Set(); const ok=e=>e&&e.by===uid&&!e.imp&&e.at&&dayOf(e.at)===day;
+  for(const [id,d] of S.astatoRaw) if(d&&(d.storico||[]).some(ok)) out.add(id.split("@")[0]);
+  for(const [id,d] of S.statoRaw) if(d&&(d.storico||[]).some(ok)){ const c=S.byId.get(id.split("@")[0]); const aid=(c&&c.aid)||d.aid; if(aid) out.add(aid); }
+  return out; }
 function workedOn(aid,day){
   const a=S.az.get(aid); if(!a) return false;
   const as=S.astato.get(aid); if(as&&(as.storico||[]).some(e=>dayOf(e.at)===day)) return true;
@@ -2885,8 +2889,10 @@ function renderOggi(){
     h+='<div>'+(S.canWrite?'<button class="btn pri" id="mkList">Prepara il mio piano di oggi</button>':'<span class="muted">Accesso in sola lettura.</span>')+'</div>';
   } else {
     const done=mine.aziende.filter(a=>workedOn(a,day));
-    const pct=mine.aziende.length?done.length/mine.aziende.length*100:0;
-    h+='<div class="goal"><div class="sec-t"><span class="lbl">Aziende di oggi</span><span class="muted mini">piano creato '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+done.length+' / '+mine.aziende.length+' aziende</div><div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
+    // conta tutte le aziende che ho lavorato oggi (anche da richiami e task dei giorni prima), non solo quelle della lista
+    const mineW=myWorkedAids(day); const fuori=[...mineW].filter(a=>!mine.aziende.includes(a)).length; const tot=done.length+fuori;
+    const pct=mine.aziende.length?tot/mine.aziende.length*100:0;
+    h+='<div class="goal"><div class="sec-t"><span class="lbl">Aziende di oggi</span><span class="muted mini">piano creato '+esc(fmtDT(mine.creata))+'</span></div><div class="big">'+tot+' / '+mine.aziende.length+' aziende</div>'+(fuori?'<div class="mini muted">'+done.length+' dalla lista di oggi + '+fuori+' da richiami e task</div>':'')+'<div class="bar"><i class="c-'+(pct>=100?"demo":"int")+'" style="width:'+Math.min(100,pct)+'%"></i></div>'+(pct>=100?'<div style="color:var(--good);font-weight:600">Obiettivo raggiunto. Ottimo lavoro.</div>':'')+'</div>';
     const missing=plannedToday(day).filter(aid=>!mine.aziende.includes(aid));
     const openAz=new Set([...allTasks().values()].filter(t=>!t.fatto&&t.by===S.uid&&tipoOf(t)==="azienda").map(t=>t.aid));
     const noTask=mine.aziende.filter(aid=>!workedOn(aid,day)&&!openAz.has(aid)).length;
