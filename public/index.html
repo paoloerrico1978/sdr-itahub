@@ -2668,7 +2668,7 @@ const QK=[["ric","Richiamare"],["no","Non interessato"],["demo","Demo fissata"],
 S.qk={cid:"",mode:"",ric:"",nota:""};
 function quickBar(c,a){
   const Q=S.qk; const open=Q.cid===c.id;
-  let h='<span class="sub qk">'+QK.map(([k,l])=>'<button type="button" class="qb'+(open&&Q.mode===k?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="'+k+'">'+esc(l)+'</button>').join("")+'<button type="button" class="qb'+(open&&Q.mode==="nota"?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="nota">📝 Nota</button></span>';
+  let h='<span class="sub qk">'+QK.map(([k,l])=>'<button type="button" class="qb'+(open&&Q.mode===k?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="'+k+'">'+esc(l)+'</button>').join("")+'<button type="button" class="qb'+(open&&Q.mode==="nota"?' on':'')+'" data-qc="'+esc(c.id)+'" data-qk="nota">📝 Nota</button>'+(S.canWrite&&S.uid?'<button type="button" class="qb" data-eml="'+esc(c.id)+'" title="Segna che hai mandato un\'email (non cambia l\'esito)">✉️ Email inviata</button>':'')+'</span>';
   if(open&&Q.mode){
     h+='<span class="sub qk qform">'+(Q.mode==="ric"?'<input type="date" id="qRic" min="'+today()+'" aria-label="Giorno del richiamo"><input type="time" id="qRicT" aria-label="Ora del richiamo" title="Ora (facoltativa)">':'')+'<input type="text" id="qNota" maxlength="2000" placeholder="'+(Q.mode==="nota"?'Scrivi la nota':'Nota obbligatoria: com\'è andata?')+'"><button type="button" class="btn pri mini" id="qSave">Salva</button></span>';
   }
