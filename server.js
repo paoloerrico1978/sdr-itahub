@@ -1022,18 +1022,20 @@ async function runPrequal(aid, uid) {
   return prequal;
 }
 // Limiti pre-qualifica (scelta utente 2026-12-11): config/ai_limiti {pqGiorno: per SDR al giorno, pqMese: spesa massima del mese in $ per tutte le pre-qualifiche}
-const PQ_DEF = { pqGiorno: 20, pqMese: 60 };
+const PQ_DEF = { pqGiorno: 20, pqMese: 60, pqGiornoTot: 1 }; // pqGiornoTot: tetto di spesa al giorno per tutti (utente 2026-12-11: 1 al giorno)
 async function pqStato(user) {
   const c = Object.assign({}, PQ_DEF, (await getDoc("config", "ai_limiti")) || {});
   const D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
   const { rows: g } = await pool.query(`SELECT COUNT(*)::int n FROM ai_uso WHERE funzione='pre-qualifica' AND user_id=$1 AND ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`, [user.id]);
   const { rows: m } = await pool.query(`SELECT COALESCE(SUM(costo),0)::float c FROM ai_uso WHERE funzione='pre-qualifica' AND to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM')=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM')`);
+  const { rows: gt } = await pool.query(`SELECT COALESCE(SUM(costo),0)::float c FROM ai_uso WHERE funzione='pre-qualifica' AND ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`);
   const admin = isAdminRole(user.role);
-  return { giorno: { usati: g[0].n, limite: admin ? null : +c.pqGiorno }, mese: { spesa: Math.round(m[0].c * 100) / 100, limite: +c.pqMese }, admin };
+  return { giorno: { usati: g[0].n, limite: admin ? null : +c.pqGiorno }, oggi: { spesa: Math.round(gt[0].c * 100) / 100, limite: +c.pqGiornoTot }, mese: { spesa: Math.round(m[0].c * 100) / 100, limite: +c.pqMese }, admin };
 }
 async function pqCheck(user) {
   const st = await pqStato(user);
   if (st.mese.limite > 0 && st.mese.spesa >= st.mese.limite) throw aiErr(`Raggiunto il tetto di spesa del mese per le pre-qualifiche (${st.mese.spesa} / ${st.mese.limite} $). L'admin può alzarlo in Admin › Uso AI e crediti.`, 429);
+  if (st.oggi.limite > 0 && st.oggi.spesa >= st.oggi.limite) throw aiErr(`Raggiunto il tetto di spesa di oggi per le pre-qualifiche (${st.oggi.spesa} / ${st.oggi.limite} $). Si riparte domani.`, 429);
   if (st.giorno.limite != null && st.giorno.usati >= st.giorno.limite) throw aiErr(`Hai già fatto ${st.giorno.usati} pre-qualifiche oggi: il massimo è ${st.giorno.limite} al giorno.`, 429);
   return st;
 }

@@ -2179,7 +2179,8 @@ function goalsSummary(){
   if(!lists.length) return '<div class="panel"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa · nessuna lista ancora creata</span></div></div>';
   resolveNames(lists.map(l=>l.uid));
   let h='<div class="panel stack"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa</span></div><div class="rows">';
-  for(const l of lists){ const done=l.aziende.filter(a=>workedOn(a,day)).length; const tot=l.aziende.length||1; h+='<div class="row"><span>'+esc(whoFull(l.uid))+'</span><div class="bar"><i class="c-'+(done>=l.aziende.length?"demo":"int")+'" style="width:'+Math.min(100,done/tot*100)+'%"></i></div><span class="n">'+done+'/'+l.aziende.length+'</span></div>'; }
+  // aziende lavorate oggi da quell'SDR (anche da richiami e task), lette dai suoi eventi: vale anche per l'admin che guarda
+  for(const l of lists){ const done=myWorkedAids(day,l.uid).size; const tot=l.aziende.length||1; h+='<div class="row"><span>'+esc(whoFull(l.uid))+'</span><div class="bar"><i class="c-'+(done>=l.aziende.length?"demo":"int")+'" style="width:'+Math.min(100,done/tot*100)+'%"></i></div><span class="n">'+done+'/'+l.aziende.length+'</span></div>'; }
   return h+'</div></div>';
 }
 
@@ -2312,10 +2313,10 @@ function planPanel(uid){
   let h='<div class="panel stack"><div class="toolbar"><h2>'+(me?'Il mio piano di oggi':'Piano di '+esc(teamName(uid)))+'</h2><span class="muted mini">'+PLAN.per+' chiamate l\'ora · '+nDone+' fatte · '+nOpen+' da fare</span>'+(nOpen&&me?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare</a>':'')+'</div>';
   if(!nOpen&&!nDone) return h+'<div class="muted">'+(me?'Nessuna chiamata in programma. Prepara il piano qui sopra.':'Nessuna chiamata in programma oggi.')+'</div></div>';
   if(me&&need>0&&S.canWrite&&P.cap>0) h+='<div class="banner">Per stare a '+PLAN.per+' chiamate l\'ora fino alle '+PLAN.slots[1][1]+' ne mancano '+need+'. <button class="btn mini" id="fillPlan">Aggiungi '+need+' aziende</button></div>';
-  { const L=S.pqLim, resto=L&&L.giorno&&L.giorno.limite!=null?Math.max(0,L.giorno.limite-L.giorno.usati):25, tetto=L&&L.mese&&L.mese.limite>0&&L.mese.spesa>=L.mese.limite;
+  { const L=S.pqLim, resto=L&&L.giorno&&L.giorno.limite!=null?Math.max(0,L.giorno.limite-L.giorno.usati):25, tetto=L&&((L.mese&&L.mese.limite>0&&L.mese.spesa>=L.mese.limite)||(L.oggi&&L.oggi.limite>0&&L.oggi.spesa>=L.oggi.limite));
     const all=[...new Set(P.items.map(x=>x.t.aid).filter(a=>a&&S.az.has(a)&&!pqOf(a)))], miss=all.slice(0,Math.min(25,resto));
     if(S.pqRun) h+='<div class="banner">✨ Sto preparando le pre-qualifiche: '+S.pqRun.n+' di '+S.pqRun.tot+'. Puoi continuare a lavorare.</div>';
-    else if(all.length&&S.pqOn&&S.canWrite) h+='<div class="banner">✨ '+all.length+' aziende del piano non hanno la pre-qualifica AI. '+(tetto?'<span class="muted">Tetto di spesa del mese raggiunto.</span>':!miss.length?'<span class="muted">Hai usato le '+(L.giorno.limite)+' pre-qualifiche di oggi.</span>':'<button class="btn mini" id="pqPlan" data-aids="'+esc(JSON.stringify(miss))+'">Preparane '+miss.length+'</button>'+(L&&L.giorno&&L.giorno.limite!=null?' <span class="mini muted">oggi '+L.giorno.usati+' di '+L.giorno.limite+'</span>':''))+'</div>'; }
+    else if(all.length&&S.pqOn&&S.canWrite) h+='<div class="banner">✨ '+all.length+' aziende del piano non hanno la pre-qualifica AI. '+(tetto?'<span class="muted">Tetto di spesa delle pre-qualifiche raggiunto: si riparte '+(L.oggi&&L.oggi.limite>0&&L.oggi.spesa>=L.oggi.limite?'domani':'il mese prossimo')+'.</span>':!miss.length?'<span class="muted">Hai usato le '+(L.giorno.limite)+' pre-qualifiche di oggi.</span>':'<button class="btn mini" id="pqPlan" data-aids="'+esc(JSON.stringify(miss))+'">Preparane '+miss.length+'</button>'+(L&&L.giorno&&L.giorno.limite!=null?' <span class="mini muted">oggi '+L.giorno.usati+' di '+L.giorno.limite+'</span>':''))+'</div>'; }
   if(over) h+='<div class="banner">'+over+' chiamate non stanno nella giornata: restano in coda in fondo.</div>';
   { // regola dei 5 giorni lavorativi: aziende rimandate perché un collega le ha chiamate, e conflitti con i piani dei colleghi
     const rinv=[...new Set([...allTasks().values()].filter(t=>t.by===uid&&!t.fatto&&tipoOf(t)==="azienda"&&t.aid&&t.giorno<=day&&(azConflict(t.aid,uid,day)||{}).call).map(t=>t.aid))];
@@ -3210,8 +3211,8 @@ function aiUsoHTML(){
   const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), eu=n=>"€ "+Number(n||0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
   { const L=S.config.get("ai_limiti")||{}, pq=(D.funzioni||[]).find(r=>r.k==="pre-qualifica")||{n:0,costo:0};
     h+='<div class="panel stack"><div class="sec-t"><h2>✨ Limiti pre-qualifica AI</h2><span class="muted mini">ogni pre-qualifica cerca sul web e costa circa 0,06 $</span></div>'
-      +'<div class="adm-row"><label class="lbl">Al giorno per SDR <input type="number" min="0" step="1" id="pqG" value="'+esc(L.pqGiorno!=null?L.pqGiorno:20)+'" style="width:90px"></label><label class="lbl">Tetto di spesa del mese ($, tutti) <input type="number" min="0" step="1" id="pqM" value="'+esc(L.pqMese!=null?L.pqMese:60)+'" style="width:90px"></label><button class="btn pri" id="pqSave">Salva limiti</button></div>'
-      +'<div class="mini muted">Nel mese scelto: '+pq.n+' pre-qualifiche, '+$$(pq.costo)+'. Al tetto del mese si fermano per tutti (0 = nessun tetto); il limite al giorno non vale per gli admin.</div></div>'; }
+      +'<div class="adm-row"><label class="lbl">Al giorno per SDR <input type="number" min="0" step="1" id="pqG" value="'+esc(L.pqGiorno!=null?L.pqGiorno:20)+'" style="width:90px"></label><label class="lbl">Tetto di spesa al giorno ($, tutti) <input type="number" min="0" step="0.1" id="pqD" value="'+esc(L.pqGiornoTot!=null?L.pqGiornoTot:1)+'" style="width:90px"></label><label class="lbl">Tetto di spesa del mese ($, tutti) <input type="number" min="0" step="1" id="pqM" value="'+esc(L.pqMese!=null?L.pqMese:60)+'" style="width:90px"></label><button class="btn pri" id="pqSave">Salva limiti</button></div>'
+      +'<div class="mini muted">Nel mese scelto: '+pq.n+' pre-qualifiche, '+$$(pq.costo)+'. Al tetto del giorno o del mese si fermano per tutti, admin compresi (0 = nessun tetto). OpenRouter fattura in dollari; il limite al giorno non vale per gli admin.</div></div>'; }
   { const c=S.config.get("budget")||{}, per=c.per||{}, B=D.budget||[], cur=D.mese===today().slice(0,7);
     const cell=(u,k,sv)=>{ const x=u[sv]; const v=(per["u"+u.uid]||{})[k]; const fin=x.usati>=x.limite;
       return '<td><b'+(fin?' style="color:var(--danger,#c0392b)"':'')+'>'+Math.round(x.usati)+'</b> / <input type="number" min="0" step="1" data-bdg="'+u.uid+'" data-bk="'+k+'" value="'+(v!=null&&v!==""?esc(v):"")+'" placeholder="'+(c[k]!=null&&c[k]!==""?esc(c[k]):100)+'" style="width:80px"></td>'; };
@@ -3243,7 +3244,7 @@ function aiUsoHTML(){
 }
 function wireAiUso(){ const m=$("#aiuM"); if(m) m.addEventListener("change",()=>{ S.aiu.data=null; aiUsoLoad(m.value); render(true); });
   const ps=$("#pqSave"); if(ps) ps.addEventListener("click",async()=>{ const g=Math.max(0,Math.round(+$("#pqG").value||0)), mm=Math.max(0,Math.round(+$("#pqM").value||0)); ps.disabled=true;
-    try{ const doc={pqGiorno:g,pqMese:mm}; await S.db.collection("config").doc("ai_limiti").set(doc); S.config.set("ai_limiti",doc); toast("Limiti salvati"); render(true); }catch(e){ ps.disabled=false; failSave(e); } });
+    try{ const doc={pqGiorno:g,pqMese:mm,pqGiornoTot:Math.max(0,Math.round((+$("#pqD").value||0)*100)/100)}; await S.db.collection("config").doc("ai_limiti").set(doc); S.config.set("ai_limiti",doc); toast("Limiti salvati"); render(true); }catch(e){ ps.disabled=false; failSave(e); } });
   const sb=$("#bdgSave"); if(sb) sb.addEventListener("click",async()=>{
     const num=v=>{ v=String(v||"").trim(); return v===""?null:Math.max(0,Math.round(+v)||0); };
     const doc={arr:num($("#bdgArr").value)??100, apollo:num($("#bdgApo").value)??100, per:{}};
