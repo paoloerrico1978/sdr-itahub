@@ -95,6 +95,81 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const out = []; for (const r of rows) { try { out.push(await collegaNoShow(r.id, r.data, prova)); } catch (e) { out.push({ tid: r.id, errore: e.message }); } }
     res.json({ prova, n: out.length, out });
   }));
+  // Import una tantum di contatti già lavorati (es. file HubSpot "da rifissare"): azienda + contatto (senza doppioni),
+  // assegnati a uid sulla campagna, nota con lo storico e task di richiamo nel giorno indicato. prova=1: non scrive.
+  app.post("/api/bridge/import-recuperi", auth, wrap(async (req, res) => {
+    const prova = req.query.prova === "1"; const b = req.body || {};
+    const uid = String(b.uid || ""); const righe = Array.isArray(b.righe) ? b.righe.slice(0, 1000) : [];
+    if (!/^u\d+$/.test(uid) || !righe.length) return res.status(400).json({ error: "uid e righe obbligatori" });
+    const fonte = String(b.fonte || "hubspot").slice(0, 30), tag = String(b.tag || "hs").replace(/[^a-z0-9]/gi, "").slice(0, 10) || "hs";
+    const slug = n => String(n || "Generale").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "generale";
+    const dom = w => String(w || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+    const k9 = t => String(t || "").replace(/\D/g, "").slice(-9);
+    const now = new Date().toISOString();
+    if (!prova) {
+      const bk = "docs_backup_import_" + tag + "_" + now.slice(0, 10).replace(/-/g, "");
+      await pool.query("CREATE TABLE IF NOT EXISTS " + bk + " AS SELECT * FROM docs WHERE false");
+      await pool.query("INSERT INTO " + bk + " SELECT * FROM docs WHERE col IN ('contatti','aziende','assegna','stato','task') AND NOT deleted");
+    }
+    const out = [];
+    for (const r of righe) {
+      try {
+        const all = await allContacts();
+        const em = String(r.email || "").trim().toLowerCase(), cell = String(r.cell || "").trim(), fisso = String(r.tel || "").trim();
+        const campagna = String(r.campagna || "Generale").slice(0, 60), camp = slug(campagna) + ":" + uid;
+        // stesso contatto già in Ponte (email o cellulare), anche sotto un'altra azienda: si usa la sua azienda
+        let hit = (em && all.find(x => String(x.em || "").toLowerCase() === em)) || (k9(cell).length === 9 && all.find(x => !x.fissoAz && k9(x.tel) === k9(cell))) || null;
+        const d = dom(r.sito);
+        let az = hit ? all.find(x => x.aid === hit.aid) : all.find(x => (String(x.az || "").trim().toLowerCase() === String(r.azienda || "").trim().toLowerCase()) || (d && dom(x.web) === d));
+        const nomeAz = az ? az.az : String(r.azienda || "").trim(); const web = az ? (az.web || r.sito) : r.sito;
+        const o = { riga: r.riga, azienda: nomeAz, contatto: r.contatto || em, aziendaEsiste: !!az, contattoEsiste: !!hit, aid: az ? az.aid : null, cid: hit ? hit.id : null };
+        if (o.aid) { const { rows: tk } = await pool.query("SELECT id,data->>'tipo' t,data->>'by' b FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true'", [o.aid]); if (tk.length) o.taskAperti = tk.map(t => t.id + " (" + (t.t || "") + "," + t.b + ")").slice(0, 4); }
+        if (prova) { out.push(o); continue; }
+        const persona = { nome: hit ? [hit.n, hit.c].filter(Boolean).join(" ") : (r.contatto || ""), email: hit ? hit.em : em, tel: cell, ruolo: r.ruolo || "" };
+        if (hit && !hit.n && !hit.c && !hit.em) persona.nome = r.contatto || "";
+        const z = await ensureAzContatto({ nome: nomeAz, web, persona, uid, campagna, by: uid, fonte });
+        if (!z) { o.errore = "azienda non creata"; out.push(o); continue; }
+        o.aid = z.aid; o.cid = z.cid || (hit && hit.id) || null; o.nuovaAz = z.nuovaAz;
+        // completa i campi vuoti del contatto
+        if (o.cid) {
+          const { rows: bl } = await pool.query("SELECT id,data FROM docs WHERE col='contatti' AND NOT deleted AND data->'items' @> $1::jsonb", [JSON.stringify([{ id: o.cid }])]);
+          if (bl[0]) { const it = bl[0].data.items.find(x => x.id === o.cid); let ch = false;
+            if (it && !it.tel && cell) { it.tel = cell; ch = true; } if (it && !it.em && em) { it.em = em; ch = true; }
+            if (it && !it.n && !it.c && r.contatto) { const p = String(r.contatto).trim().split(/\s+/); it.n = p[0]; it.c = p.slice(1).join(" "); ch = true; }
+            if (ch) { await putDoc("contatti", bl[0].id, Object.assign({}, bl[0].data, { items: bl[0].data.items })); o.completato = true; } }
+        }
+        // fisso dell'azienda se manca
+        if (fisso && k9(fisso) !== k9(cell)) {
+          const { rows: ar } = await pool.query("SELECT data FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [z.aid]);
+          const a = ar[0] ? ar[0].data : {}; if (!a.fisso) { await putDoc("aziende", z.aid, Object.assign({}, a, { fisso: fisso.slice(0, 40) })); o.fisso = true; }
+        }
+        // nota con lo storico (una sola volta)
+        if (o.cid && r.nota) {
+          const sid = o.cid + "@" + camp;
+          const { rows: sr } = await pool.query("SELECT data FROM docs WHERE col='stato' AND id=$1 AND NOT deleted", [sid]);
+          const prev = sr[0] ? sr[0].data : {}; const storico = (prev.storico || []).slice();
+          if (!storico.some(e => e.imp && e.src === tag)) {
+            storico.push({ at: now, by: uid, tipo: "nota", imp: true, src: tag, nota: String(r.nota).slice(0, 12000) });
+            await putDoc("stato", sid, Object.assign({ cid: o.cid, aid: z.aid, camp, bucket: (parseInt(String(o.cid).replace(/\D/g, ""), 10) || 0) % 4, esito: "", tentativi: 0, ultimo: "", by: null, richiamo: "", noCamp: {}, soppresso: false }, prev, { storico }));
+            o.nota = true;
+          }
+        }
+        // task di richiamo per rifissare la demo
+        if (r.giorno && /^\d{4}-\d{2}-\d{2}$/.test(r.giorno)) {
+          const tid = tag + "rec_" + (o.cid || z.aid) + "_" + r.giorno.replace(/-/g, "");
+          const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
+          if (!ex[0]) {
+            const nomeC = r.contatto || em || "contatto";
+            await putDoc("task", tid, { tipo: "richiama", testo: ("Rifissare la demo · " + nomeC + " · " + nomeAz).slice(0, 300), nota: String(r.nota || "").slice(0, 1000), giorno: r.giorno, ora: "", momento: "mattina", campagna: slug(campagna) === "generale" ? "" : campagna, fatto: false, by: uid, assegnatoDa: "import", creato: now, aid: z.aid, cid: o.cid, noAttio: true, import: true, src: tag });
+            o.task = tid;
+          }
+        }
+        out.push(o);
+      } catch (e) { out.push({ riga: r.riga, azienda: r.azienda, errore: e.message }); }
+    }
+    const n = k => out.filter(x => x[k]).length;
+    res.json({ prova, righe: out.length, aziendeEsistenti: n("aziendaEsiste"), contattiEsistenti: n("contattoEsiste"), nuoveAziende: n("nuovaAz"), note: n("nota"), task: n("task"), fissi: n("fisso"), completati: n("completato"), errori: out.filter(x => x.errore), out });
+  }));
   async function saveLink(kind, id, attioId) { if (!id || !attioId) return; await pool.query("INSERT INTO attio_links(kind,local_id,attio_id) VALUES($1,$2,$3) ON CONFLICT (kind,local_id) DO UPDATE SET attio_id=EXCLUDED.attio_id", [kind, id, attioId]); }
 
   async function companyRef(aid, byAid) {
