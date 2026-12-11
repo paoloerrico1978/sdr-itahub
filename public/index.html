@@ -2882,6 +2882,7 @@ function renderOggi(){
   let h='<div class="stack"><div><h1>Oggi</h1><div class="muted">'+esc(new Date().toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}))+'</div></div>';
   let instOff=false; try{ instOff=localStorage.getItem("ponteInstOff")==="1"; }catch(e){}
   if(!STANDALONE&&!instOff&&!matchMedia("(max-width:640px)").matches) h+='<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><img src="/icon-192.png" width="28" height="28" alt="" style="border-radius:7px"><span>Installa Ponte come app sul computer e sul telefono.</span><a class="btn mini pri" href="#installa">⬇ Come installarla</a><button class="btn mini" id="instOff">Non ora</button></div>';
+  h+=avvBanner();
   // obiettivo e preparazione del piano
   h+='<div class="panel stack">';
   if(!mine){
@@ -2925,6 +2926,51 @@ function renderOggi(){
   const oq=$("#oggiQ"); if(oq){ oq.addEventListener("input",()=>{ S.oggiQ=oq.value; oggiFilter(); }); oggiFilter(); }
   wireTasks(null);
 }
+
+// ---------- Avvisi sul desktop (scelta utente 2026-12-11) ----------
+// Admin: un SDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
+// SDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, 9-13 e 14-18, con Ponte aperto (anche in un'altra scheda).
+const AVV={idle:15, ritardo:5, ripeti:30};
+function avvOrario(d){ d=d||new Date(); if(!d.getDay()||d.getDay()===6||festivo(d)) return null; const m=d.getHours()*60+d.getMinutes(); for(const [a,b] of PLAN.slots){ const s0=hm2m(a), e=hm2m(b); if(m>=s0&&m<e) return {m,s0,e}; } return null; }
+function lastActivity(uid,day){ let t=0; const f=x=>{ const v=Date.parse(x||""); if(v&&dayOf(x)===day&&v>t) t=v; };
+  for(const [,d] of S.statoRaw) if(d) for(const e of d.storico||[]) if(e.by===uid&&!e.imp) f(e.at);
+  for(const [,d] of S.astatoRaw) if(d) for(const e of d.storico||[]) if(e.by===uid&&!e.imp) f(e.at);
+  for(const [,t0] of allTasks()) if(t0.fatto&&(t0.fattoDa===uid||t0.by===uid)) f(t0.fattoAt);
+  for(const x of telAll()) if(x.by===uid) f(x.at);
+  return t; }
+function deskNotify(title,body,tag,href){
+  toast(title+" · "+body);
+  try{ if(!("Notification" in window)||Notification.permission!=="granted") return;
+    const n=new Notification(title,{body,tag,icon:"/icon-192.png",requireInteraction:false}); n.onclick=()=>{ window.focus(); if(href) location.hash=href; n.close(); }; }catch(e){}
+}
+function avvBanner(){ if(IS_MOBILE||!("Notification" in window)||Notification.permission!=="default") return ""; return '<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🔔 <span>'+(S.isOwner?'Attiva gli avvisi sul desktop: ti avvisiamo quando un SDR è fermo da '+AVV.idle+' minuti.':'Attiva gli avvisi sul desktop: ti avvisiamo se sei indietro sul piano di oggi.')+'</span><button type="button" class="btn mini pri" id="avvOn">Attiva avvisi</button></div>'; }
+document.addEventListener("click",e=>{ if(!(e.target&&e.target.id==="avvOn")) return; try{ Notification.requestPermission().then(p=>{ toast(p==="granted"?"🔔 Avvisi attivi":"Avvisi non attivati: puoi abilitarli dal lucchetto accanto all'indirizzo"); render(true); }); }catch(x){} });
+S.avv={idle:{}, late:0, lateN:0};
+function avvCheck(){
+  if(!S.loaded||!S.uid||S.realOwner) return; const now=new Date(), o=avvOrario(now); if(!o) return; const day=today(), T=now.getTime();
+  const startSlot=new Date(now); startSlot.setHours(Math.floor(o.s0/60),o.s0%60,0,0);
+  if(S.isOwner){
+    for(const t of (S.team||[]).filter(t=>t.active&&t.role==="sdr")){
+      const last=lastActivity(t.id,day); if(!last) continue; // non ha ancora iniziato oggi (o è in ferie): niente avviso
+      const ref=Math.max(last,startSlot.getTime()); const idle=Math.floor((T-ref)/60000); const st=S.avv.idle[t.id]||(S.avv.idle[t.id]={});
+      if(idle<AVV.idle){ st.at=0; continue; }
+      if(st.at&&T-st.at<AVV.ripeti*60000) continue; st.at=T;
+      deskNotify("⏸ "+teamName(t.id)+" è ferma da "+idle+" minuti","Ultima attività alle "+new Date(last).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}),"idle-"+t.id,"#oggi");
+    }
+    return;
+  }
+  if(!myList(day)) return;
+  const P=dayPlan(); const tot=P.done.length+P.items.length; if(!tot) return;
+  // quante attività del piano dovresti aver chiuso a quest'ora (15 l'ora negli orari del piano, contando dalle 9)
+  let mins=0; for(const [a,b] of PLAN.slots){ const s0=hm2m(a), e=hm2m(b); mins+=Math.max(0,Math.min(o.m,e)-s0); }
+  const atteso=Math.min(tot,Math.floor(mins/(60/PLAN.per))); const dietro=atteso-P.done.length;
+  const fissiLate=P.items.filter(x=>x.fix&&x.late).length;
+  if(dietro<AVV.ritardo&&!fissiLate){ S.avv.late=0; S.avv.lateN=0; return; }
+  if(S.avv.late&&T-S.avv.late<AVV.ripeti*60000&&dietro<S.avv.lateN+AVV.ritardo) return;
+  S.avv.late=T; S.avv.lateN=dietro;
+  deskNotify("⏰ Sei indietro sul piano di oggi",(dietro>=AVV.ritardo?"Ne hai chiuse "+P.done.length+", a quest'ora sarebbero "+atteso+".":"")+(fissiLate?" "+fissiLate+(fissiLate===1?" task con orario è passato":" task con orario sono passati")+".":""),"plan-late","#oggi");
+}
+setInterval(()=>{ try{ avvCheck(); }catch(e){ console.warn("avvisi",e); } },60000);
 
 // ---------- Rimessa in gioco: task e chiamate non fatte nei giorni scorsi passano a oggi ----------
 async function rolloverTasks(){
@@ -3063,7 +3109,38 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["soppressi","Numeri soppressi","La blacklist dei numeri di telefono, con chi li ha soppressi e perché"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["pause","Pause degli SDR","Ogni pausa senza attività di almeno 15 minuti negli orari di lavoro, per SDR e giorno"],["soppressi","Numeri soppressi","La blacklist dei numeri di telefono, con chi li ha soppressi e perché"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+// ---------- Pause degli SDR (scelta utente 2026-12-11): calcolate dal server ogni 5 minuti, solo admin ----------
+S.pz={from:"",to:"",data:null,loading:false,key:""};
+async function pauseLoad(){ const P=S.pz; const k=P.from+"|"+P.to; if(P.loading) return; P.loading=true;
+  try{ P.data=await CRM.api("GET","/api/admin/pause?from="+encodeURIComponent(P.from)+"&to="+encodeURIComponent(P.to)); P.key=k; P.at=Date.now(); }catch(e){ P.data={error:e.message}; } finally{ P.loading=false; } render(true); }
+function pauseAdmHTML(){
+  const P=S.pz; if(!P.from){ P.from=today(); P.to=today(); }
+  if(!P.data||P.key!==P.from+"|"+P.to||(Date.now()-(P.at||0)>120000)) setTimeout(pauseLoad,0);
+  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-13 e 14-18</span></div>';
+  h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; la pausa pranzo (13-14) non conta. Aggiornate ogni 5 minuti.</div>';
+  h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button></div>';
+  const D=P.data;
+  if(!D||P.key!==P.from+"|"+P.to) return h+'<div class="muted">Caricamento…</div></div>';
+  if(D.error) return h+'<div class="banner warn">'+esc(D.error)+'</div></div>';
+  const by=new Map(); for(const r of D.rows){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:r.prima,P:[]}); if(r.da>=0) by.get(k).P.push(r); }
+  if(!by.size) return h+'<div class="muted">Nessuna attività degli SDR in questo periodo.</div></div>';
+  resolveNames([...by.values()].map(x=>x.uid));
+  const tot=new Map(); for(const x of by.values()){ const t=tot.get(x.uid)||{n:0,min:0}; t.n+=x.P.length; t.min+=x.P.reduce((a,p)=>a+p.min,0); tot.set(x.uid,t); }
+  if(P.from!==P.to) h+='<div class="facts">'+[...tot].map(([u,t])=>'<span><b>'+esc(teamName(u))+'</b> '+t.n+' pause · '+t.min+' min</span>').join("")+'</div>';
+  let lastDay="";
+  for(const x of [...by.values()].sort((a,b)=>b.day.localeCompare(a.day)||teamName(a.uid).localeCompare(teamName(b.uid),"it"))){
+    if(x.day!==lastDay){ h+='<h3 style="margin:8px 0 0">'+esc(fmtD(x.day))+'</h3>'; lastDay=x.day; }
+    const min=x.P.reduce((a,p)=>a+p.min,0);
+    h+='<div class="item" style="grid-template-columns:1fr auto"><span><span class="nm">'+esc(teamName(x.uid))+'</span> <span class="muted mini">prima attività '+(x.prima!=null?m2hm(x.prima):'—')+'</span><span class="sub" style="display:block">'+(x.P.length?x.P.map(p=>'<span class="pill'+(p.in_corso?' warn':'')+'" style="margin:2px 4px 2px 0;display:inline-block">'+m2hm(p.da)+' → '+(p.in_corso?'adesso':m2hm(p.a))+' · '+p.min+' min</span>').join(""):'<span class="muted">nessuna pausa oltre 15 minuti 👍</span>')+'</span></span><span class="rt"><b>'+x.P.length+'</b> pause<br><span class="mini muted">'+min+' min</span></span></div>';
+  }
+  return h+'</div>';
+}
+function wirePauseAdm(){ const P=S.pz; const f=$("#pzFrom"), t=$("#pzTo");
+  if(f) f.addEventListener("change",()=>{ P.from=f.value||today(); if(P.to<P.from) P.to=P.from; render(true); });
+  if(t) t.addEventListener("change",()=>{ P.to=t.value||P.from; if(P.to<P.from) P.from=P.to; render(true); });
+  const o=$("#pzOggi"); if(o) o.addEventListener("click",()=>{ P.from=P.to=today(); render(true); });
+  const w=$("#pzSett"); if(w) w.addEventListener("click",()=>{ P.to=today(); P.from=ymd(new Date(Date.now()-6*864e5)); render(true); }); }
 function blAdmHTML(){
   const all=[...(S.black||new Map()).entries()].map(([k,d])=>Object.assign({k},d)).sort((a,b)=>String(b.toltoAt||b.at||"").localeCompare(String(a.toltoAt||a.at||"")));
   resolveNames(all.flatMap(d=>[d.by,d.toltoDa]));
@@ -3095,6 +3172,7 @@ function renderAdmin(sub){
   if(sub==="obiettivi"){ h+=goalAdmHTML()+adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); wireGoalAdm(); return; }
   if(sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
+  if(sub==="pause"){ h+=pauseAdmHTML()+'</div>'; app.innerHTML=h; wirePauseAdm(); return; }
   if(sub==="soppressi"){ if(document.activeElement&&document.activeElement.id==="blkQ") return; h+=blAdmHTML()+'</div>'; app.innerHTML=h; const q=$("#blkQ"); if(q) q.addEventListener("input",()=>{ S.blkQ=q.value; const pos=q.selectionStart; q.blur(); render(true); const n=$("#blkQ"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } }); return; }
   if(sub==="script"){ if($("#scrForm")&&S.scrEd&&!S.scrRedraw) return; S.scrRedraw=false; h+=scriptAdmHTML()+'</div>'; app.innerHTML=h; wireScriptAdm(); return; }
   if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }
