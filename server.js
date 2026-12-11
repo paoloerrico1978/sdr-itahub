@@ -1021,8 +1021,25 @@ async function runPrequal(aid, uid) {
     [aid, JSON.stringify({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, prequal })]);
   return prequal;
 }
+// Limiti pre-qualifica (scelta utente 2026-12-11): config/ai_limiti {pqGiorno: per SDR al giorno, pqMese: spesa massima del mese in $ per tutte le pre-qualifiche}
+const PQ_DEF = { pqGiorno: 20, pqMese: 60 };
+async function pqStato(user) {
+  const c = Object.assign({}, PQ_DEF, (await getDoc("config", "ai_limiti")) || {});
+  const D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
+  const { rows: g } = await pool.query(`SELECT COUNT(*)::int n FROM ai_uso WHERE funzione='pre-qualifica' AND user_id=$1 AND ${D}=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')`, [user.id]);
+  const { rows: m } = await pool.query(`SELECT COALESCE(SUM(costo),0)::float c FROM ai_uso WHERE funzione='pre-qualifica' AND to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM')=to_char(now() AT TIME ZONE 'Europe/Rome','YYYY-MM')`);
+  const admin = isAdminRole(user.role);
+  return { giorno: { usati: g[0].n, limite: admin ? null : +c.pqGiorno }, mese: { spesa: Math.round(m[0].c * 100) / 100, limite: +c.pqMese }, admin };
+}
+async function pqCheck(user) {
+  const st = await pqStato(user);
+  if (st.mese.limite > 0 && st.mese.spesa >= st.mese.limite) throw aiErr(`Raggiunto il tetto di spesa del mese per le pre-qualifiche (${st.mese.spesa} / ${st.mese.limite} $). L'admin può alzarlo in Admin › Uso AI e crediti.`, 429);
+  if (st.giorno.limite != null && st.giorno.usati >= st.giorno.limite) throw aiErr(`Hai già fatto ${st.giorno.usati} pre-qualifiche oggi: il massimo è ${st.giorno.limite} al giorno.`, 429);
+  return st;
+}
 app.post("/api/aziende/:aid/prequal", needUser, wrap(async (req, res) => {
   const aid = String(req.params.aid || ""); if (!/^[A-Za-z0-9_\-.]{1,80}$/.test(aid)) return res.status(400).json({ error: "Azienda non valida" });
+  try { await pqCheck(req.user); } catch (e) { return res.status(e.status || 429).json({ error: e.message }); }
   if (prequalBusy.has(aid)) return res.status(409).json({ error: "Pre-qualifica già in preparazione" });
   prequalBusy.add(aid);
   try { res.json({ ok: true, prequal: await runPrequal(aid, "u" + req.user.id) }); }
@@ -1033,7 +1050,7 @@ app.post("/api/aziende/:aid/prequal", needUser, wrap(async (req, res) => {
   }
   finally { prequalBusy.delete(aid); }
 }));
-app.get("/api/prequal/stato", needUser, (req, res) => res.json({ attiva: !!aiProvider(), arricchitore: !!process.env.TARGETMAIL_API_KEY }));
+app.get("/api/prequal/stato", needUser, wrap(async (req, res) => res.json({ attiva: !!aiProvider(), arricchitore: !!process.env.TARGETMAIL_API_KEY, limiti: await pqStato(req.user).catch(() => null) })));
 
 // ---------- TargetMail (API a consumo: si paga a chiamata) ----------
 // Chiave in TARGETMAIL_API_KEY. Documentati: GET /v1/enrich?vat_number=IT... (Bearer). Ricerca per ragione sociale e comune: /v1/search.
