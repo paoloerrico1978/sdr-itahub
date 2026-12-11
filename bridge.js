@@ -466,6 +466,16 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       try { push = (await pool.query("SELECT user_id,label,created_at,last_ok,left(endpoint,40) ep FROM push_subs ORDER BY user_id")).rows; pc = (await pool.query("SELECT user_id,at,data->>'tel' IS NOT NULL ok FROM phone_calls ORDER BY at DESC LIMIT 10")).rows; } catch (e) {}
       return res.json({ devices: dv, app: ap, ultimi7gg: cl, errori: cr, push, ultimeChiamatePc: pc });
     }
+    // ?coda=1: invii ad Attio degli ultimi giorni per tipo e stato, e gli esiti "Demo fissata" dei contatti con il loro invio
+    if (req.query.coda) {
+      const gg = Math.min(60, parseInt(req.query.coda, 10) || 7);
+      const { rows: k } = await pool.query("SELECT kind,status,count(*)::int n FROM attio_queue WHERE created_at > now() - ($1 || ' days')::interval GROUP BY 1,2 ORDER BY 1,2", [String(gg)]);
+      const { rows: dm } = await pool.query("SELECT id,status,last_error,created_at,done_at,payload->>'cid' cid,payload->'ev'->>'esito' esito,payload->'ev'->>'tipo' tipo,length(COALESCE(payload->'ev'->>'nota','')) nota_len,payload->'user'->>'name' sdr FROM attio_queue WHERE kind='contact_event' AND payload->'ev'->>'esito' IN ('demo','app') AND created_at > now() - ($1 || ' days')::interval ORDER BY id DESC LIMIT 50", [String(gg)]);
+      for (const r of dm) { r.person = await link("person", r.cid); }
+      const { rows: ev } = await pool.query("SELECT id,data FROM docs WHERE col='stato' AND NOT deleted AND data->'storico' @> '[{\"esito\":\"demo\"}]'::jsonb");
+      const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
+      return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
+    }
     // ?demos=1: tutte le demo con chi le ha prese e da dove viene l'attribuzione
     if (req.query.demos) {
       const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted ORDER BY data->>'creata' DESC");
