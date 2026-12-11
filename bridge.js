@@ -105,6 +105,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const slug = n => String(n || "Generale").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "generale";
     const dom = w => String(w || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
     const k9 = t => String(t || "").replace(/\D/g, "").slice(-9);
+    const nn = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(s\.?r\.?l\.?s?|s\.?p\.?a\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|spa|srl|snc|sas|unipersonale|societa|group|italia)\b/g, "").replace(/[^a-z0-9]/g, "");
     const now = new Date().toISOString();
     if (!prova) {
       const bk = "docs_backup_import_" + tag + "_" + now.slice(0, 10).replace(/-/g, "");
@@ -120,10 +121,10 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
         // stesso contatto già in Ponte (email o cellulare), anche sotto un'altra azienda: si usa la sua azienda
         let hit = (em && all.find(x => String(x.em || "").toLowerCase() === em)) || (k9(cell).length === 9 && all.find(x => !x.fissoAz && k9(x.tel) === k9(cell))) || null;
         const d = dom(r.sito);
-        let az = hit ? all.find(x => x.aid === hit.aid) : all.find(x => (String(x.az || "").trim().toLowerCase() === String(r.azienda || "").trim().toLowerCase()) || (d && dom(x.web) === d));
+        let az = hit ? all.find(x => x.aid === hit.aid) : all.find(x => (String(x.az || "").trim().toLowerCase() === String(r.azienda || "").trim().toLowerCase()) || (d && dom(x.web) === d)) || (nn(r.azienda).length >= 4 ? all.find(x => nn(x.az) === nn(r.azienda)) : null);
         const nomeAz = az ? az.az : String(r.azienda || "").trim(); const web = az ? (az.web || r.sito) : r.sito;
         const o = { riga: r.riga, azienda: nomeAz, contatto: r.contatto || em, aziendaEsiste: !!az, contattoEsiste: !!hit, aid: az ? az.aid : null, cid: hit ? hit.id : null };
-        if (o.aid) { const { rows: tk } = await pool.query("SELECT id,data->>'tipo' t,data->>'by' b FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true'", [o.aid]); if (tk.length) o.taskAperti = tk.map(t => t.id + " (" + (t.t || "") + "," + t.b + ")").slice(0, 4); }
+        if (o.aid) { const { rows: tk } = await pool.query("SELECT id,data->>'tipo' t,data->>'by' b FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true'", [o.aid]); if (tk.length) o.taskAperti = tk.map(t => t.id + " (" + (t.t || "") + "," + t.b + ")").slice(0, 4); o.giaTask = tk.some(t => t.b === uid && (t.t === "noshow" || t.t === "richiama")); if (tk.length) o.taskAperti = tk.map(t => t.id + " (" + (t.t || "") + "," + t.b + ")").slice(0, 4); }
         if (prova) { out.push(o); continue; }
         const persona = { nome: hit ? [hit.n, hit.c].filter(Boolean).join(" ") : (r.contatto || ""), email: hit ? hit.em : em, tel: cell, ruolo: r.ruolo || "" };
         if (hit && !hit.n && !hit.c && !hit.em) persona.nome = r.contatto || "";
@@ -155,7 +156,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
           }
         }
         // task di richiamo per rifissare la demo
-        if (r.giorno && /^\d{4}-\d{2}-\d{2}$/.test(r.giorno)) {
+        if (r.giorno && /^\d{4}-\d{2}-\d{2}$/.test(r.giorno) && !o.giaTask) {
           const tid = tag + "rec_" + (o.cid || z.aid) + "_" + r.giorno.replace(/-/g, "");
           const { rows: ex } = await pool.query("SELECT 1 FROM docs WHERE col='task' AND id=$1", [tid]);
           if (!ex[0]) {
@@ -168,7 +169,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       } catch (e) { out.push({ riga: r.riga, azienda: r.azienda, errore: e.message }); }
     }
     const n = k => out.filter(x => x[k]).length;
-    res.json({ prova, righe: out.length, aziendeEsistenti: n("aziendaEsiste"), contattiEsistenti: n("contattoEsiste"), nuoveAziende: n("nuovaAz"), note: n("nota"), task: n("task"), fissi: n("fisso"), completati: n("completato"), errori: out.filter(x => x.errore), out });
+    res.json({ prova, righe: out.length, aziendeEsistenti: n("aziendaEsiste"), contattiEsistenti: n("contattoEsiste"), nuoveAziende: n("nuovaAz"), note: n("nota"), task: n("task"), fissi: n("fisso"), taskGiaAperto: n("giaTask"), completati: n("completato"), errori: out.filter(x => x.errore), out });
   }));
   async function saveLink(kind, id, attioId) { if (!id || !attioId) return; await pool.query("INSERT INTO attio_links(kind,local_id,attio_id) VALUES($1,$2,$3) ON CONFLICT (kind,local_id) DO UPDATE SET attio_id=EXCLUDED.attio_id", [kind, id, attioId]); }
 
