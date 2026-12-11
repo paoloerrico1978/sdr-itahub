@@ -989,6 +989,7 @@ function timeline(list,labFn,tl){
   let h='<div class="timeline">';
   for(const ev of st){
     if(ev.tipo==="telonly"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>📱 Chiamata dal telefono, senza esito</b> <span class="muted mini">'+(ev.d>0?'durata '+fmtDur(ev.d):'non risposta')+(ev.tel&&ev.tel!=="centralino"?'':ev.tel?' · centralino':'')+'</span></div><div class="meta">'+esc(fmtDT(ev.at))+(ev.by?' · '+byTag(ev):'')+'</div></div></div>'; continue; }
+    if(ev.tipo==="email"){ h+='<div class="ev"><span class="dot c-nota"></span><div><div><b>✉️ Email inviata</b>'+(ev.em?' <span class="muted mini">'+esc(ev.em)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+'</div>'+(ev.nota?'<div class="mini">'+esc(ev.nota)+'</div>':'')+'</div></div>'; continue; }
     if(ev.tipo==="click"){ h+='<div class="ev"><span class="dot c-nt"></span><div><div><b>'+(ev.centralino?'📞 Chiamato il fisso aziendale':'📞 Numero chiamato')+'</b>'+(ev.tel?' <span class="muted mini">'+esc(ev.tel)+'</span>':'')+'</div><div class="meta">'+esc(fmtDT(ev.at))+' · '+byTag(ev)+' · <span class="muted">l\'esito si registra a parte</span></div></div></div>'; continue; }
     const call=isCall(ev); const cls=ev.esito?("c-"+(ev.esito==="app"?"demo":ev.esito)):(call?"c-call":"c-nota");
     let title = call ? (ev.centralino?"Chiamata al centralino":"Chiamata") : (ev.esito?"Feedback":"Nota");
@@ -1231,6 +1232,36 @@ function renderAzienda(arg){
   if(!S.canWrite) app.querySelectorAll("#aSave,.chip,#aNota,#aCall").forEach(x=>x.disabled=true);
 }
 
+// ---------- Email inviata (scelta utente 2026-12-11): segnala l'invio senza esitare il contatto, max 2 al giorno per SDR ----------
+const EMAIL_MAX=2;
+function emailsToday(uid){ uid=uid||S.uid; const d=today(); let n=0; for(const [,st] of S.statoRaw) if(st) for(const ev of st.storico||[]) if(ev.tipo==="email"&&ev.by===uid&&dayOf(ev.at)===d) n++; return n; }
+function emBtn(c){ if(!c||!S.uid||!S.canWrite) return ""; return '<button type="button" class="btn mini" data-eml="'+esc(c.id)+'" title="Segna che hai mandato un\'email a questo contatto (non cambia l\'esito)">✉️ Email inviata</button>'; }
+function emModal(c){
+  const old=$("#emlM"); if(old) old.remove();
+  const n=emailsToday(), a=S.az.get(c.aid);
+  const mine=[...allTasks()].filter(([id,t])=>!t.fatto&&t.by===S.uid&&t.cid===c.id&&(!t.giorno||t.giorno<=today()));
+  const m=document.createElement("div"); m.className="modal"; m.id="emlM"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Email inviata");
+  m.innerHTML='<div class="box stack" style="max-width:440px"><h2 style="margin:0">✉️ Email inviata</h2><div><b class="en"></b> <span class="muted ew"></span></div>'
+    +(n>=EMAIL_MAX?'<div class="banner warn">Oggi hai già segnato '+n+' email: il massimo è '+EMAIL_MAX+' al giorno. Riprova domani.</div><div class="pager"><button type="button" class="btn" id="emlNo">Chiudi</button></div>'
+    :'<div class="mini muted">Resta nello storico con data e ora. Il contatto non viene esitato. Oggi: '+n+' di '+EMAIL_MAX+'.</div><div><label class="lbl" for="emlN">Nota (facoltativa)</label><textarea id="emlN" rows="3" maxlength="2000" placeholder="Es. mandata presentazione Signitic"></textarea></div>'
+    +(mine.length?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="emlT" checked> Segna come fatto il task: <span class="et"></span></label>':'')
+    +'<div class="pager"><button type="button" class="btn pri" id="emlOk">Segna email inviata</button><button type="button" class="btn" id="emlNo">Annulla</button></div>')+'</div>';
+  m.querySelector(".en").textContent=nome(c); m.querySelector(".ew").textContent=[c.em||"",a?a.nome:""].filter(Boolean).join(" · ");
+  if(mine.length) m.querySelector(".et").textContent=mine[0][1].testo||LT[tipoOf(mine[0][1])]||"task";
+  document.body.appendChild(m);
+  const ta=m.querySelector("#emlN"); if(ta) voceBtn(ta);
+  m.querySelector("#emlNo").addEventListener("click",()=>m.remove());
+  const ok=m.querySelector("#emlOk"); if(ok) ok.addEventListener("click",async()=>{
+    if(emailsToday()>=EMAIL_MAX){ toast("Oggi hai già segnato "+EMAIL_MAX+" email"); m.remove(); return; }
+    ok.disabled=true;
+    try{ const ev={at:new Date().toISOString(),by:S.uid||null,tipo:"email"}; const nt=(ta.value||"").trim(); if(nt) ev.nota=nt.slice(0,2000); if(c.em) ev.em=c.em;
+      await writeStato(c,ev,()=>({}));
+      const cb=m.querySelector("#emlT"); if(cb&&cb.checked&&mine[0]) await closeTask(mine[0][0]);
+      m.remove(); toast("✉️ Email segnata"+(cb&&cb.checked&&mine[0]?" e task chiuso":"")+" · oggi "+emailsToday()+" di "+EMAIL_MAX); render(true); }
+    catch(e){ ok.disabled=false; failSave(e); } });
+}
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-eml]"); if(!b) return; e.preventDefault(); const c=S.byId.get(b.dataset.eml); if(c) emModal(c); });
+
 // ---------- scheda contatto ----------
 let fc={id:null,esito:"",richiamo:"",nota:""};
 function renderContatto(id){
@@ -1254,6 +1285,7 @@ function renderContatto(id){
   if(c.tel){
     h+=blBanner(c.tel)+'<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama <span class="cnum">'+esc(c.tel)+'</span></a><button class="btn mini dsk" id="qrBtn">QR</button><button class="btn mini dsk" id="copy">Copia</button>'+blBtn(c.tel,c)+'</div>';
   } else h+='<div class="banner">Nessun cellulare in lista. Prova il centralino dalla <a href="#a-'+esc(c.aid)+'">scheda azienda</a> o cerca il numero su LinkedIn.</div>';
+  if(S.canWrite&&S.uid) h+='<div class="facts">'+emBtn(c)+'</div>';
   if(s.soppresso) h+='<div class="banner">Contatto soppresso'+(s.soppressoAt?' il '+esc(fmtDT(s.soppressoAt)):'')+': non viene più proposto. <button class="btn mini" id="restoreC">Ripristina</button></div>';
   if(noCampTxt(c.id)) h+='<div class="mini">Non interessato a: '+noCampTxt(c.id)+'</div>';
   { const last=(s.storico||[]).filter(e=>e.tipo!=="click").slice(-1)[0];
@@ -1483,7 +1515,7 @@ function adminReport(){
 }
 
 // ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce dell'SDR, poi trascrizione + riassunto ----------
-const VOCE_IDS=["aNota","nota","dNota","deNota","nNew","qNota","wfNota"], VOCE_MAX=120;
+const VOCE_IDS=["emlN","aNota","nota","dNota","deNota","nNew","qNota","wfNota"], VOCE_MAX=120;
 function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
   const d=buf.getChannelData(0), n=d.length, out=new DataView(new ArrayBuffer(44+n*2)), w=(o,t)=>{ for(let i=0;i<t.length;i++) out.setUint8(o+i,t.charCodeAt(i)); };
   w(0,"RIFF"); out.setUint32(4,36+n*2,true); w(8,"WAVE"); w(12,"fmt "); out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,1,true);
@@ -2386,7 +2418,7 @@ function taskCtxHTML(t,c,a){
   if(c){
     const em=c.em||c.email||"";
     rows.push('<div class="tctx"><div><div class="lbl">Contatto</div><a href="#c-'+esc(c.id)+'"><b>'+esc(nome(c))+'</b></a> '+(typeof ruoliTag==="function"?ruoliTag(c):'')+'<div class="mini muted">'+esc([c.t,c.az].filter(Boolean).join(" · "))+'</div></div><div class="facts">'
-      +(c.tel?'<a class="btn pri" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')
+      +(c.tel?'<a class="btn pri" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')+emBtn(c)
       +(em?mailLink(em,subj):'')+(c.li?'<a class="btn mini" href="'+esc(c.li)+'" target="_blank" rel="noopener">LinkedIn</a>':'')+'</div></div>');
   }
   if(t.tel||t.em||t.chi) rows.push('<div class="tctx"><div><div class="lbl">Dal task</div><b>'+esc(t.chi||"")+'</b></div><div class="facts">'+(t.tel?'<a class="btn pri" href="'+esc(telHref(t.tel))+'">'+TEL_ICO+' '+esc(t.tel)+'</a>':'')+(t.em?mailLink(t.em,subj):'')+'</div></div>');
