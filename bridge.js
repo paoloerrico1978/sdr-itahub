@@ -319,7 +319,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       if (req.query.aperti) {
         const evAid = new Map(); for (const e of ev) { const L = evAid.get(e.aid) || []; L.push(e.tipo + "/" + e.esito + "@" + e.at.slice(11, 16)); evAid.set(e.aid, L); }
         const { rows: op } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND COALESCE(data->>'giorno','')<=$2", [u, day]);
-        return res.json({ day, aperti: op.length, conAttivitaOggi: op.filter(r => evAid.has(r.data.aid)).map(r => ({ id: r.id, tipo: r.data.tipo || (r.data.import ? "azienda" : ""), aid: r.data.aid, cid: r.data.cid, giorno: r.data.giorno, ora: r.data.ora, daIeri: r.data.daIeri, ev: evAid.get(r.data.aid) })) });
+        return res.json({ day, aperti: op.length, conAttivitaOggi: op.filter(r => evAid.has(r.data.aid)).map(r => ({ id: r.id, tipo: r.data.tipo || (r.data.import ? "azienda" : ""), aid: r.data.aid, cid: r.data.cid, giorno: r.data.giorno, ora: r.data.ora, daIeri: r.data.daIeri, creato: r.data.creato, daNota: r.data.daNota, testo: String(r.data.testo || "").slice(0, 60), ev: evAid.get(r.data.aid) })) });
       }
       if (req.query.dett) {
         const today = og.find(r => r.id === day + "_" + u); const L = new Set(today ? today.data.aziende || [] : []);
