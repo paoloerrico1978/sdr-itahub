@@ -791,7 +791,7 @@ function filtAz(){
     if(F.reg && (a.reg||"Altro")!==F.reg) return false;
     if(F.tel && !a.contacts.some(c=>c.tel)) return false;
     if(F.own){ const L=S.assignAll.get(a.aid)||[]; if(F.own==="mine"){ if(!L.some(x=>x.uid===S.uid)) return false; } else if(F.own==="free"){ if(L.length) return false; } else if(F.own==="shared"){ if(L.length<2) return false; } else if(!L.some(x=>x.uid===F.own)) return false; }
-    if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(nome).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
+    if(q){ const hay=(a.nome+" "+(a.cit||"")+" "+(a.set||"")+" "+a.contacts.map(c=>nome(c)+" "+(c.em||"")).join(" ")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
 }
@@ -810,7 +810,7 @@ function renderAziende(){
   if(!S.isOwner&&F.own&&F.own!=="mine") F.own="";
   if(!$("#azview")){
     let h='<div class="stack" id="azview"><div class="toolbar"><h1>Aziende</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.canWrite?'<button class="btn pri" id="newAzBtn">+ Nuova azienda</button>':'')+'</div>';
-    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore o persona…" autocomplete="off">';
+    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore, persona o email…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option><option value="in">In lavorazione</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
     h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option>'+(S.isOwner?'<option value="free">Libere (non assegnate)</option><option value="shared">Condivise (più SDR o campagne)</option>':'')+''+(S.isOwner?(S.team||[]):[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
@@ -864,7 +864,7 @@ function filtC(){
     if(F.tel && !c.tel) return false;
     if(F.mine && (!s||s.by!==S.uid)) return false;
     if(F.prio && !isPrio(c)) return false;
-    if(q){ const hay=(nome(c)+" "+(c.az||"")+" "+(c.cit||"")+" "+(c.t||"")+" "+(c.set||"")+" "+(c.tel||"")).toLowerCase(); if(!hay.includes(q)) return false; }
+    if(q){ const hay=(nome(c)+" "+(c.az||"")+" "+(c.cit||"")+" "+(c.t||"")+" "+(c.set||"")+" "+(c.tel||"")+" "+(c.em||"")).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
   const cmp={az:(a,b)=>(a.az||"").localeCompare(b.az||"","it"),nome:(a,b)=>nome(a).localeCompare(nome(b),"it"),
@@ -877,7 +877,7 @@ function renderContatti(){
   const F=S.fc;
   if(!$("#cview")){
     let h='<div class="stack" id="cview"><div class="toolbar"><h1>Contatti</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.canWrite?'<button class="btn pri" id="newCBtn">+ Nuovo contatto</button>':'')+'</div>';
-    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca nome, azienda, città, ruolo…" autocomplete="off">';
+    h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca nome, azienda, città, ruolo, email…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorati (tutti)</option><option value="ricOggi">Richiami in scadenza</option>'+ESITI_C.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.contacts)+'</select>';
     h+='<select id="sort" aria-label="Ordina"><option value="az">Ordina per azienda</option><option value="nome">Ordina per nome</option><option value="recenti">Lavorati di recente</option><option value="richiamo">Data richiamo</option></select></div>';
