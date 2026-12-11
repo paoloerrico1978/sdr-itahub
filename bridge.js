@@ -291,6 +291,20 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
       return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
     }
+    // ?ai=1: uso AI (solo conteggi e costi) di oggi e ultimi 7 giorni
+    if (req.query.ai) {
+      const D = "to_char(at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD')";
+      const oggi = romeDay(new Date().toISOString());
+      const q = async (sql, a) => (await pool.query(sql, a)).rows;
+      return res.json({
+        giorni: await q(`SELECT ${D} d, funzione, COUNT(*)::int n, ROUND(SUM(costo)::numeric,3)::float costo, COUNT(*) FILTER (WHERE NOT ok)::int err FROM ai_uso WHERE at > now()-interval '8 days' GROUP BY 1,2 ORDER BY 1 DESC,2`),
+        oggiUtenti: await q(`SELECT user_id, funzione, COUNT(*)::int n, ROUND(SUM(costo)::numeric,3)::float costo, ROUND(AVG(costo)::numeric,4)::float medio, ROUND(AVG(tok_in))::int tin, ROUND(AVG(tok_out))::int tout, MIN(to_char(at AT TIME ZONE 'Europe/Rome','HH24:MI')) primo, MAX(to_char(at AT TIME ZONE 'Europe/Rome','HH24:MI')) ultimo FROM ai_uso WHERE ${D}=$1 GROUP BY 1,2 ORDER BY 4 DESC`, [oggi]),
+        oggiOre: await q(`SELECT to_char(at AT TIME ZONE 'Europe/Rome','HH24') h, COUNT(*)::int n, ROUND(SUM(costo)::numeric,3)::float costo FROM ai_uso WHERE ${D}=$1 GROUP BY 1 ORDER BY 1`, [oggi]),
+        modelli: await q(`SELECT modello, COUNT(*)::int n, ROUND(AVG(costo)::numeric,4)::float medio FROM ai_uso WHERE at > now()-interval '8 days' GROUP BY 1`),
+        prequalOggi: (await q(`SELECT COUNT(*)::int n, COUNT(*) FILTER (WHERE data->'prequal'->>'by' IS NOT NULL)::int conBy FROM docs WHERE col='aziende' AND NOT deleted AND COALESCE(data->'prequal'->>'at','') LIKE $1`, [oggi + "%"]))[0],
+        prequalTot: (await q(`SELECT COUNT(*)::int n FROM docs WHERE col='aziende' AND NOT deleted AND data ? 'prequal'`))[0]
+      });
+    }
     // ?oggi=u5[&day=yyyy-mm-dd]: piano di Oggi dell'utente e sue attività del giorno (per capire cosa conta "fatte")
     if (req.query.oggi) {
       const u = String(req.query.oggi), day = String(req.query.day || romeDay(new Date().toISOString()));
