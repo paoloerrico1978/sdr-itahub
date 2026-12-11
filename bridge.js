@@ -291,6 +291,19 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
       return res.json({ apolloStatus: r.status, total: j.total_entries || (j.pagination && j.pagination.total_entries) || 0, people: (j.people || []).length, error: r.ok ? undefined : String(j.error || j.message || t).slice(0, 200) });
     }
+    // ?oggi=u5[&day=yyyy-mm-dd]: piano di Oggi dell'utente e sue attività del giorno (per capire cosa conta "fatte")
+    if (req.query.oggi) {
+      const u = String(req.query.oggi), day = String(req.query.day || romeDay(new Date().toISOString()));
+      const { rows: og } = await pool.query("SELECT id,data FROM docs WHERE col='oggi' AND NOT deleted AND (id LIKE $1 OR data->>'uid'=$2)", [day + "%", u]);
+      const lists = og.filter(r => r.data.uid === u || r.id === day + "_" + u).map(r => ({ id: r.id, day: r.data.day, aziende: (r.data.aziende || []).length, creata: r.data.creata, az: r.data.aziende }));
+      const ev = [];
+      const { rows: st } = await pool.query("SELECT col,id,data FROM docs WHERE col IN ('stato','aziende') AND NOT deleted AND data::text LIKE $1", ["%" + day + "%"]);
+      for (const r of st) for (const e of (r.data.storico || [])) if (e.by === u && e.at && romeDay(e.at) === day) ev.push({ col: r.col, id: r.id, aid: r.data.aid || r.id.split("@")[0], tipo: e.tipo || "", esito: e.esito || "", at: e.at });
+      const { rows: tk } = await pool.query("SELECT id,data->>'aid' aid,data->>'tipo' tipo,data->>'fattoAt' f,data->>'giorno' g FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND (data->>'giorno'=$2 OR COALESCE(data->>'fattoAt','') LIKE $3)", [u, day, day + "%"]);
+      const inList = new Set(lists.flatMap(l => l.az || []));
+      const aids = [...new Set(ev.map(e => e.aid))];
+      return res.json({ day, lists: lists.map(l => Object.assign({}, l, { az: undefined })), eventi: ev.length, aziendeConAttivita: aids.length, aziendeAttivitaFuoriLista: aids.filter(a => !inList.has(a)).length, perTipo: ev.reduce((m, e) => (m[e.tipo + "/" + e.esito] = (m[e.tipo + "/" + e.esito] || 0) + 1, m), {}), primaUltima: ev.map(e => e.at).sort().filter((x, i, a) => i === 0 || i === a.length - 1), task: { delGiorno: tk.filter(t => t.g === day).length, fattiOggi: tk.filter(t => (t.f || "").startsWith(day)).length, perTipo: tk.reduce((m, t) => (m[t.tipo || "?"] = (m[t.tipo || "?"] || 0) + 1, m), {}) } });
+    }
     // ?telstat=1: contatti con/senza cellulare per assegnazione (SDR e campagna), e chiavi presenti sui contatti senza cellulare (nessun numero)
     if (req.query.telstat) {
       const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted");
