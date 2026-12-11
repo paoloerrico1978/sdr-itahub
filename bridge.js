@@ -302,6 +302,13 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const { rows: tk } = await pool.query("SELECT id,data->>'aid' aid,data->>'tipo' tipo,data->>'fattoAt' f,data->>'giorno' g FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND (data->>'giorno'=$2 OR COALESCE(data->>'fattoAt','') LIKE $3)", [u, day, day + "%"]);
       const inList = new Set(lists.flatMap(l => l.az || []));
       const aids = [...new Set(ev.map(e => e.aid))];
+      if (req.query.dett) {
+        const today = og.find(r => r.id === day + "_" + u); const L = new Set(today ? today.data.aziende || [] : []);
+        const { rows: as } = await pool.query("SELECT id,data->>'uid' uid FROM docs WHERE col='assegna' AND NOT deleted");
+        const asg = new Map(); for (const r of as) { const aid = r.id.split("@")[0]; (asg.get(aid) || asg.set(aid, []).get(aid)).push(r.id.split("@").slice(1).join("@") + ":" + r.uid); }
+        const per = {}; for (const e of ev) { const k = e.aid; const o = per[k] || (per[k] = { inLista: L.has(k), ids: {}, assegna: asg.get(k) || [] }); o.ids[e.col + "/" + e.id] = (o.ids[e.col + "/" + e.id] || 0) + 1; }
+        return res.json({ day, per });
+      }
       return res.json({ day, lists: lists.map(l => Object.assign({}, l, { az: undefined })), eventi: ev.length, aziendeConAttivita: aids.length, aziendeAttivitaFuoriLista: aids.filter(a => !inList.has(a)).length, perTipo: ev.reduce((m, e) => (m[e.tipo + "/" + e.esito] = (m[e.tipo + "/" + e.esito] || 0) + 1, m), {}), primaUltima: ev.map(e => e.at).sort().filter((x, i, a) => i === 0 || i === a.length - 1), task: { delGiorno: tk.filter(t => t.g === day).length, fattiOggi: tk.filter(t => (t.f || "").startsWith(day)).length, perTipo: tk.reduce((m, t) => (m[t.tipo || "?"] = (m[t.tipo || "?"] || 0) + 1, m), {}) } });
     }
     // ?telstat=1: contatti con/senza cellulare per assegnazione (SDR e campagna), e chiavi presenti sui contatti senza cellulare (nessun numero)
