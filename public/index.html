@@ -1232,18 +1232,18 @@ function renderAzienda(arg){
   if(!S.canWrite) app.querySelectorAll("#aSave,.chip,#aNota,#aCall").forEach(x=>x.disabled=true);
 }
 
-// ---------- Email inviata (scelta utente 2026-12-11): segnala l'invio senza esitare il contatto, max 2 al giorno per SDR ----------
+// ---------- Email inviata (scelta utente 2026-12-11): segnala l'invio senza esitare il contatto, max 2 al giorno per contatto ----------
 const EMAIL_MAX=2;
-function emailsToday(uid){ uid=uid||S.uid; const d=today(); let n=0; for(const [,st] of S.statoRaw) if(st) for(const ev of st.storico||[]) if(ev.tipo==="email"&&ev.by===uid&&dayOf(ev.at)===d) n++; return n; }
+function emailsToday(cid){ const d=today(); let n=0; for(const [id,st] of S.statoRaw) if(st&&id.split("@")[0]===cid) for(const ev of st.storico||[]) if(ev.tipo==="email"&&dayOf(ev.at)===d) n++; return n; }
 function emBtn(c){ if(!c||!S.uid||!S.canWrite) return ""; return '<button type="button" class="btn mini" data-eml="'+esc(c.id)+'" title="Segna che hai mandato un\'email a questo contatto (non cambia l\'esito)">✉️ Email inviata</button>'; }
 function emModal(c){
   const old=$("#emlM"); if(old) old.remove();
-  const n=emailsToday(), a=S.az.get(c.aid);
+  const n=emailsToday(c.id), a=S.az.get(c.aid);
   const mine=[...allTasks()].filter(([id,t])=>!t.fatto&&t.by===S.uid&&t.cid===c.id&&(!t.giorno||t.giorno<=today()));
   const m=document.createElement("div"); m.className="modal"; m.id="emlM"; m.setAttribute("role","dialog"); m.setAttribute("aria-label","Email inviata");
   m.innerHTML='<div class="box stack" style="max-width:440px"><h2 style="margin:0">✉️ Email inviata</h2><div><b class="en"></b> <span class="muted ew"></span></div>'
-    +(n>=EMAIL_MAX?'<div class="banner warn">Oggi hai già segnato '+n+' email: il massimo è '+EMAIL_MAX+' al giorno. Riprova domani.</div><div class="pager"><button type="button" class="btn" id="emlNo">Chiudi</button></div>'
-    :'<div class="mini muted">Resta nello storico con data e ora. Il contatto non viene esitato. Oggi: '+n+' di '+EMAIL_MAX+'.</div><div><label class="lbl" for="emlN">Nota (facoltativa)</label><textarea id="emlN" rows="3" maxlength="2000" placeholder="Es. mandata presentazione Signitic"></textarea></div>'
+    +(n>=EMAIL_MAX?'<div class="banner warn">Oggi a questo contatto sono già state segnate '+n+' email: il massimo è '+EMAIL_MAX+' al giorno per contatto. Riprova domani.</div><div class="pager"><button type="button" class="btn" id="emlNo">Chiudi</button></div>'
+    :'<div class="mini muted">Resta nello storico con data e ora. Il contatto non viene esitato. Oggi a questo contatto: '+n+' di '+EMAIL_MAX+'.</div><div><label class="lbl" for="emlN">Nota (facoltativa)</label><textarea id="emlN" rows="3" maxlength="2000" placeholder="Es. mandata presentazione Signitic"></textarea></div>'
     +(mine.length?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="emlT" checked> Segna come fatto il task: <span class="et"></span></label>':'')
     +'<div class="pager"><button type="button" class="btn pri" id="emlOk">Segna email inviata</button><button type="button" class="btn" id="emlNo">Annulla</button></div>')+'</div>';
   m.querySelector(".en").textContent=nome(c); m.querySelector(".ew").textContent=[c.em||"",a?a.nome:""].filter(Boolean).join(" · ");
@@ -1252,12 +1252,12 @@ function emModal(c){
   const ta=m.querySelector("#emlN"); if(ta) voceBtn(ta);
   m.querySelector("#emlNo").addEventListener("click",()=>m.remove());
   const ok=m.querySelector("#emlOk"); if(ok) ok.addEventListener("click",async()=>{
-    if(emailsToday()>=EMAIL_MAX){ toast("Oggi hai già segnato "+EMAIL_MAX+" email"); m.remove(); return; }
+    if(emailsToday(c.id)>=EMAIL_MAX){ toast("Oggi a "+nome(c)+" sono già state segnate "+EMAIL_MAX+" email"); m.remove(); return; }
     ok.disabled=true;
     try{ const ev={at:new Date().toISOString(),by:S.uid||null,tipo:"email"}; const nt=(ta.value||"").trim(); if(nt) ev.nota=nt.slice(0,2000); if(c.em) ev.em=c.em;
       await writeStato(c,ev,()=>({}));
       const cb=m.querySelector("#emlT"); if(cb&&cb.checked&&mine[0]) await closeTask(mine[0][0]);
-      m.remove(); toast("✉️ Email segnata"+(cb&&cb.checked&&mine[0]?" e task chiuso":"")+" · oggi "+emailsToday()+" di "+EMAIL_MAX); render(true); }
+      m.remove(); toast("✉️ Email segnata"+(cb&&cb.checked&&mine[0]?" e task chiuso":"")+" · oggi a questo contatto "+emailsToday(c.id)+" di "+EMAIL_MAX); render(true); }
     catch(e){ ok.disabled=false; failSave(e); } });
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-eml]"); if(!b) return; e.preventDefault(); const c=S.byId.get(b.dataset.eml); if(c) emModal(c); });
