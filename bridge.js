@@ -469,7 +469,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     // ?demos=1: tutte le demo con chi le ha prese e da dove viene l'attribuzione
     if (req.query.demos) {
       const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted ORDER BY data->>'creata' DESC");
-      return res.json(rows.map(r => ({ id: r.id, deal: r.data.deal_id, az: r.data.azienda || r.data.nome, creata: r.data.creata, meeting: r.data.meeting, stato: r.data.stato, sdr: r.data.sdr, sdrFrom: r.data.sdrFrom, srcName: r.data.sourcedName || null, ae: r.data.ae, fonte: r.data.fonte || null, source: r.data.source })));
+      return res.json(rows.map(r => ({ id: r.id, deal: r.data.deal_id, az: r.data.azienda || r.data.nome, creata: r.data.creata, meeting: r.data.meeting, stato: r.data.stato, sdr: r.data.sdr, sdrFrom: r.data.sdrFrom, srcName: r.data.sourcedName || null, ae: r.data.ae, fonte: r.data.fonte || null, source: r.data.source, nNote: (r.data.note || []).length, definitiva: !!r.data.definitiva, dec: STATI_REC.includes(r.data.stato) || r.data.definitiva ? decisioneNota(r.data) : undefined, noteTit: STATI_REC.includes(r.data.stato) ? (r.data.note || []).map(n => (n.title || "").slice(0, 80)) : undefined })));
     }
     // ?task=testo: task (e demo) che contengono quel testo
     const qt = String(req.query.task || "").trim().toLowerCase();
