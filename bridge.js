@@ -245,6 +245,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Esito: " + (L[ev.esito] || ev.esito), p.demo && p.demo.meeting ? "Demo del: " + p.demo.meeting : null, "", ev.nota || "", "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
       return Object.assign(base, { company: null, person: null, note: { parent: "deal", deal_id: p.deal_id, title: "🎯 Esito demo da Ponte · " + (L[ev.esito] || ev.esito), content, at: ev.at } });
     }
+    if (job.kind === "deal_note") return Object.assign(base, { company: null, person: null, note: { parent: "deal", deal_id: p.deal_id, title: p.title, content: p.content, at: p.at } });
     if (job.kind === "task_status") {
       const id = p.attio_id || await link("task", p.tid);
       return Object.assign(base, { status: { task_attio_id: id, done: !!p.done, local_id: p.tid } });
@@ -252,6 +253,24 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     return null;
   }
 
+  // Esito "Demo fissata" dato su Ponte al contatto (o, senza contatto, all'azienda) della demo, nei 21 giorni prima del deal
+  async function notaDemoSdr(doc) {
+    if (!doc.cid && !doc.aid) return null;
+    const { rows } = doc.cid ? await pool.query("SELECT id,data FROM docs WHERE col='stato' AND NOT deleted AND id LIKE $1", [doc.cid + "@%"])
+      : await pool.query("SELECT id,data FROM docs WHERE col='stato' AND NOT deleted AND data->>'aid'=$1", [doc.aid]);
+    const lim = Date.parse(doc.creata || new Date().toISOString()); let best = null, bestId = null, bestCamp = "";
+    for (const r of rows) for (const e of (r.data.storico || [])) {
+      if (e.imp || !["demo", "app"].includes(e.esito) || !e.at) continue; const t = Date.parse(e.at);
+      if (t > lim + 864e5 || t < lim - 21 * 864e5) continue;
+      if (!best || e.at > best.at) { best = e; bestId = r.id; bestCamp = r.data.campagna; }
+    }
+    if (!best) return null;
+    const cid = bestId.split("@")[0]; const contacts = await allContacts(); const c = contacts.find(x => x.id === cid) || {};
+    const { rows: us } = await pool.query("SELECT name FROM users WHERE id=$1", [parseInt(String(best.by || "").replace(/\D/g, ""), 10) || 0]);
+    const camp = best.campagna || bestCamp || ((bestId.split("@")[1] || "").split(":")[0]);
+    const content = ["SDR: " + ((us[0] && us[0].name) || "SDR"), "Quando: " + fmtRome(best.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""), c.tel ? "Telefono: " + c.tel : null, camp && camp !== "generale" ? "Campagna: " + camp : null, "Esito: Demo fissata", best.nota ? "" : null, best.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
+    return { title: "📞 Nota dell'SDR alla demo fissata · " + ((us[0] && us[0].name) || "SDR"), content, at: best.at, user: { name: (us[0] && us[0].name) || "SDR" } };
+  }
   // ---------- OUTBOX: cosa mandare ad Attio ----------
   app.get("/api/bridge/outbox", auth, wrap(async (req, res) => {
     const limit = Math.min(200, parseInt(req.query.limit, 10) || 50);
@@ -357,6 +376,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       doc.storia = storia.slice(-20);
       doc.statoAt = prev.stato === doc.stato ? (prev.statoAt || doc.creata) : (prev.stato ? nowIso : doc.creata);
       doc.meetingPrec = prev.meeting && doc.meeting && prev.meeting !== doc.meeting ? prev.meeting : (prev.meetingPrec || "");
+      // nota "Demo fissata" dell'SDR copiata anche sul deal (richiesta utente 2026-12-11), una volta sola
+      if (prev.notaSdrDeal) doc.notaSdrDeal = prev.notaSdrDeal;
+      else { try { const ns = await notaDemoSdr(doc); if (ns) { await pool.query("INSERT INTO attio_queue(kind,payload) VALUES('deal_note',$1)", [JSON.stringify(Object.assign({ deal_id: d.deal_id }, ns))]); doc.notaSdrDeal = ns.at; } } catch (e) { console.error("nota demo sdr", e.message); } }
       await putDoc("demo", id, doc); nd++;
       if (d.company_id && aid) await saveLink("company", aid, d.company_id);
       // No show o da riprogrammare: task di ripresa appuntamento (SDR della demo, o chi lo sostituisce)
