@@ -57,11 +57,40 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     return rows[0] ? rows[0].data : { u8: "u7", default: "u7" };
   }
   const STATI_REC = ["saltata", "riprogrammare", "annullata"];
+  // Regola utente 2026-12-11: per i no show si legge la nota di Attio (scritta da AE/SDR, non da Calic).
+  // La nota più recente che dice qualcosa decide: "annullata definitivamente / non rifissare / non interessato" -> niente task,
+  // demo annullata; "rifissare / riprogrammare / recuperare" -> task. Nessuna indicazione -> task (come prima).
+  const RE_DEF = /definitiv|non\s+(?:va|vanno|è\s+da|e'\s+da|da|deve\s+essere|devono\s+essere)\s+(?:rifissa|riprogramm|ripianific|recuper|richiama|ricontatt)|non\s+(?:rifissa|riprogramm|ripianific|recuper|ricontatt|richiama)\w*|nessun\s+(?:task|recupero|interesse)|non\s+(?:è\s+|e'\s+|sono\s+)?(?:più\s+)?interessat|non\s+(?:gli|le)\s+interessa|non\s+serve\s+(?:il\s+)?task|da\s+chiudere|\bclosed?\s+lost\b|\bnot\s+interested\b|\bdo\s+not\s+reschedule\b/i;
+  const RE_RIF = /rifissa|riprogramm|ripianific|recuper|richiama|ricontatt|resched|nuova\s+data|da\s+risentire/i;
+  function decisioneNota(doc) {
+    const note = (doc.note || []).filter(n => !/^\s*(calic\b|rendez-vous calic)/i.test(n.title || ""));
+    for (const n of note) { // già ordinate dalla più recente
+      const t = (n.title || "") + " " + (n.content || "");
+      if (RE_DEF.test(t)) return { def: true, at: n.at || "", testo: t.replace(/\s+/g, " ").trim().slice(0, 300) };
+      if (RE_RIF.test(t)) return { def: false, at: n.at || "", testo: t.replace(/\s+/g, " ").trim().slice(0, 300) };
+    }
+    return null;
+  }
+  // applica la decisione al doc della demo (true se è cambiato qualcosa)
+  function applicaDecisione(doc) {
+    if (!STATI_REC.includes(doc.stato) && !doc.definitiva) return false;
+    const d = STATI_REC.includes(doc.stato) || doc.definitiva ? decisioneNota(doc) : null;
+    if (d && d.def) { if (doc.stato === "annullata" && doc.definitiva) return false; doc.statoOrig = doc.stato; doc.stato = "annullata"; doc.definitiva = true; doc.motivoDef = d.testo; doc.motivoDefAt = d.at; return true; }
+    if (doc.definitiva) { delete doc.definitiva; delete doc.motivoDef; delete doc.motivoDefAt; if (doc.statoOrig) { doc.stato = doc.statoOrig; delete doc.statoOrig; } return true; }
+    return false;
+  }
   // Ogni demo no show / da riprogrammare / annullata ha un task aperto di ripresa appuntamento, con azienda e contatto in Ponte.
   // Un task già aperto per quella demo va bene (se è di un SDR sostituito passa al sostituto). prova=true: non scrive.
   async function ensureRecupero(id, doc, prova, sost) {
     if (doc && doc.nascosta) return null; // demo di prova tolta da Ponte
     if (!doc || !STATI_REC.includes(doc.stato)) return null;
+    // demo annullata definitivamente dalla nota di Attio: nessun task, e quelli aperti si chiudono
+    if (!doc.definitiva && decisioneNota(doc) && decisioneNota(doc).def) { const d2 = Object.assign({}, doc); if (applicaDecisione(d2)) { if (!prova) { d2.storia = (doc.storia || []).concat([{ stato: "annullata", at: new Date().toISOString(), meeting: doc.meeting || "", definitiva: true }]).slice(-20); d2.statoAt = new Date().toISOString(); await putDoc("demo", id, d2); } doc = d2; } }
+    if (doc.definitiva) {
+      const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE $1 OR id LIKE $2 OR data->>'demo'=$3) AND COALESCE(data->>'fatto','false')<>'true'", ["noshow\\_" + id + "\\_%", "drec\\_" + id + "\\_%", id]);
+      if (!prova) for (const t of tk) await putDoc("task", t.id, Object.assign({}, t.data, { fatto: true, fattoAt: new Date().toISOString(), chiusoAuto: "demo annullata definitivamente (nota Attio)" }));
+      return { demo: id, azienda: doc.azienda || doc.nome, stato: "annullata", definitiva: true, motivo: doc.motivoDef, taskChiusi: tk.map(t => t.id) };
+    }
     sost = sost || await sostituti();
     if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza SDR (prenotate dal sito): niente task
     const target = sost[doc.sdr] || doc.sdr || sost.default || null; if (!target) return { demo: id, motivo: "nessun SDR" };
@@ -320,6 +349,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       else if (/lost/i.test(doc.stage)) doc.stato = "persa";
       else if (doc.meeting && doc.meeting < today) doc.stato = "verificare";
       else doc.stato = "attiva";
+      applicaDecisione(doc); // nota di Attio: annullata definitivamente -> niente task di recupero
       // storia degli stati e data in cui è cambiato l'ultimo (per il report: fatta il, annullata il, ecc.)
       const nowIso = new Date().toISOString();
       const storia = Array.isArray(prev.storia) ? prev.storia.slice() : [];
