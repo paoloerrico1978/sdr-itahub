@@ -1164,7 +1164,7 @@ function renderAzienda(arg){
   const nav=filtAz(); let i=nav.findIndex(x=>x.aid===aid); const azAll=S.isOwner?S.azList:S.azList.filter(x=>!hiddenForMe(x.aid)); const list=i>=0?nav:azAll; if(i<0) i=azAll.findIndex(x=>x.aid===aid);
   const prev=list[i-1], next=list[i+1];
   const lav=a.contacts.filter(c=>stC(c.id)!=="nuovo").length;
-  let h='<div class="stack">'+(w3?'<div class="banner warn">⚠️ <b>Regola dei 3 giorni</b>: '+w3+'.</div>':'');
+  let h='<div class="stack">'+(w3?'<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: '+w3+'.</div>':'');
   if(pt){
     // aperta dal piano di Oggi: stessa scheda azienda, con avanti/indietro nel piano e il task che si chiude con l'esito
     const D=S.dl||(S.dl={ids:[],st:{}}); if(!D.ids.includes(tid)) D.ids=dialQueue().map(x=>x[0]); if(!D.ids.includes(tid)) D.ids.unshift(tid);
@@ -1274,7 +1274,7 @@ function renderContatto(id){
   const sib=a?a.contacts:[c]; const i=sib.findIndex(x=>x.id===id); const prev=sib[i-1], next=sib[i+1];
   const azNav=filtAz(); const ai=azNav.findIndex(x=>x.aid===c.aid); const nextAz=ai>=0?azNav[ai+1]:null;
   let h='<div class="stack">';
-  { const w=conflictTxt(c.aid); if(w) h+='<div class="banner warn">⚠️ <b>Regola dei 3 giorni</b>: '+w+'.</div>'; }
+  { const w=conflictTxt(c.aid); if(w) h+='<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: '+w+'.</div>'; }
   const altre=altreCampagne(c); if(altre.length) h+='<div class="banner">ℹ️ '+altre.map(x=>'Sentito anche per <b>'+esc(campName(x.camp))+'</b>'+(slugOf(x.camp)===slugOf(campOf(c.aid))?' da un collega':'')+' il '+esc(fmtD(x.ultimo.slice(0,10)))).join(" · ")+'</div>';
   h+='<div class="pager"><a href="#a-'+esc(c.aid)+'" class="btn mini pgback">← '+esc(a?a.nome:"Azienda")+'</a><span class="sp"></span>'
     +(prev?'<a class="btn mini" href="#c-'+esc(prev.id)+'" aria-label="Contatto precedente">◀<span class="lg"> Contatto prec.</span></a>':'<button class="btn mini" disabled aria-label="Contatto precedente">◀<span class="lg"> Contatto prec.</span></button>')
@@ -2111,10 +2111,14 @@ function workedOn(aid,day){
 }
 function takenToday(day){ const set=new Set(); for(const l of S.oggiAll().values()) if(l.day===day&&l.uid!==S.uid) l.aziende.forEach(a=>set.add(a)); return set; }
 function plannedToday(day){ const out=[]; if(!S.assign) return out; for(const [aid,a] of S.assign) if(a&&a.uid===S.uid&&a.giorno&&a.giorno<=day&&stA(aid)==="nuovo"&&S.az.has(aid)) out.push(aid); return out; }
-// ---------- regola dei 3 giorni (scelta utente 2026-12-09) ----------
-// Due SDR diversi non chiamano la stessa azienda (anche per campagne diverse) a meno di 3 giorni l'uno dall'altro.
-const GAP_GG=3;
-function ddiff(a,b){ const p=x=>{ const [y,m,d]=x.split("-").map(Number); return Date.UTC(y,m-1,d)/864e5; }; return Math.round(p(a)-p(b)); }
+// ---------- regola dei 5 giorni lavorativi (scelta utente 2026-12-09, portata a 5 lavorativi il 2026-12-11) ----------
+// Due SDR diversi non chiamano la stessa azienda (anche per campagne diverse) a meno di 5 giorni lavorativi (lun-ven, festivi esclusi) l'uno dall'altro.
+const GAP_GG=5;
+const _wdC=new Map();
+function wdIdx(x){ if(_wdC.has(x)) return _wdC.get(x); const [y,m,d]=x.split("-").map(Number); const t=new Date(y,m-1,d); const a=new Date(2025,0,1); let n=0; const c=new Date(a); const sign=t>=a?1:-1;
+  while(sign>0?c<t:c>t){ const g=c.getDay(); if(g&&g!==6&&!festivo(c)) n+=sign; c.setDate(c.getDate()+sign); } _wdC.set(x,n); return n; }
+function ddiff(a,b){ return wdIdx(a)-wdIdx(b); } // differenza in giorni lavorativi
+function addWd(x,n){ const [y,m,d]=x.split("-").map(Number); const c=new Date(y,m-1,d); while(n>0){ c.setDate(c.getDate()+1); const g=c.getDay(); if(g&&g!==6&&!festivo(c)) n--; } return ymd(c); }
 function callIdx(){ // aid -> [{by,day}] chiamate/esiti di tutti, su tutte le campagne (rifatto al massimo ogni 5 s)
   const now=Date.now(); if(S._ci&&now-S._ci.at<5000) return S._ci.m; const m=new Map();
   const add=(aid,ev)=>{ if(!aid||!ev||!ev.by||!ev.at||ev.imp) return; if(!(ev.tipo==="chiamata"||ev.tipo==="click"||ev.esito)) return; let L=m.get(aid); if(!L) m.set(aid,L=[]); L.push({by:ev.by,day:dayOf(ev.at)}); };
@@ -2122,7 +2126,7 @@ function callIdx(){ // aid -> [{by,day}] chiamate/esiti di tutti, su tutte le ca
   for(const [id,s] of S.statoRaw){ if(!s) continue; const c=S.byId.get(id.split("@")[0]); const aid=(c&&c.aid)||s.aid; for(const ev of s.storico||[]) add(aid,ev); }
   S._ci={at:now,m}; return m;
 }
-// conflitto per l'SDR uid sull'azienda aid nel giorno day: chiamata di un collega entro 3 giorni (call) o azienda nel piano/task di un collega negli stessi giorni (plan)
+// conflitto per l'SDR uid sull'azienda aid nel giorno day: chiamata di un collega entro 5 giorni lavorativi (call) o azienda nel piano/task di un collega negli stessi giorni (plan)
 // vale solo tra SDR: chiamate e task di admin/AE (es. Alice sui recuperi no show) non fanno scattare la regola
 function isSdrUid(u){ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; }
 function azConflict(aid,uid,day){
@@ -2133,16 +2137,16 @@ function azConflict(aid,uid,day){
   return call||plan?{call,plan}:null;
 }
 function conflictTxt(aid,uid,day){ const k=azConflict(aid,uid,day); if(!k) return ""; const out=[];
-  if(k.call){ resolveNames([k.call.by]); const [cy,cm,cd]=k.call.day.split("-").map(Number); const ok=ymd(new Date(cy,cm-1,cd+GAP_GG)); out.push(esc(teamName(k.call.by))+' l\'ha chiamata il '+esc(fmtD(k.call.day))+': non chiamarla prima del '+esc(fmtD(ok))); }
+  if(k.call){ resolveNames([k.call.by]); const ok=addWd(k.call.day,GAP_GG); out.push(esc(teamName(k.call.by))+' l\'ha chiamata il '+esc(fmtD(k.call.day))+': non chiamarla prima del '+esc(fmtD(ok))); }
   // chi la chiamerà prossimamente lo vede solo l'admin (scelta utente 2026-12-10)
   if(k.plan){ if(S.isOwner){ resolveNames([k.plan.by]); out.push('è anche nel piano di '+esc(teamName(k.plan.by))+' del '+esc(fmtD(k.plan.day))); } else out.push('è già in programma per un collega il '+esc(fmtD(k.plan.day))); }
   return out.join(" · "); }
-function teamConflicts(){ // admin: aziende di oggi in conflitto con la regola dei 3 giorni, per SDR
+function teamConflicts(){ // admin: aziende di oggi in conflitto con la regola dei 5 giorni lavorativi, per SDR
   const day=today(); const seen=new Set(); const out=[];
   for(const t of allTasks().values()){ if(t.fatto||!t.by||!t.aid||t.giorno>day||tipoOf(t)!=="azienda") continue; const k=t.by+"|"+t.aid; if(seen.has(k)) continue; seen.add(k);
     const w=conflictTxt(t.aid,t.by,day); if(w) out.push('<b>'+esc(teamName(t.by))+'</b> · <a href="#a-'+esc(t.aid)+'">'+esc((S.az.get(t.aid)||{}).nome||t.aid)+'</a>: '+w); }
   if(!out.length) return "";
-  return '<div class="banner warn">⚠️ <b>Regola dei 3 giorni</b>: '+out.length+' aziende di oggi sono già state chiamate (o sono in programma) da un altro SDR. Quelle già chiamate escono dal piano da sole.<div class="mini">'+out.slice(0,15).join("<br>")+(out.length>15?'<br>e altre '+(out.length-15):'')+'</div></div>';
+  return '<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: '+out.length+' aziende di oggi sono già state chiamate (o sono in programma) da un altro SDR. Quelle già chiamate escono dal piano da sole.<div class="mini">'+out.slice(0,15).join("<br>")+(out.length>15?'<br>e altre '+(out.length-15):'')+'</div></div>';
 }
 async function buildList(adjust,extra){
   if(!S.uid){ toast("Serve l'accesso con il tuo account per creare la lista"); return; }
@@ -2312,10 +2316,10 @@ function planPanel(uid){
     if(S.pqRun) h+='<div class="banner">✨ Sto preparando le pre-qualifiche: '+S.pqRun.n+' di '+S.pqRun.tot+'. Puoi continuare a lavorare.</div>';
     else if(miss.length&&S.pqOn&&S.canWrite) h+='<div class="banner">✨ '+miss.length+' aziende del piano non hanno la pre-qualifica AI. <button class="btn mini" id="pqPlan" data-aids="'+esc(JSON.stringify(miss))+'">Preparale ora</button></div>'; }
   if(over) h+='<div class="banner">'+over+' chiamate non stanno nella giornata: restano in coda in fondo.</div>';
-  { // regola dei 3 giorni: aziende rimandate perché un collega le ha chiamate, e conflitti con i piani dei colleghi
+  { // regola dei 5 giorni lavorativi: aziende rimandate perché un collega le ha chiamate, e conflitti con i piani dei colleghi
     const rinv=[...new Set([...allTasks().values()].filter(t=>t.by===uid&&!t.fatto&&tipoOf(t)==="azienda"&&t.aid&&t.giorno<=day&&(azConflict(t.aid,uid,day)||{}).call).map(t=>t.aid))];
     const conf=[...new Set(P.items.map(x=>x.t.aid).filter(a=>a&&azConflict(a,uid,day)))];
-    if(rinv.length||conf.length){ h+='<div class="banner warn">⚠️ <b>Regola dei 3 giorni</b>: la stessa azienda non va chiamata da due SDR a meno di '+GAP_GG+' giorni.';
+    if(rinv.length||conf.length){ h+='<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: la stessa azienda non va chiamata da due SDR a meno di '+GAP_GG+' giorni lavorativi.';
       if(rinv.length) h+='<div class="mini">Rimandate (le riprendi più avanti): '+rinv.slice(0,10).map(a=>'<a href="#a-'+esc(a)+'">'+esc((S.az.get(a)||{}).nome||a)+'</a> ('+conflictTxt(a,uid,day)+')').join(" · ")+(rinv.length>10?' e altre '+(rinv.length-10):'')+'</div>';
       if(conf.length) h+='<div class="mini">Da verificare prima di chiamare: '+conf.slice(0,10).map(a=>'<a href="#a-'+esc(a)+'">'+esc((S.az.get(a)||{}).nome||a)+'</a> ('+conflictTxt(a,uid,day)+')').join(" · ")+(conf.length>10?' e altre '+(conf.length-10):'')+'</div>';
       h+='</div>'; } }
