@@ -411,6 +411,14 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 #permBanner{margin:10px 16px 0}
 .sem-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--line);flex:none;vertical-align:middle;margin-right:6px}.sem-verde{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}.sem-giallo{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.2)}.sem-rosso{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+#pzBtn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:700}#pzBtn[hidden]{display:none}
+.pz-btn .pz-dot{width:12px;height:12px;border-radius:50%;display:inline-block}.pz-green .pz-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.25)}.pz-red .pz-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.3)}
+.pz-btn.pz-red{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}.pz-btn.pz-red .pz-dot{background:#fff}
+#pzOverlay{position:fixed;inset:0;z-index:9999;background:rgba(220,38,38,.94);color:#fff;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center}#pzOverlay[hidden]{display:none}
+#pzOverlay .pz-box{max-width:520px;display:flex;flex-direction:column;gap:12px;align-items:center;font-size:18px}#pzOverlay .pz-big{font-size:44px;font-weight:800}#pzOverlay .pz-sm{font-size:14px;opacity:.9}
+body.pz-on::after{content:"";position:fixed;inset:0;border:8px solid #dc2626;pointer-events:none;z-index:9998}body.pz-on header.top{background:#dc2626!important}
+.pz-light{width:18px;height:18px;border-radius:50%;display:inline-block}.pz-light.green{background:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.2)}.pz-light.red{background:#dc2626;box-shadow:0 0 0 4px rgba(220,38,38,.25)}
+.pz-row.pz-r{background:rgba(220,38,38,.08)}.btn.pz-all-on{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}.btn.pz-all-off{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important}.btn.pz-all-off[disabled]{opacity:.45}
 #appSemBtn{display:inline-flex;align-items:center;text-decoration:none}#appSemBtn[hidden]{display:none}#appSemBtn .sem-dot{margin-right:5px}
 .sem-card{border-left:4px solid var(--line)}.sem-c-verde{border-left-color:#16a34a}.sem-c-giallo{border-left-color:#eab308}.sem-c-rosso{border-left-color:#dc2626}
 @media (max-width:640px){#appSemBtn .sem-l{display:none}#appSemBtn .sem-dot{margin-right:0}}
@@ -419,10 +427,11 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .banner.warn{background:rgba(235,103,82,.14);border-left:4px solid #eb6752}
 </style>
 
+<div id="pzOverlay" hidden></div>
 <header class="top"><div class="in">
   <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#workflow" id="t-workflow">Workflow <sup class="beta">beta</sup></a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
-  <div class="me"><a href="#telefono" id="appSemBtn" class="btn mini" hidden><span class="sem-dot" aria-hidden="true"></span><span class="sem-l">App</span></a><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
+  <div class="me"><a href="#oggi" id="pzBtn" class="btn mini pz-btn" hidden></a><a href="#telefono" id="appSemBtn" class="btn mini" hidden><span class="sem-dot" aria-hidden="true"></span><span class="sem-l">App</span></a><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
       <div class="mehd" id="meHd"></div>
       <div id="meVc"></div>
@@ -2948,9 +2957,43 @@ function renderOggi(){
 
 // ---------- Avvisi sul desktop (scelta utente 2026-12-11) ----------
 // Admin: un SDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
+// ---------- Pausa messa dall'admin (utente 2026-12-17): meeting fuori programma, il tempo non conta nella produttività ----------
+function PAdoc(){ const d=S.config&&S.config.get("pausa_admin"); return d||{attive:{},oggi:[]}; }
+function inPausa(uid){ return ((PAdoc().attive)||{})[uid]||null; }
+function pausaIv(uid){ const day=today(), P=PAdoc(), iv=[]; for(const x of P.oggi||[]) if(x.uid===uid&&dayOf(x.a)===day) iv.push([x.da,x.a]); const a=(P.attive||{})[uid]; if(a) iv.push([a.da,new Date().toISOString()]);
+  return iv.map(([a,b])=>{ const d0=new Date(a), d1=new Date(b); return [dayOf(a)===day?d0.getHours()*60+d0.getMinutes():0, d1.getHours()*60+d1.getMinutes()]; }); }
+function pausaMinOggi(uid,upTo){ let m=0; for(const [x0,x1] of pausaIv(uid)) for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=Math.min(hm2m(b),upTo); m+=Math.max(0,Math.min(x1,e)-Math.max(x0,s0)); } return m; }
+function pausaFineOggi(uid){ let t=0; for(const x of PAdoc().oggi||[]) if(x.uid===uid&&dayOf(x.a)===today()){ const v=Date.parse(x.a); if(v>t) t=v; } return t; }
+const hmOf=iso=>new Date(iso).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"});
+function pzUpdate(){
+  if(!S.loaded) return; const btn=$("#pzBtn"), ov=$("#pzOverlay"); if(!btn) return;
+  const att=PAdoc().attive||{};
+  if(S.isOwner){ const n=Object.keys(att).length; btn.hidden=false; btn.className="btn mini pz-btn "+(n?"pz-red":"pz-green"); btn.innerHTML='<span class="pz-dot"></span>'+(n?n+' in pausa':'Pausa SDR'); btn.title="Metti in pausa gli SDR (meeting fuori programma)"; btn.setAttribute("href","#admin/pause"); }
+  else { const p=att[S.uid]; btn.hidden=false; btn.className="btn mini pz-btn "+(p?"pz-red":"pz-green"); btn.innerHTML='<span class="pz-dot"></span>'+(p?'In pausa':'In lavoro'); btn.title=p?"L'admin ti ha messo in pausa dalle "+hmOf(p.da):"Stai lavorando: il semaforo diventa rosso quando l'admin ti mette in pausa"; btn.setAttribute("href","#oggi"); }
+  const p=!S.isOwner&&att[S.uid]; document.body.classList.toggle("pz-on",!!p);
+  if(!ov) return;
+  if(p&&S.pzHide!==p.da){ ov.hidden=false; ov.innerHTML='<div class="pz-box"><div class="pz-big">🔴 Sei in pausa</div><div>dalle '+esc(hmOf(p.da))+(p.nota?' · '+esc(p.nota):'')+'</div><div class="pz-sm">L’admin ti ha messo in pausa (meeting fuori programma): questo tempo non conta nella produttività. Quando toglie la pausa il semaforo torna verde.</div><button type="button" class="btn" id="pzHide">Mostra Ponte lo stesso</button></div>'; }
+  else ov.hidden=true;
+}
+document.addEventListener("click",async e=>{
+  const h=e.target.closest&&e.target.closest("#pzHide"); if(h){ const p=inPausa(S.uid); if(p) S.pzHide=p.da; pzUpdate(); return; }
+  const b=e.target.closest&&e.target.closest("[data-pzset]"); if(!b||!S.isOwner) return;
+  const on=b.dataset.pzset==="on", uid=b.dataset.uid||"", nota=(($("#pzNota")||{}).value||"").trim();
+  b.disabled=true;
+  try{ const r=await CRM.api("POST","/api/admin/pausa",uid?{uid,on,nota}:{tutti:true,on,nota}); S.config.set("pausa_admin",Object.assign({},PAdoc(),{attive:r.attive||{}})); toast(on?(uid?teamName(uid)+" in pausa":"Tutti gli SDR in pausa"):(uid?teamName(uid)+" torna al lavoro":"Pausa tolta a tutti")); if(S.pz) S.pz.at=0; render(true); pzUpdate(); }
+  catch(x){ b.disabled=false; failSave(x); }
+});
+setInterval(()=>{ try{ pzUpdate(); }catch(e){} },2000);
+function pzCtrlHTML(){
+  const sdr=(S.team||[]).filter(t=>t.active&&t.role==="sdr"), att=PAdoc().attive||{}, n=sdr.filter(t=>att[t.id]).length;
+  let h='<div class="panel stack"><div class="sec-t"><h2>🚦 Metti in pausa</h2><span class="muted mini">per un meeting fuori programma: il tempo in pausa non conta nella produttività e l’SDR vede lo schermo rosso</span></div>';
+  h+='<div class="adm-row"><input type="text" id="pzNota" maxlength="200" placeholder="Motivo (facoltativo, es. meeting di team)" style="flex:1;min-width:200px"><button type="button" class="btn pz-all-on" data-pzset="on">🔴 Metti tutti in pausa</button><button type="button" class="btn pz-all-off" data-pzset="off"'+(n?'':' disabled')+'>🟢 Togli la pausa a tutti</button></div>';
+  h+='<div class="list">'+sdr.map(t=>{ const p=att[t.id]; return '<div class="item pz-row'+(p?' pz-r':'')+'" style="grid-template-columns:auto 1fr auto;align-items:center"><span class="pz-light '+(p?'red':'green')+'"></span><span><span class="nm">'+esc(teamName(t.id))+'</span> <span class="muted mini">'+(p?'in pausa dalle '+esc(hmOf(p.da))+(p.nota?' · '+esc(p.nota):''):'al lavoro')+'</span></span>'+(p?'<button type="button" class="btn mini pz-all-off" data-pzset="off" data-uid="'+esc(t.id)+'">🟢 Togli pausa</button>':'<button type="button" class="btn mini pz-all-on" data-pzset="on" data-uid="'+esc(t.id)+'">🔴 Metti in pausa</button>')+'</div>'; }).join("")+'</div>';
+  return h+'</div>';
+}
 // SDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, negli orari di lavoro (WORK_SLOTS), con Ponte aperto (anche in un'altra scheda).
 const AVV={idle:15, ritardo:5, ripeti:30};
-const WORK_SLOTS=[["09:15","11:00"],["11:15","13:00"],["14:00","16:00"],["16:15","18:00"]]; // orari di lavoro per pause e avvisi (utente 2026-12-11)
+const WORK_SLOTS=[["09:00","11:00"],["11:15","13:00"],["14:00","16:00"],["16:15","18:00"]]; // orari di lavoro per pause e avvisi (utente 2026-12-11)
 function avvOrario(d){ d=d||new Date(); if(!d.getDay()||d.getDay()===6||festivo(d)) return null; const m=d.getHours()*60+d.getMinutes(); for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=hm2m(b); if(m>=s0&&m<e) return {m,s0,e}; } return null; }
 function lastActivity(uid,day){ let t=0; const f=x=>{ const v=Date.parse(x||""); if(v&&dayOf(x)===day&&v>t) t=v; };
   for(const [,d] of S.statoRaw) if(d) for(const e of d.storico||[]) if(e.by===uid&&!e.imp) f(e.at);
@@ -2972,17 +3015,19 @@ function avvCheck(){
   if(S.isOwner){
     for(const t of (S.team||[]).filter(t=>t.active&&t.role==="sdr")){
       const last=lastActivity(t.id,day); if(!last) continue; // non ha ancora iniziato oggi (o è in ferie): niente avviso
-      const ref=Math.max(last,startSlot.getTime()); const idle=Math.floor((T-ref)/60000); const st=S.avv.idle[t.id]||(S.avv.idle[t.id]={});
+      if(inPausa(t.id)) continue; // messa in pausa dall'admin (meeting)
+      const ref=Math.max(last,startSlot.getTime(),pausaFineOggi(t.id)); const idle=Math.floor((T-ref)/60000); const st=S.avv.idle[t.id]||(S.avv.idle[t.id]={});
       if(idle<AVV.idle){ st.at=0; continue; }
       if(st.at&&T-st.at<AVV.ripeti*60000) continue; st.at=T;
       deskNotify("⏸ "+teamName(t.id)+" è ferma da "+idle+" minuti","Ultima attività alle "+new Date(last).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}),"idle-"+t.id,"#oggi");
     }
     return;
   }
-  if(!myList(day)) return;
+  if(!myList(day)||inPausa(S.uid)) return;
   const P=dayPlan(); const tot=P.done.length+P.items.length; if(!tot) return;
-  // quante attività del piano dovresti aver chiuso a quest'ora (15 l'ora negli orari di lavoro, contando dalle 9:15)
+  // quante attività del piano dovresti aver chiuso a quest'ora (15 l'ora negli orari di lavoro, contando dalle 9, senza le pause messe dall'admin)
   let mins=0; for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=hm2m(b); mins+=Math.max(0,Math.min(o.m,e)-s0); }
+  mins=Math.max(0,mins-pausaMinOggi(S.uid,o.m));
   const atteso=Math.min(tot,Math.floor(mins/(60/PLAN.per))); const dietro=atteso-P.done.length;
   const fissiLate=P.items.filter(x=>x.fix&&x.late).length;
   if(dietro<AVV.ritardo&&!fissiLate){ S.avv.late=0; S.avv.lateN=0; return; }
@@ -3140,13 +3185,14 @@ async function pauseLoad(){ const P=S.pz; const k=P.from+"|"+P.to; if(P.loading)
 function pauseAdmHTML(){
   const P=S.pz; if(!P.from){ P.from=today(); P.to=today(); }
   if(!P.data||P.key!==P.from+"|"+P.to||(Date.now()-(P.at||0)>120000)) setTimeout(pauseLoad,0);
-  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9:15-11, 11:15-13, 14-16, 16:15-18</span></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-11, 11:15-13, 14-16, 16:15-18 · le pause messe dall’admin (🔴 meeting) non contano</span></div>';
   h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; le pause 11-11:15, 13-14 e 16-16:15 non contano. Aggiornate ogni 5 minuti.</div>';
   h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button></div>';
   const D=P.data;
   if(!D||P.key!==P.from+"|"+P.to) return h+'<div class="muted">Caricamento…</div></div>';
   if(D.error) return h+'<div class="banner warn">'+esc(D.error)+'</div></div>';
-  const by=new Map(); for(const r of D.rows){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:r.prima,P:[]}); if(r.da>=0) by.get(k).P.push(r); }
+  const by=new Map(); for(const r of D.rows){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:r.prima,P:[],A:[]}); if(r.da>=0) by.get(k).P.push(r); }
+  for(const r of D.admin||[]){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:null,P:[],A:[]}); by.get(k).A.push(r); }
   if(!by.size) return h+'<div class="muted">Nessuna attività degli SDR in questo periodo.</div></div>';
   resolveNames([...by.values()].map(x=>x.uid));
   const tot=new Map(); for(const x of by.values()){ const t=tot.get(x.uid)||{n:0,min:0}; t.n+=x.P.length; t.min+=x.P.reduce((a,p)=>a+p.min,0); tot.set(x.uid,t); }
@@ -3155,7 +3201,7 @@ function pauseAdmHTML(){
   for(const x of [...by.values()].sort((a,b)=>b.day.localeCompare(a.day)||teamName(a.uid).localeCompare(teamName(b.uid),"it"))){
     if(x.day!==lastDay){ h+='<h3 style="margin:8px 0 0">'+esc(fmtD(x.day))+'</h3>'; lastDay=x.day; }
     const min=x.P.reduce((a,p)=>a+p.min,0);
-    h+='<div class="item" style="grid-template-columns:1fr auto"><span><span class="nm">'+esc(teamName(x.uid))+'</span> <span class="muted mini">prima attività '+(x.prima!=null?m2hm(x.prima):'—')+'</span><span class="sub" style="display:block">'+(x.P.length?x.P.map(p=>'<span class="pill'+(p.in_corso?' warn':'')+'" style="margin:2px 4px 2px 0;display:inline-block">'+m2hm(p.da)+' → '+(p.in_corso?'adesso':m2hm(p.a))+' · '+p.min+' min</span>').join(""):'<span class="muted">nessuna pausa oltre 15 minuti 👍</span>')+'</span></span><span class="rt"><b>'+x.P.length+'</b> pause<br><span class="mini muted">'+min+' min</span></span></div>';
+    h+='<div class="item" style="grid-template-columns:1fr auto"><span><span class="nm">'+esc(teamName(x.uid))+'</span> <span class="muted mini">prima attività '+(x.prima!=null?m2hm(x.prima):'—')+'</span><span class="sub" style="display:block">'+(x.P.length?x.P.map(p=>'<span class="pill'+(p.in_corso?' warn':'')+'" style="margin:2px 4px 2px 0;display:inline-block">'+m2hm(p.da)+' → '+(p.in_corso?'adesso':m2hm(p.a))+' · '+p.min+' min</span>').join(""):'<span class="muted">nessuna pausa oltre 15 minuti 👍</span>')+(x.A.length?'<span style="display:block">'+x.A.map(p=>'<span class="pill bad" style="margin:2px 4px 2px 0;display:inline-block">🔴 pausa admin '+m2hm(p.da)+' → '+(p.aperta?'adesso':m2hm(p.a))+(p.nota?' · '+esc(p.nota):'')+'</span>').join("")+'</span>':'')+'</span></span><span class="rt"><b>'+x.P.length+'</b> pause<br><span class="mini muted">'+min+' min</span></span></div>';
   }
   return h+'</div>';
 }
@@ -3195,7 +3241,7 @@ function renderAdmin(sub){
   if(sub==="obiettivi"){ h+=goalAdmHTML()+adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); wireGoalAdm(); return; }
   if(sub==="campagne"){ h+=adminCoreHTML(sub)+'</div>'; app.innerHTML=h; wireAdminCore(); return; }
   if(sub==="aiuso"){ h+=aiUsoHTML()+'</div>'; app.innerHTML=h; wireAiUso(); return; }
-  if(sub==="pause"){ h+=pauseAdmHTML()+'</div>'; app.innerHTML=h; wirePauseAdm(); return; }
+  if(sub==="pause"){ h+=pzCtrlHTML()+pauseAdmHTML()+'</div>'; app.innerHTML=h; wirePauseAdm(); return; }
   if(sub==="soppressi"){ if(document.activeElement&&document.activeElement.id==="blkQ") return; h+=blAdmHTML()+'</div>'; app.innerHTML=h; const q=$("#blkQ"); if(q) q.addEventListener("input",()=>{ S.blkQ=q.value; const pos=q.selectionStart; q.blur(); render(true); const n=$("#blkQ"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } }); return; }
   if(sub==="script"){ if($("#scrForm")&&S.scrEd&&!S.scrRedraw) return; S.scrRedraw=false; h+=scriptAdmHTML()+'</div>'; app.innerHTML=h; wireScriptAdm(); return; }
   if(sub==="chiamate"){ h+=regHTML()+'</div>'; app.innerHTML=h; wireReg(); return; }

@@ -1746,7 +1746,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
 const phoneApi = require("./phone")({ app, pool, wrap, needUser });
 require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt, bdgCheck });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
-const pauseApi = require("./pause")({ app, pool, wrap, needAdmin });
+const pauseApi = require("./pause")({ app, pool, wrap, needAdmin, putDoc });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO, ensureAzContatto });
 
 // Esito della demo dato dall'SDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
