@@ -411,6 +411,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 #permBanner{margin:10px 16px 0}
 .sem-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--line);flex:none;vertical-align:middle;margin-right:6px}.sem-verde{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}.sem-giallo{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.2)}.sem-rosso{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+details.legenda{margin-top:4px;border-top:1px dashed var(--line,#ddd);padding-top:8px;font-size:13px}details.legenda summary{cursor:pointer;color:var(--muted);font-weight:600}details.legenda p{margin:8px 0}details.legenda dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 14px;margin:8px 0 0}details.legenda dt{font-weight:700}details.legenda dd{margin:0;color:var(--muted)}@media (max-width:640px){details.legenda dl{grid-template-columns:1fr}details.legenda dd{margin-bottom:6px}}
 #pzBtn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:700}#pzBtn[hidden]{display:none}
 .pz-btn .pz-dot{width:12px;height:12px;border-radius:50%;display:inline-block}.pz-green .pz-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.25)}.pz-red .pz-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.3)}
 .pz-btn.pz-red{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}.pz-btn.pz-red .pz-dot{background:#fff}
@@ -2957,6 +2958,114 @@ function renderOggi(){
 
 // ---------- Avvisi sul desktop (scelta utente 2026-12-11) ----------
 // Admin: un SDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
+// ---------- Legenda sotto tabelle e report (richiesta utente 2026-12-17): cosa vuol dire ogni dato ----------
+const LEG_COL={
+  "SDR":"La persona che ha fatto il lavoro.",
+  "AE":"L’account executive a cui è assegnata la demo in Attio.",
+  "Giorno":"Il giorno di calendario (i sabati e le domeniche sono segnati con un puntino).",
+  "Chiamate":"Chiamate con un esito segnato in Ponte, ai contatti e al centralino. Una persona conta una sola volta al giorno: vale l’ultimo esito del giorno. Il solo clic sul numero non conta.",
+  "Chiamate con esito":"Chiamate con un esito segnato in Ponte. Una persona conta una sola volta al giorno (vale l’ultimo esito). Il solo clic sul numero non conta.",
+  "Dal telefono":"Chiamate lette dal registro dell’app Ponte sul cellulare: uscenti, con risposta, durata di almeno 2 secondi, a numeri presenti in Ponte, un numero al giorno.",
+  "Chiamate dal telefono":"Chiamate lette dal registro dell’app Ponte sul cellulare: uscenti, con risposta, durata di almeno 2 secondi, a numeri presenti in Ponte.",
+  "Chiamate dal telefono (app)":"Tutte le chiamate uscenti verso numeri di Ponte lette dal registro dell’app sul cellulare, con o senza risposta.",
+  "Con risposta (app)":"Le chiamate dal telefono a cui qualcuno ha risposto (durata maggiore di zero).",
+  "Tempo al telefono (app)":"Somma delle durate delle chiamate dal telefono nel periodo.",
+  "Minuti al telefono":"Somma delle durate delle chiamate lette dal registro dell’app sul cellulare, in minuti.",
+  "Risposte":"Chiamate con esito in cui qualcuno ha risposto: tutti gli esiti tranne non risponde, numero errato, numero privato e messaggio LinkedIn.",
+  "Risposta":"Percentuale delle chiamate ai contatti in cui qualcuno ha risposto (esiti diversi da non risponde, numero errato, numero privato, msg LinkedIn).",
+  "Msg LinkedIn":"Contatti esitati con “Inviato msg LinkedIn”.",
+  "Demo segnate":"Esiti “Demo fissata” dati dagli SDR in Ponte. Non è detto che la demo sia già in Attio.",
+  "Demo":"Esiti “Demo fissata” dati dall’SDR in Ponte quel giorno.",
+  "Demo in Attio":"Demo (deal di Alice con data di meeting) arrivate da Attio e attribuite all’SDR, nel periodo.",
+  "In programma":"Demo con la data ancora da venire (o passata ma senza esito: da verificare).",
+  "Fatte":"Demo segnate come svolte (Held) in Attio.",
+  "No show":"Il cliente non si è presentato alla demo.",
+  "Da riprogrammare":"Demo spostate (Rescheduled) che vanno rifissate.",
+  "Annullate":"Demo annullate dal cliente o in Attio.",
+  "Annullate/perse":"Demo annullate o con il deal perso.",
+  "Esito mancante":"Demo con la data passata ma senza esito in Attio.",
+  "Task rifissare aperti":"Task aperti per riprendere un no show o una demo da riprogrammare.",
+  "Task per rifissarla":"Il task aperto per riprendere l’appuntamento, se c’è.",
+  "Aziende lavorate":"Aziende diverse su cui l’SDR ha segnato almeno un’attività (chiamata, esito o nota). Ognuna conta una volta.",
+  "Aziende":"Aziende diverse lavorate quel giorno.",
+  "Task chiusi":"Task segnati come fatti nel periodo.",
+  "Richiami":"Esiti “Richiamare” (con data del richiamo).",
+  "Non interessati":"Esiti “Non interessato”.",
+  "Giorni attivi":"Giorni con almeno una chiamata con esito.",
+  "Giorni con chiamate":"Giorni con almeno una chiamata con esito.",
+  "Chiamate/giorno":"Chiamate con esito divise per i giorni attivi.",
+  "Media al giorno":"Chiamate con esito divise per i giorni con chiamate.",
+  "Ore attive":"Somma, giorno per giorno, del tempo tra la prima e l’ultima chiamata con esito. Non toglie le pause.",
+  "Contatti chiamati":"Persone diverse chiamate nel periodo.",
+  "Prima chiamata":"Ora della prima chiamata con esito del giorno.",
+  "Ultima chiamata":"Ora dell’ultima chiamata con esito del giorno.",
+  "Totale":"Somma della riga o della colonna.",
+  "Assegnate":"Demo create nel periodo e assegnate a quell’AE.",
+  "Azienda":"Il nome dell’azienda della demo.",
+  "Presa il":"Il giorno in cui la demo è stata creata in Attio (presa dall’SDR).",
+  "Stato":"Lo stato attuale della demo in Attio.",
+  "Stato ora":"Lo stato attuale della demo in Attio.",
+  "Data demo":"Il giorno in cui la demo è (o era) in calendario.",
+  "Data esito":"Fatta o no show: il giorno della demo. Annullata: il giorno in cui è stata annullata.",
+  "Data originale":"Se la demo è stata spostata, la data in cui era fissata prima.",
+  "Data originale (se spostata)":"Se la demo è stata spostata, la data in cui era fissata prima.",
+  "Dal":"Da quando la demo è nello stato attuale.",
+  "Passaggi":"La storia degli stati della demo, con le date.",
+  "Prodotti":"Il prodotto o la campagna della demo.",
+  "Segnate dagli SDR":"Esiti “Demo fissata” dati in Ponte quel giorno.",
+  "Create in Attio":"Demo create in Attio quel giorno (da Calic o a mano).",
+  "di cui attribuite a un SDR":"Le demo create in Attio quel giorno che hanno un SDR (campo Sourced by o ultimo SDR che ha lavorato l’azienda).",
+  "Svolte / goal del mese":"Demo svolte nel mese rispetto al goal del mese dell’SDR.",
+  "Svolte nel mese / goal":"Demo svolte dall’inizio del mese fino a quel giorno, rispetto al goal.",
+  "Prese":"Demo create in Attio nel mese e attribuite all’SDR.",
+  "Da rifissare":"No show e demo da riprogrammare del mese, ancora da riprendere.",
+  "Recuperate":"Demo che erano no show o da riprogrammare e sono state rifissate.",
+  "Bonus":"Bonus maturato nel mese, se il goal minimo è raggiunto.",
+  "Demo prese":"Demo create in Attio quel giorno e attribuite all’SDR.",
+  "Demo svolte":"Demo svolte (Held) quel giorno.",
+  "Utente":"La persona che ha usato il servizio.",
+  "Funzione":"La funzione di Ponte che ha fatto la richiesta.",
+  "Costo":"Costo reale comunicato dal fornitore.",
+  "Richieste":"Numero di richieste fatte."
+};
+const LEG_TIT=[
+  ["Riepilogo per SDR","Una riga per SDR nel periodo scelto in alto. Le colonne a sinistra vengono da Ponte (chiamate, esiti, task); quelle sulle demo vengono da Attio e mostrano lo stato attuale della demo."],
+  ["Chiamate per giorno","Chiamate con esito per giorno, una colonna per SDR. Conta sia i contatti sia il centralino; una persona vale una volta al giorno."],
+  ["Esiti delle chiamate per giorno","Quante chiamate ai contatti hanno avuto ciascun esito, giorno per giorno. Vale l’ultimo esito del giorno per ogni persona."],
+  ["Demo prese per giorno","Confronta le demo segnate in Ponte dagli SDR con quelle create davvero in Attio. Una differenza può voler dire demo segnate ma non ancora create in Calic, o demo arrivate dal sito."],
+  ["Produttività degli SDR","Quanto ha lavorato ogni SDR nel periodo. Le colonne “(app)” vengono dal registro chiamate del cellulare e ci sono solo per chi ha l’app abbinata."],
+  ["Demo assegnate agli AE","Le demo create nel periodo, divise per AE e per stato attuale in Attio."],
+  ["Demo con esito","Ogni demo presa o in calendario nel periodo, con il suo stato e le date principali."],
+  ["Il mese per SDR","Il riepilogo del mese scelto: una riga per SDR con i totali del mese."],
+  ["giorno per giorno","Il dato scelto in alto, giorno per giorno: una colonna per SDR. Il puntino davanti al giorno indica sabato o domenica."],
+  ["Risultato","La tabella costruita con i filtri qui sopra: periodo, persone, dati e raggruppamento delle righe."],
+  ["Squadra","Il mese di ogni SDR rispetto al goal. Il goal è sulle demo svolte; il bonus si calcola come spiegato in Admin › Obiettivi."],
+  ["Calcolo del bonus","Carico del mese = giorni lavorativi del mese diviso la media mensile dell’anno. Goal del mese = goal base × carico. Demo valide = svolte meno i no show oltre la franchigia. Raggiungimento = valide / goal: decide lo scaglione. Bonus = quota del mese × scaglione × moltiplicatore di merito."],
+  ["Oggi","I numeri di oggi dell’SDR: chiamate con esito, chiamate dal telefono e quante demo svolte al giorno servono per il goal."],
+  ["Da recuperare","Demo annullate, no show e da riprogrammare dell’SDR: vanno rifissate con Calic."],
+  ["Demo del mese","Tutte le demo che nel mese hanno avuto un passaggio (presa, in calendario, cambio di stato), con le date."],
+  ["Giorno per giorno","Il mese dell’SDR giorno per giorno, dal più recente. L’ultima colonna è il cumulato delle demo svolte rispetto al goal."],
+  ["Testo del report","Il testo pronto da copiare con il riepilogo del giorno scelto."],
+  ["⏸ Pause degli SDR","Una pausa è un intervallo di almeno 15 minuti di lavoro senza attività (numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono), negli orari 9-11, 11:15-13, 14-16, 16:15-18. Le pause messe dall’admin (🔴) non contano."],
+  ["📈 Andamento del mese","Totali cumulati giorno per giorno: chiamate fatte e demo prese per SDR."]
+];
+function legHTML(title,cols){
+  const t=String(title||"").trim(); const it=(LEG_TIT.find(([k])=>t.startsWith(k)||t.endsWith(k))||[])[1];
+  const m=t.match(/^(.*) giorno per giorno$/); if(m) cols=[m[1]].concat(cols);
+  const seen=new Set(); const rows=cols.flatMap(c=>String(c||"").split(" · ")).map(c=>c.trim()).filter(c=>c&&LEG_COL[c]&&!seen.has(c)&&seen.add(c));
+  if(!it&&!rows.length) return "";
+  return '<details class="legenda"><summary>ℹ️ Legenda: cosa sono questi dati</summary>'+(it?'<p>'+esc(it)+'</p>':'')+(rows.length?'<dl>'+rows.map(c=>'<dt>'+esc(c)+'</dt><dd>'+esc(LEG_COL[c])+'</dd>').join("")+'</dl>':'')+'</details>';
+}
+function addLegends(){
+  const r=route(); if(!/^(report|risultati|podio|admin\/pause)/.test(r)) return;
+  app.querySelectorAll(".panel").forEach(p=>{
+    if(p.querySelector(":scope > details.legenda")) return;
+    const h2=p.querySelector("h2"); const tb=p.querySelector("table"); if(!h2&&!tb) return;
+    const cols=tb?[...tb.querySelectorAll("thead th")].map(th=>th.textContent):[...p.querySelectorAll(".pubcov .lbl")].map(x=>x.textContent);
+    const html=legHTML(h2?h2.textContent:"",cols); if(html) p.insertAdjacentHTML("beforeend",html);
+  });
+}
+{ let tmo=0; new MutationObserver(()=>{ clearTimeout(tmo); tmo=setTimeout(()=>{ try{ addLegends(); }catch(e){} },60); }).observe(document.getElementById("app")||document.body,{childList:true,subtree:true}); }
 // ---------- Pausa messa dall'admin (utente 2026-12-17): meeting fuori programma, il tempo non conta nella produttività ----------
 function PAdoc(){ const d=S.config&&S.config.get("pausa_admin"); return d||{attive:{},oggi:[]}; }
 function inPausa(uid){ return ((PAdoc().attive)||{})[uid]||null; }
