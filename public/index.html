@@ -411,6 +411,7 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 #permBanner{margin:10px 16px 0}
 .sem-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--line);flex:none;vertical-align:middle;margin-right:6px}.sem-verde{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}.sem-giallo{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.2)}.sem-rosso{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+details.pz-sdr{border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:10px 12px}details.pz-sdr>summary{cursor:pointer;font-size:15px;margin-bottom:6px}
 details.legenda{margin-top:4px;border-top:1px dashed var(--line,#ddd);padding-top:8px;font-size:13px}details.legenda summary{cursor:pointer;color:var(--muted);font-weight:600}details.legenda p{margin:8px 0}details.legenda dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 14px;margin:8px 0 0}details.legenda dt{font-weight:700}details.legenda dd{margin:0;color:var(--muted)}@media (max-width:640px){details.legenda dl{grid-template-columns:1fr}details.legenda dd{margin-bottom:6px}}
 #pzBtn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:700}#pzBtn[hidden]{display:none}
 .pz-btn .pz-dot{width:12px;height:12px;border-radius:50%;display:inline-block}.pz-green .pz-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.25)}.pz-red .pz-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.3)}
@@ -3023,6 +3024,10 @@ const LEG_COL={
   "Bonus":"Bonus maturato nel mese, se il goal minimo è raggiunto.",
   "Demo prese":"Demo create in Attio quel giorno e attribuite all’SDR.",
   "Demo svolte":"Demo svolte (Held) quel giorno.",
+  "Prima attività":"Ora della prima attività del giorno: le pause si contano solo da lì in poi.",
+  "Pause":"Quante pause di almeno 15 minuti di lavoro senza attività ci sono state quel giorno.",
+  "Durata totale":"Somma dei minuti di tutte le pause del giorno (solo minuti negli orari di lavoro).",
+  "Elenco delle pause":"Ogni pausa con ora di inizio, ora di fine e durata. In giallo la pausa ancora in corso, in rosso le pause messe dall’admin (non contano).",
   "Utente":"La persona che ha usato il servizio.",
   "Funzione":"La funzione di Ponte che ha fatto la richiesta.",
   "Costo":"Costo reale comunicato dal fornitore.",
@@ -3296,7 +3301,7 @@ function pauseAdmHTML(){
   if(!P.data||P.key!==P.from+"|"+P.to||(Date.now()-(P.at||0)>120000)) setTimeout(pauseLoad,0);
   let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-11, 11:15-13, 14-16, 16:15-18 · le pause messe dall’admin (🔴 meeting) non contano</span></div>';
   h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; le pause 11-11:15, 13-14 e 16-16:15 non contano. Aggiornate ogni 5 minuti.</div>';
-  h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button></div>';
+  h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button><button type="button" class="btn mini" id="pzMese">Questo mese</button><span class="sp"></span><label class="lbl">Vista <select id="pzVista" style="width:auto"><option value="sdr"'+(P.vista!=="giorno"?' selected':'')+'>Per SDR</option><option value="giorno"'+(P.vista==="giorno"?' selected':'')+'>Per giorno</option></select></label></div>';
   const D=P.data;
   if(!D||P.key!==P.from+"|"+P.to) return h+'<div class="muted">Caricamento…</div></div>';
   if(D.error) return h+'<div class="banner warn">'+esc(D.error)+'</div></div>';
@@ -3306,6 +3311,21 @@ function pauseAdmHTML(){
   resolveNames([...by.values()].map(x=>x.uid));
   const tot=new Map(); for(const x of by.values()){ const t=tot.get(x.uid)||{n:0,min:0}; t.n+=x.P.length; t.min+=x.P.reduce((a,p)=>a+p.min,0); tot.set(x.uid,t); }
   if(P.from!==P.to) h+='<div class="facts">'+[...tot].map(([u,t])=>'<span><b>'+esc(teamName(u))+'</b> '+t.n+' pause · '+t.min+' min</span>').join("")+'</div>';
+  const pPill=p=>'<span class="pill'+(p.in_corso?' warn':'')+'" style="margin:2px 4px 2px 0;display:inline-block">'+m2hm(p.da)+' → '+(p.in_corso?'adesso':m2hm(p.a))+' · '+p.min+' min</span>';
+  const aPill=p=>'<span class="pill bad" style="margin:2px 4px 2px 0;display:inline-block">🔴 pausa admin '+m2hm(p.da)+' → '+(p.aperta?'adesso':m2hm(p.a))+(p.nota?' · '+esc(p.nota):'')+'</span>';
+  if(P.vista!=="giorno"){
+    // per SDR: un blocco per persona, una riga per giorno con le pause e la durata
+    const uids=[...new Set([...by.values()].map(x=>x.uid))].sort((a,b)=>teamName(a).localeCompare(teamName(b),"it"));
+    for(const u of uids){
+      const L=[...by.values()].filter(x=>x.uid===u).sort((a,b)=>b.day.localeCompare(a.day)); const t=tot.get(u)||{n:0,min:0};
+      const adm=L.reduce((s,x)=>s+x.A.reduce((a,p)=>a+Math.max(0,p.a-p.da),0),0);
+      h+='<details class="pz-sdr" open><summary><span class="nm">'+esc(teamName(u))+'</span> <span class="muted mini">'+t.n+' pause · '+t.min+' min in '+L.length+(L.length===1?' giorno':' giorni')+(t.n?' · media '+Math.round(t.min/t.n)+' min a pausa':'')+(adm?' · pause admin '+adm+' min':'')+'</span></summary>'
+        +'<div class="tscroll"><table class="rtab"><thead><tr><th>Giorno</th><th>Prima attività</th><th>Pause</th><th>Durata totale</th><th>Elenco delle pause</th></tr></thead><tbody>'
+        +L.map(x=>{ const min=x.P.reduce((a,p)=>a+p.min,0); return '<tr><td>'+esc(fmtD(x.day))+'</td><td>'+(x.prima!=null?m2hm(x.prima):'—')+'</td><td><b>'+x.P.length+'</b></td><td><b>'+min+' min</b></td><td>'+(x.P.length?x.P.map(pPill).join(""):'<span class="muted">nessuna 👍</span>')+(x.A.length?'<div>'+x.A.map(aPill).join("")+'</div>':'')+'</td></tr>'; }).join("")
+        +'<tr style="font-weight:700"><td>Totale</td><td></td><td>'+t.n+'</td><td>'+t.min+' min</td><td></td></tr></tbody></table></div></details>';
+    }
+    return h+'</div>';
+  }
   let lastDay="";
   for(const x of [...by.values()].sort((a,b)=>b.day.localeCompare(a.day)||teamName(a.uid).localeCompare(teamName(b.uid),"it"))){
     if(x.day!==lastDay){ h+='<h3 style="margin:8px 0 0">'+esc(fmtD(x.day))+'</h3>'; lastDay=x.day; }
@@ -3318,7 +3338,9 @@ function wirePauseAdm(){ const P=S.pz; const f=$("#pzFrom"), t=$("#pzTo");
   if(f) f.addEventListener("change",()=>{ P.from=f.value||today(); if(P.to<P.from) P.to=P.from; render(true); });
   if(t) t.addEventListener("change",()=>{ P.to=t.value||P.from; if(P.to<P.from) P.from=P.to; render(true); });
   const o=$("#pzOggi"); if(o) o.addEventListener("click",()=>{ P.from=P.to=today(); render(true); });
-  const w=$("#pzSett"); if(w) w.addEventListener("click",()=>{ P.to=today(); P.from=ymd(new Date(Date.now()-6*864e5)); render(true); }); }
+  const w=$("#pzSett"); if(w) w.addEventListener("click",()=>{ P.to=today(); P.from=ymd(new Date(Date.now()-6*864e5)); render(true); });
+  const mm=$("#pzMese"); if(mm) mm.addEventListener("click",()=>{ P.to=today(); P.from=today().slice(0,7)+"-01"; render(true); });
+  const v=$("#pzVista"); if(v) v.addEventListener("change",()=>{ P.vista=v.value; render(true); }); }
 function blAdmHTML(){
   const all=[...(S.black||new Map()).entries()].map(([k,d])=>Object.assign({k},d)).sort((a,b)=>String(b.toltoAt||b.at||"").localeCompare(String(a.toltoAt||a.at||"")));
   resolveNames(all.flatMap(d=>[d.by,d.toltoDa]));
