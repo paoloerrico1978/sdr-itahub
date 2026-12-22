@@ -32,7 +32,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
   }
   async function link(kind, id) { const { rows } = await pool.query("SELECT attio_id FROM attio_links WHERE kind=$1 AND local_id=$2", [kind, id]); return rows[0] ? rows[0].attio_id : null; }
 
-  // No show senza azienda in Ponte: crea azienda e contatto dalla demo (o dal task Attio), li assegna all'SDR sulla campagna
+  // No show senza azienda in Ponte: crea azienda e contatto dalla demo (o dal task Attio), li assegna al BDR sulla campagna
   // e collega task e demo. prova=true: non scrive niente, dice cosa farebbe.
   async function collegaNoShow(tid, t, prova) {
     if (!ensureAzContatto || !t || t.aid || !t.by) return null;
@@ -51,16 +51,18 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     if (demo && demo.company_id) await saveLink("company", r.aid, demo.company_id);
     return Object.assign(plan, { aid: r.aid, cid: r.cid, nuovaAzienda: r.nuovaAz });
   }
-  // Chi riprende le demo saltate: config "sostituti" {u8:"u7", default:"u7"} (Francesca sostituisce Giorgia; senza SDR -> default)
+  // Chi riprende le demo saltate: config "sostituti" {u8:"u7", default:"u7"} (Francesca sostituisce Giorgia; senza BDR -> default)
   async function sostituti() {
     const { rows } = await pool.query("SELECT data FROM docs WHERE col='config' AND id='sostituti' AND NOT deleted");
     return rows[0] ? rows[0].data : { u7: ["u5", "u6"], u8: ["u5", "u6"], default: ["u5", "u6"] };
   }
+  // BDR i cui rifissaggi e richiami NON vanno su Ponte (utente 2026-12-22: Gaetano, u9). config "sync_esclusi" {uids:[...]}
+  async function esclusi() { const { rows } = await pool.query("SELECT data FROM docs WHERE col='config' AND id='sync_esclusi' AND NOT deleted"); return (rows[0] && Array.isArray(rows[0].data.uids)) ? rows[0].data.uids : ["u9"]; }
   // un sostituto può essere una lista (utente 2026-12-22: metà a Filippo, metà a Denise): scelta fissa per demo/task (hash dell'id)
   const hashId = t => { let h = 0; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
   const pickSost = (v, id) => Array.isArray(v) ? (v.length ? v[hashId(id) % v.length] : null) : (v || null);
   const STATI_REC = ["saltata", "riprogrammare", "annullata"];
-  // Regola utente 2026-12-11: per i no show si legge la nota di Attio (scritta da AE/SDR, non da Calic).
+  // Regola utente 2026-12-11: per i no show si legge la nota di Attio (scritta da AE/BDR, non da Calic).
   // La nota più recente che dice qualcosa decide: "annullata definitivamente / non rifissare / non interessato" -> niente task,
   // demo annullata; "rifissare / riprogrammare / recuperare" -> task. Nessuna indicazione -> task (come prima).
   const RE_DEF = /definitiv|non\s+(?:va|vanno|è\s+da|e'\s+da|da|deve\s+essere|devono\s+essere)\s+(?:rifissa|riprogramm|ripianific|recuper|richiama|ricontatt)|non\s+(?:rifissa|riprogramm|ripianific|recuper|ricontatt|richiama)\w*|nessun\s+(?:task|recupero|interesse)|non\s+(?:è\s+|e'\s+|sono\s+)?(?:più\s+)?interessat|non\s+(?:gli|le)\s+interessa|non\s+serve\s+(?:il\s+)?task|da\s+chiudere|\bclosed?\s+lost\b|\bnot\s+interested\b|\bdo\s+not\s+reschedule\b/i;
@@ -83,7 +85,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     return false;
   }
   // Ogni demo no show / da riprogrammare / annullata ha un task aperto di ripresa appuntamento, con azienda e contatto in Ponte.
-  // Un task già aperto per quella demo va bene (se è di un SDR sostituito passa al sostituto). prova=true: non scrive.
+  // Un task già aperto per quella demo va bene (se è di un BDR sostituito passa al sostituto). prova=true: non scrive.
   async function ensureRecupero(id, doc, prova, sost) {
     if (doc && doc.nascosta) return null; // demo di prova tolta da Ponte
     if (!doc || !STATI_REC.includes(doc.stato)) return null;
@@ -95,8 +97,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       return { demo: id, azienda: doc.azienda || doc.nome, stato: "annullata", definitiva: true, motivo: doc.motivoDef, taskChiusi: tk.map(t => t.id) };
     }
     sost = sost || await sostituti();
-    if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza SDR (prenotate dal sito): niente task
-    const target = pickSost(sost[doc.sdr], id) || doc.sdr || pickSost(sost.default, id) || null; if (!target) return { demo: id, motivo: "nessun SDR" };
+    if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza BDR (prenotate dal sito): niente task
+    if (doc.sdr && (await esclusi()).includes(doc.sdr)) return null; // rifissaggi di questo BDR fuori da Ponte
+    const target = pickSost(sost[doc.sdr], id) || doc.sdr || pickSost(sost.default, id) || null; if (!target) return { demo: id, motivo: "nessun BDR" };
     const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE $1 OR id LIKE $2 OR data->>'demo'=$3)", ["noshow\\_" + id + "\\_%", "drec\\_" + id + "\\_%", id]);
     const aperti = tk.filter(r => !r.data.fatto);
     const res = { demo: id, azienda: doc.azienda || doc.nome, stato: doc.stato, sdr: doc.sdr || null, a: target };
@@ -121,7 +124,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const out = []; for (const r of rows) { try { const x = await ensureRecupero(r.id, r.data, prova, sost); if (x) out.push(x); } catch (e) { out.push({ demo: r.id, errore: e.message }); } }
     res.json({ prova, sostituti: sost, out });
   }));
-  // Sposta i recuperi aperti (no show, demo da rifissare) di un SDR assente su altri SDR, a metà; l'azienda viene assegnata anche a loro.
+  // Sposta i recuperi aperti (no show, demo da rifissare) di un BDR assente su altri BDR, a metà; l'azienda viene assegnata anche a loro.
   // Body {from:"u7", to:["u5","u6"], sostituti:true} (sostituti: aggiorna anche la regola per i prossimi). ?prova=1 a secco.
   app.post("/api/bridge/sposta-recuperi", auth, wrap(async (req, res) => {
     const prova = req.query.prova === "1"; const b = req.body || {}; const from = String(b.from || ""); const to = (Array.isArray(b.to) ? b.to : []).map(String).filter(u => /^u\d+$/.test(u));
@@ -136,6 +139,19 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     if (!prova && b.sostituti) { const sv = await sostituti(); const ns = Object.assign({}, sv, { [from]: to, default: to }); for (const k of Object.keys(ns)) if (ns[k] === from || (Array.isArray(ns[k]) && ns[k].includes(from))) ns[k] = to; await putDoc("config", "sostituti", ns); }
     res.json({ prova, n: out.length, per, out });
+  }));
+  // Task già in Ponte dei BDR esclusi (da Attio o di recupero): ?prova=1 li conta, senza li chiude (chiusoAuto)
+  app.post("/api/bridge/esclusi-chiudi", auth, wrap(async (req, res) => {
+    const prova = req.query.prova === "1"; const E = await esclusi();
+    const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by' = ANY($1) AND COALESCE(data->>'fatto','false')<>'true' AND (id LIKE 'attio\\_%' OR id LIKE 'noshow\\_%' OR id LIKE 'drec\\_%' OR data->>'tipo'='noshow' OR data->>'origine'='attio')", [E]);
+    if (!prova) for (const r of rows) await putDoc("task", r.id, Object.assign({}, r.data, { fatto: true, fattoAt: new Date().toISOString(), chiusoAuto: "fuori da Ponte: richiami e rifissaggi di questo BDR solo su Attio" }));
+    res.json({ prova, esclusi: E, n: rows.length, task: rows.map(r => ({ id: r.id, by: r.data.by, tipo: r.data.tipo, testo: String(r.data.testo || "").slice(0, 80), giorno: r.data.giorno })) });
+  }));
+  // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
+  app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
+    const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
+    const r = await pool.query("UPDATE attio_queue SET status='skipped', last_error=COALESCE(last_error,'')||' · non ritentare (utente)' WHERE id = ANY($1) AND status<>'done' RETURNING id,kind,status", [ids]);
+    res.json({ ok: true, rows: r.rows });
   }));
   app.post("/api/bridge/collega-noshow", auth, wrap(async (req, res) => {
     const prova = req.query.prova === "1";
@@ -232,15 +248,15 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
 
   // Traduce un lavoro della coda in azioni semplici per l'agente
   async function describe(job, byId, byAid) {
-    const p = job.payload; const sdr = { name: (p.user && p.user.name) || "SDR", attio_email: (p.user && p.user.attio_email) || null };
+    const p = job.payload; const sdr = { name: (p.user && p.user.name) || "BDR", attio_email: (p.user && p.user.attio_email) || null };
     const base = { id: Number(job.id), kind: job.kind, created_at: job.created_at, sdr };
     if (job.kind === "contact_event") {
       const c = byId.get(p.cid); if (!c) return null;
       const ev = p.ev; const esito = ev.esito ? (LC[ev.esito] || ev.esito) : "";
-      const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dall'SDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota SDR";
-      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
+      const title = ev.tipo === "chiamata" ? "📞 Chiamata BDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dal BDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota BDR";
+      const content = ["BDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
         c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
-        ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
+        ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM BDR)"].filter(x => x != null).join("\n");
       const out = Object.assign(base, { company: await companyRef(c.aid, byAid), person: await personRef(c), note: { parent: c.fissoAz ? "company" : "person", title: c.fissoAz ? title + " · Contatto aziendale (fisso)" : title, content, at: ev.at } });
       if (ev.esito === "ric" && ev.richiamo) out.task = { local_id: "ric_" + job.id, attio_id: await link("task", "ric_" + job.id), content: "Richiamare " + ((c.n || "") + " " + (c.c || "")).trim() + " · " + (c.az || "") + (ev.nota ? " · " + ev.nota.replace(/\s+/g, " ").slice(0, 300) : ""), deadline_at: romeToISO(ev.richiamo, "09:00"), assignee_email: sdr.attio_email, link_to: ["company", "person"] };
       return out;
@@ -248,7 +264,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     if (job.kind === "company_event") {
       const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) + (ev.chiusura ? " · " + (LCH[ev.chiusura] || ev.chiusura) : "") : "";
       const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
-      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
+      const content = ["BDR: " + sdr.name, "Quando: " + fmtRome(ev.at), esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM BDR)"].filter(x => x != null).join("\n");
       return Object.assign(base, { company: await companyRef(p.aid, byAid), person: null, note: { parent: "company", title, content, at: ev.at } });
     }
     if (job.kind === "task_create") {
@@ -261,7 +277,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     if (job.kind === "demo_esito") {
       const L = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
       const ev = p.ev || {};
-      const content = ["SDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Esito: " + (L[ev.esito] || ev.esito), p.demo && p.demo.meeting ? "Demo del: " + p.demo.meeting : null, "", ev.nota || "", "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
+      const content = ["BDR: " + sdr.name, "Quando: " + fmtRome(ev.at), "Esito: " + (L[ev.esito] || ev.esito), p.demo && p.demo.meeting ? "Demo del: " + p.demo.meeting : null, "", ev.nota || "", "", "Inviato da Ponte (CRM BDR)"].filter(x => x != null).join("\n");
       return Object.assign(base, { company: null, person: null, note: { parent: "deal", deal_id: p.deal_id, title: "🎯 Esito demo da Ponte · " + (L[ev.esito] || ev.esito), content, at: ev.at } });
     }
     if (job.kind === "deal_note") return Object.assign(base, { company: null, person: null, note: { parent: "deal", deal_id: p.deal_id, title: p.title, content: p.content, at: p.at } });
@@ -287,8 +303,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const cid = bestId.split("@")[0]; const contacts = await allContacts(); const c = contacts.find(x => x.id === cid) || {};
     const { rows: us } = await pool.query("SELECT name FROM users WHERE id=$1", [parseInt(String(best.by || "").replace(/\D/g, ""), 10) || 0]);
     const camp = best.campagna || bestCamp || ((bestId.split("@")[1] || "").split(":")[0]);
-    const content = ["SDR: " + ((us[0] && us[0].name) || "SDR"), "Quando: " + fmtRome(best.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""), c.tel ? "Telefono: " + c.tel : null, camp && camp !== "generale" ? "Campagna: " + camp : null, "Esito: Demo fissata", best.nota ? "" : null, best.nota || null, "", "Inviato da Ponte (CRM SDR)"].filter(x => x != null).join("\n");
-    return { title: "📞 Nota dell'SDR alla demo fissata · " + ((us[0] && us[0].name) || "SDR"), content, at: best.at, user: { name: (us[0] && us[0].name) || "SDR" } };
+    const content = ["BDR: " + ((us[0] && us[0].name) || "BDR"), "Quando: " + fmtRome(best.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""), c.tel ? "Telefono: " + c.tel : null, camp && camp !== "generale" ? "Campagna: " + camp : null, "Esito: Demo fissata", best.nota ? "" : null, best.nota || null, "", "Inviato da Ponte (CRM BDR)"].filter(x => x != null).join("\n");
+    return { title: "📞 Nota del BDR alla demo fissata · " + ((us[0] && us[0].name) || "BDR"), content, at: best.at, user: { name: (us[0] && us[0].name) || "BDR" } };
   }
   // ---------- OUTBOX: cosa mandare ad Attio ----------
   app.get("/api/bridge/outbox", auth, wrap(async (req, res) => {
@@ -299,7 +315,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     for (const j of rows) { const d = await describe(j, byId, byAid); if (d) items.push(d); else skip.push(j.id); }
     if (skip.length) await pool.query("UPDATE attio_queue SET status='done',done_at=now(),last_error='saltato: dati mancanti' WHERE id = ANY($1)", [skip]);
     const { rows: c } = await pool.query("SELECT count(*)::int n FROM attio_queue WHERE status='pending'");
-    // Demo prese dagli SDR del CRM ma senza "sourced_by" in Attio: da scrivere sul deal
+    // Demo prese dai BDR del CRM ma senza "sourced_by" in Attio: da scrivere sul deal
     const { rows: dd } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted AND data->>'sdrFrom'='crm' AND COALESCE(data->>'sourcedWritten','')=''");
     const { rows: us } = await pool.query("SELECT id,name,attio_email,username FROM users");
     const byUid = new Map(us.map(u => ["u" + u.id, u]));
@@ -346,7 +362,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const matchCompany = x => (x && (local.get("company:" + x.company_id) || (x.company_domain && aidByDomain.get(String(x.company_domain).toLowerCase().replace(/^www\./, ""))) || (x.company_name && aidByName.get(String(x.company_name).trim().toLowerCase())))) || null;
     const matchPerson = x => { const lid = x && local.get("person:" + x.person_id); if (lid) return contacts.find(c => c.id === lid) || null; return (x && x.person_email && cidByEmail.get(String(x.person_email).toLowerCase())) || null; };
 
-    // Chi ha preso la demo: campo "sourced_by" di Attio se c'è, altrimenti l'ultimo SDR che ha lavorato quell'azienda prima della prenotazione
+    // Chi ha preso la demo: campo "sourced_by" di Attio se c'è, altrimenti l'ultimo BDR che ha lavorato quell'azienda prima della prenotazione
     async function lastWorker(aid, cid, before) {
       const { rows } = await pool.query("SELECT data FROM docs WHERE col='stato' AND NOT deleted AND data->>'aid'=$1", [aid]);
       let best = null;
@@ -373,7 +389,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const cont = { nome: str(d.person_name || (prev.contatto && prev.contatto.nome), 120), email: str(d.person_email || (prev.contatto && prev.contatto.email), 160), tel: str(d.person_phone || (prev.contatto && prev.contatto.tel), 40) };
       if (cont.nome || cont.email || cont.tel) doc.contatto = cont;
       if (d.meeting_at || prev.meetingAt) doc.meetingAt = str(d.meeting_at || prev.meetingAt, 40);
-      // l'esito dato dall'SDR su Ponte non si perde ai giri successivi
+      // l'esito dato dal BDR su Ponte non si perde ai giri successivi
       for (const k of ["esitoSdr", "esitoSdrAt", "esitoSdrBy", "esitiSdr"]) if (prev[k] !== undefined) doc[k] = prev[k];
       // ultima nota di stato scritta da Calic (es. "Meeting cancelled", "No show", "Meeting rescheduled")
       // Stato della demo: attiva (in programma), fatta, saltata (no show), da riprogrammare, da verificare (data passata senza esito)
@@ -395,18 +411,19 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       doc.storia = storia.slice(-20);
       doc.statoAt = prev.stato === doc.stato ? (prev.statoAt || doc.creata) : (prev.stato ? nowIso : doc.creata);
       doc.meetingPrec = prev.meeting && doc.meeting && prev.meeting !== doc.meeting ? prev.meeting : (prev.meetingPrec || "");
-      // nota "Demo fissata" dell'SDR copiata anche sul deal (richiesta utente 2026-12-11), una volta sola
+      // nota "Demo fissata" del BDR copiata anche sul deal (richiesta utente 2026-12-11), una volta sola
       if (prev.notaSdrDeal) doc.notaSdrDeal = prev.notaSdrDeal;
       else { try { const ns = await notaDemoSdr(doc); if (ns) { await pool.query("INSERT INTO attio_queue(kind,payload) VALUES('deal_note',$1)", [JSON.stringify(Object.assign({ deal_id: d.deal_id }, ns))]); doc.notaSdrDeal = ns.at; } } catch (e) { console.error("nota demo sdr", e.message); } }
       await putDoc("demo", id, doc); nd++;
       if (d.company_id && aid) await saveLink("company", aid, d.company_id);
-      // No show o da riprogrammare: task di ripresa appuntamento (SDR della demo, o chi lo sostituisce)
+      // No show o da riprogrammare: task di ripresa appuntamento (BDR della demo, o chi lo sostituisce)
       try { const r = await ensureRecupero(id, doc); if (r && r.creato) nt++; } catch (e) { console.error("recupero demo", e.message); }
     }
-    const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id));
+    const crmTaskIds = new Set(links.filter(l => l.kind === "task").map(l => l.attio_id)); const escl = await esclusi();
     for (const t of tasks) {
       if (!t.task_id || crmTaskIds.has(t.task_id)) continue; // nati dal CRM
       const sdr = (t.assignee_emails || []).map(e => findUid(e)).find(Boolean); if (!sdr) continue;
+      if (escl.includes(sdr)) continue; // richiami e rifissaggi di questo BDR restano solo su Attio
       const tid = "attio_" + String(t.task_id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
       const { rows: ex } = await pool.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       const prev = ex[0] ? ex[0].data : null;
@@ -477,7 +494,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       }
       return res.json({ day, lists: lists.map(l => Object.assign({}, l, { az: undefined })), eventi: ev.length, aziendeConAttivita: aids.length, aziendeAttivitaFuoriLista: aids.filter(a => !inList.has(a)).length, perTipo: ev.reduce((m, e) => (m[e.tipo + "/" + e.esito] = (m[e.tipo + "/" + e.esito] || 0) + 1, m), {}), primaUltima: ev.map(e => e.at).sort().filter((x, i, a) => i === 0 || i === a.length - 1), task: { delGiorno: tk.filter(t => t.g === day).length, fattiOggi: tk.filter(t => (t.f || "").startsWith(day)).length, perTipo: tk.reduce((m, t) => (m[t.tipo || "?"] = (m[t.tipo || "?"] || 0) + 1, m), {}) } });
     }
-    // ?telstat=1: contatti con/senza cellulare per assegnazione (SDR e campagna), e chiavi presenti sui contatti senza cellulare (nessun numero)
+    // ?telstat=1: contatti con/senza cellulare per assegnazione (BDR e campagna), e chiavi presenti sui contatti senza cellulare (nessun numero)
     if (req.query.telstat) {
       const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted");
       const byAid = new Map(); for (const r of as) { const aid = r.id.split("@")[0]; const k = r.id.includes("@") ? r.id.split("@")[1] : "vecchio"; (byAid.get(aid) || byAid.set(aid, []).get(aid)).push(k); }
@@ -487,7 +504,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const q2 = String(req.query.telstat).toLowerCase(); const ex = q2.length > 2 ? items.filter(c => ((c.n || "") + " " + (c.c || "") + " " + (c.az || "")).toLowerCase().includes(q2)).slice(0, 5).map(c => ({ id: c.id, aid: c.aid, az: c.az, keys: Object.keys(c), tel: c.tel ? "…" + String(c.tel).slice(-3) : "", x: c.x ? Object.keys(c.x) : [], imp: c.imp || c.importato || null })) : [];
       return res.json({ perAssegnazione: out, chiaviSenzaCell: keysNoTel, esempi: ex });
     }
-    // ?imp=1: task del file importato con SDR del task e SDR/campagne dell'azienda (per trovare task finiti all'SDR sbagliato)
+    // ?imp=1: task del file importato con BDR del task e BDR/campagne dell'azienda (per trovare task finiti al BDR sbagliato)
     if (req.query.imp) {
       const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE 'impric_%' OR id LIKE 'impaz_%')");
       const { rows: as } = await pool.query("SELECT id,data FROM docs WHERE col='assegna' AND NOT deleted");
@@ -517,7 +534,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
       return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
     }
-    // ?residue=1: per SDR e campagna, aziende assegnate, già lavorate (almeno un evento) e residue (mai lavorate in quella vista)
+    // ?residue=1: per BDR e campagna, aziende assegnate, già lavorate (almeno un evento) e residue (mai lavorate in quella vista)
     if (req.query.residue) {
       const { rows: as } = await pool.query("SELECT id, data->>'uid' uid, data->>'campagna' camp FROM docs WHERE col='assegna' AND NOT deleted AND COALESCE(data->>'uid','')<>''");
       const { rows: az } = await pool.query("SELECT id, jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) n, data->>'esito' e FROM docs WHERE col='aziende' AND NOT deleted AND id LIKE '%@%'");
@@ -596,7 +613,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const fissi = { aziendeConFisso: fx[0].n, diCuiPerCampagna: fx[0].camp, contattiAziendali: items.filter(c => c.fissoAz).length, ultimo: fe[0] ? fe[0].value : null };
     res.json({ fissi, demoProdotti, generale, accenti, perCampagna: pc, appErrori, apolloKey: !!process.env.APOLLO_API_KEY, esitiAziende: ea, appTelefoni: cd, appChiamate: cl[0].n, blocchi: bl.length, contatti: items.length, senzaAzienda: noAz, senzaAid: noAid, aziende: aidN.size, aziendeGrandi: big, assegnate: as, assegnaDocs: ac[0].n, taskAperti: tk, taskPerTipo: tp, storicoImport: sh[0], stati: st[0].n });
   }));
-  // Sposta un'azienda da (campagna, SDR) a (campagna, SDR): assegnazione, stato dei contatti e dell'azienda, task aperti. ?prova=1 non scrive.
+  // Sposta un'azienda da (campagna, BDR) a (campagna, BDR): assegnazione, stato dei contatti e dell'azienda, task aperti. ?prova=1 non scrive.
   app.post("/api/bridge/sposta", auth, wrap(async (req, res) => {
     const b = req.body || {}, aid = String(b.aid || ""), slug = n => String(n || "Generale").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "generale";
     if (!/^a\d{4,}$/.test(aid) || !/^u\d+$/.test(b.daUid || "") || !/^u\d+$/.test(b.aUid || "")) return res.status(400).json({ error: "parametri" });

@@ -123,17 +123,17 @@ async function createTask(content, deadlineISO, linked, assigneeEmail) {
 
 // ---------- lavori in coda ----------
 async function handle(job) {
-  const p = job.payload; const sdr = (p.user && p.user.name) || "SDR";
+  const p = job.payload; const sdr = (p.user && p.user.name) || "BDR";
   if (job.kind === "contact_event") {
     const c = await contactById(p.cid); if (!c) return;
     const companyId = await ensureCompany(c.aid, c);
     const personId = await ensurePerson(p.cid, c, companyId);
     const ev = p.ev; const esito = ev.esito ? (LC[ev.esito] || ev.esito) : "";
-    const title = ev.tipo === "chiamata" ? "📞 Chiamata SDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dall'SDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota SDR";
+    const title = ev.tipo === "chiamata" ? "📞 Chiamata BDR" + (esito ? " · " + esito : "") : ev.tipo === "soppresso" ? "🚫 Contatto soppresso dal BDR" : ev.tipo === "ripristino" ? "↩️ Contatto ripristinato" : "📝 Nota BDR";
     const lines = [
-      "SDR: " + sdr, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
+      "BDR: " + sdr, "Quando: " + fmtRome(ev.at), "Contatto: " + ((c.n || "") + " " + (c.c || "")).trim() + (c.t ? " (" + c.t + ")" : ""),
       c.tel ? "Telefono: " + c.tel : null, ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito: " + esito : null, ev.richiamo ? "Richiamo: " + ev.richiamo : null,
-      ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)",
+      ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM BDR)",
     ];
     await createNote(personId ? "people" : "companies", personId || companyId, title, lines, ev.at);
     if (ev.esito === "ric" && ev.richiamo) {
@@ -147,7 +147,7 @@ async function handle(job) {
     const companyId = await ensureCompany(p.aid); if (!companyId) return;
     const ev = p.ev; const esito = ev.esito ? (LA[ev.esito] || ev.esito) + (ev.chiusura ? " · " + (LCH[ev.chiusura] || ev.chiusura) : "") : "";
     const title = ev.tipo === "chiamata" ? "📞 Chiamata al centralino" + (esito ? " · " + esito : "") : (esito ? "🏢 Feedback azienda · " + esito : "📝 Nota azienda");
-    await createNote("companies", companyId, title, ["SDR: " + sdr, "Quando: " + fmtRome(ev.at), ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM SDR)"], ev.at);
+    await createNote("companies", companyId, title, ["BDR: " + sdr, "Quando: " + fmtRome(ev.at), ev.campagna ? "Campagna: " + ev.campagna : null, esito ? "Esito azienda: " + esito : null, ev.nota ? "" : null, ev.nota || null, "", "Inviato da Ponte (CRM BDR)"], ev.at);
     return;
   }
   if (job.kind === "task_create") {

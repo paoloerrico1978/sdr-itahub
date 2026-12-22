@@ -433,7 +433,7 @@ body.pz-on::after{content:"";position:fixed;inset:0;border:8px solid #dc2626;poi
 
 <div id="pzOverlay" hidden></div>
 <header class="top"><div class="in">
-  <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM SDR</small></a>
+  <a class="brand" href="#oggi" aria-label="Ponte"><img src="/icon-192.png" alt="" width="26" height="26" style="border-radius:7px">Ponte<small>CRM BDR</small></a>
   <nav class="tabs"><a href="#dashboard" id="t-dashboard">Dashboard</a><a href="#oggi" id="t-oggi">Oggi</a><a href="#task" id="t-task">Task</a><a href="#workflow" id="t-workflow">Workflow <sup class="beta">beta</sup></a><a href="#podio" id="t-podio">🏆 Podio</a><a href="#risultati" id="t-risultati" hidden>Risultati</a><a href="#demo" id="t-demo">Demo</a><a href="#aziende" id="t-aziende">Aziende</a><a href="#contatti" id="t-contatti">Contatti</a><a href="#report" id="t-report" hidden>Report</a><a href="#admin" id="t-admin" hidden>Admin</a></nav>
   <div class="me"><a href="#oggi" id="pzBtn" class="btn mini pz-btn" hidden></a><a href="#telefono" id="appSemBtn" class="btn mini" hidden><span class="sem-dot" aria-hidden="true"></span><span class="sem-l">App</span></a><button type="button" id="reloadBtn" class="btn mini" title="Aggiorna la pagina" aria-label="Aggiorna la pagina">↻</button><button type="button" id="scriptBtn" class="btn mini" title="Script di chiamata: la guida della campagna su cui stai lavorando" aria-label="Apri lo script di chiamata">📜 Script</button><button type="button" id="meBtn" class="mebtn" aria-haspopup="true" aria-expanded="false" aria-controls="meMenu" title="Il tuo menu"><span id="me"></span><span class="caret" aria-hidden="true">▾</span></button>
     <div id="meMenu" class="memenu" hidden>
@@ -478,13 +478,35 @@ function isChiusa(aid){ return !!LCH[stA(aid)]; }
 const LC = Object.fromEntries(ESITI_C.map(e=>[e.k,e.t])); LC.app="Demo fissata"; LC.sopp="Soppresso"; LC.nr="Non risponde / segreteria"; LC.int="Interessato"; // vecchi esiti, solo per lo storico
 const LA = Object.assign({in:"In lavorazione",chiusa:"Chiusa",int:"Interessata",demo:"Demo fissata",no:"Non interessata",nt:"Non in target"},Object.fromEntries(ESITI_A.map(e=>[e.k,e.t]))); // int/demo/no/nt: vecchi esiti, solo per lo storico
 const BUCKETS=4;
-// Assegnazioni aziende -> SDR
+// Assegnazioni aziende -> BDR
 function ownerOf(aid){ const a=S.assign&&S.assign.get(aid); return a&&a.uid||null; }
 // Se due persone hanno lo stesso nome, accanto al nome compare l'email
 function dupName(t){ return t&&(S.team||[]).filter(x=>x.name===t.name).length>1; }
 function teamName(uid){ const t=(S.team||[]).find(x=>x.id===uid); return t?t.name+(dupName(t)&&t.username?" ("+t.username+")":""):(S.names[uid]||"utente"); }
+// Sposta aziende tra BDR (utente 2026-12-22): finestra con Da, Campagna, A (uno o più, a metà), solo residue
+document.addEventListener("click",e=>{ if(!e.target.closest||!e.target.closest("#spostaAzBtn")) return; spostaAzModal(); });
+function spostaAzModal(){
+  const bdr=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
+  const opts=bdr.map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+'</option>').join("");
+  const w=document.createElement("div"); w.className="modal"; w.id="spAzW"; w.setAttribute("role","dialog");
+  w.innerHTML='<div class="box tbox stack" style="max-width:520px"><h2 style="margin:0">↔ Sposta aziende tra BDR</h2><p class="muted">Le aziende passano ai BDR scelti, insieme ai loro task aperti, e vengono tolte a chi le aveva. Con più BDR si dividono a metà.</p>'+
+   '<label>Da<select id="spFrom"><option value="">Scegli…</option>'+opts+'</select></label>'+
+   '<label>Campagna<select id="spCamp"><option value="">Tutte le campagne</option>'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</select></label>'+
+   '<div><b>A</b><div id="spTo">'+bdr.map(t=>'<label class="chk"><input type="checkbox" value="'+esc(t.id)+'"> '+esc(teamName(t.id))+'</label>').join(" ")+'</div></div>'+
+   '<label class="chk"><input type="checkbox" id="spRes" checked> Solo le aziende ancora da lavorare (residue)</label>'+
+   '<p id="spInfo" class="muted"></p><div class="pager"><button class="btn" id="spNo">Annulla</button><button class="btn pri" id="spGo" disabled>Sposta</button></div></div>';
+  document.body.appendChild(w);
+  const val=()=>({from:$("#spFrom").value,campagna:$("#spCamp").value,to:[...w.querySelectorAll("#spTo input:checked")].map(i=>i.value),residue:$("#spRes").checked});
+  let tk=0; const anteprima=async()=>{ const v=val(); const my=++tk; $("#spGo").disabled=true; if(!v.from||!v.to.length||v.to.includes(v.from)){ $("#spInfo").textContent=v.to.includes(v.from)?"Togli "+teamName(v.from)+" dai destinatari.":"Scegli da chi e a chi."; return; }
+    $("#spInfo").textContent="Conto le aziende…";
+    try{ const r=await CRM.api("POST","/api/admin/sposta-aziende",Object.assign({prova:true},v)); if(my!==tk) return;
+      $("#spInfo").textContent=r.n?(r.n+" aziende da spostare: "+Object.keys(r.per).map(u=>teamName(u)+" "+r.per[u]).join(", ")+"."):"Nessuna azienda da spostare con queste scelte."; $("#spGo").disabled=!r.n; }catch(err){ $("#spInfo").textContent=err.message; } };
+  w.addEventListener("change",anteprima);
+  $("#spNo").onclick=()=>w.remove(); w.addEventListener("click",e=>{ if(e.target===w) w.remove(); });
+  $("#spGo").onclick=async()=>{ $("#spGo").disabled=true; $("#spInfo").textContent="Sposto…"; try{ const r=await CRM.api("POST","/api/admin/sposta-aziende",val()); $("#spInfo").textContent="Fatto: "+r.n+" aziende spostate."; toast("Spostate "+r.n+" aziende"); await CRM.sync(); setTimeout(()=>{ w.remove(); derive(); render(true); },900); }catch(err){ $("#spInfo").textContent=err.message; $("#spGo").disabled=false; } };
+}
 function ownerOpts(withFree){ return (withFree?'<option value="">Nessuno (libera)</option>':'')+(S.team||[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+(t.role!=="sdr"?" · "+(t.role==="superadmin"?"super admin":"admin"):"")+'</option>').join(""); }
-// a chi è assegnata un'azienda lo vedono solo gli admin: l'SDR vede "a te" o "di un collega" (regola dell'utente, 9/12)
+// a chi è assegnata un'azienda lo vedono solo gli admin: il BDR vede "a te" o "di un collega" (regola dell'utente, 9/12)
 function ownerTag(aid){ const o=ownerOf(aid); if(!S.isOwner){ const L=(S.assignAll&&S.assignAll.get(aid))||[]; if(L.some(a=>a.uid===S.uid)) return whoTag(S.uid); if(L.length) return '<span class="own">di un collega</span>'; } if(!o) return '<span class="own free">libera</span>'; return whoTag(o); }
 
 const S={db:null,user:null,uid:null,canWrite:true,contacts:[],byId:new Map(),az:new Map(),azList:[],stato:new Map(),astato:new Map(),statoRaw:new Map(),astatoRaw:new Map(),assignRaw:new Map(),assignAll:new Map(),ctxCamp:{},campFilter:"",soppAny:new Set(),loaded:false,names:{},obiettivi:new Map(),config:new Map(),isOwner:false,taskFilter:{who:"mine",camp:"",st:"open",q:"",day:""},oggi:new Map(),taskOpen:new Map(),taskRecent:new Map(),showAllTasks:false,
@@ -559,7 +581,7 @@ function isPrio(c){ return ruoli(c).length>0; }
 function ruoliTag(c){ return ruoli(c).map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""); }
 function azPrio(a){ return !!(a&&a.contacts.some(c=>isPrio(c)&&!isSopp(c.id))); }
 function prioSort(list){ return list.slice().sort((x,y)=>prioRank(y)-prioRank(x)); }
-// Stella (utente 2026-12-22): l'SDR segna a mano un contatto importante; va in alto, prima dei ruoli marketing/tech
+// Stella (utente 2026-12-22): il BDR segna a mano un contatto importante; va in alto, prima dei ruoli marketing/tech
 function isStar(cid){ const s=S.stato.get(cid); return !!(s&&s.stella); }
 function prioRank(c){ return (c&&isStar(c.id)?2:0)+(c&&isPrio(c)?1:0); }
 function starBtn(c){ const on=isStar(c.id); return '<button type="button" class="starbtn'+(on?' on':'')+'" data-star="'+esc(c.id)+'" title="'+(on?'Importante: tocca per togliere la stella':'Segna come importante (va in alto)')+'" aria-label="'+(on?'Togli la stella':'Segna come importante')+'" aria-pressed="'+on+'">'+(on?'★':'☆')+'</button>'; }
@@ -574,11 +596,11 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     await ref.set(doc); S.stato.set(c.id,doc); toast(on?"⭐ "+nome(c)+" è importante: va in alto":"Stella tolta a "+nome(c)); render(true); }
   catch(x){ b.disabled=false; failSave(x); } },true);
 function bucketOf(id){ return (parseInt(baseOf(id).replace(/\D/g,""),10)||0)%BUCKETS; }
-// ---------- campagne: la stessa azienda può essere lavorata su più campagne, ognuna con il suo SDR, stato ed esiti ----------
+// ---------- campagne: la stessa azienda può essere lavorata su più campagne, ognuna con il suo BDR, stato ed esiti ----------
 // Documenti per campagna: stato/<cid>@<camp>, aziende/<aid>@<camp>, assegna/<aid>@<camp>. aziende/<aid> resta condiviso (fisso).
 function slugC(n){ return String(n||"Generale").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"generale"; }
 function baseOf(id){ return String(id).split("@")[0]; }
-// la "vista" di un SDR su un'azienda: <campagna>:<uid> (più SDR anche sulla stessa campagna)
+// la "vista" di un BDR su un'azienda: <campagna>:<uid> (più BDR anche sulla stessa campagna)
 function slugOf(k){ return String(k||"generale").split(":")[0]; }
 function campName(k){ k=slugOf(k); const c=campagne().find(x=>slugC(x)===k); return c||(k==="generale"?"Generale":k); }
 function campOf(aid){
@@ -592,7 +614,7 @@ function sidC(c){ return c.id+"@"+campOf(c.aid); }
 function sidA(aid){ return aid+"@"+campOf(aid); }
 function campKeys(){ const ks=new Set(campagne().map(slugC)); for(const L of (S.assignAll||new Map()).values()) for(const a of L) ks.add(slugOf(a.camp)); ks.add("generale"); return [...ks]; }
 function myTaskOn(aid){ for(const [,t] of allTasks()) if(t.by===S.uid&&t.aid===aid) return true; for(const [,d] of (S.demo||new Map())) if(d.sdr===S.uid&&d.aid===aid) return true; return false; } // task o demo propri su quell'azienda: la scheda resta apribile
-function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return !L.some(a=>a.uid===S.uid); } // l'SDR vede solo le aziende assegnate a sé (niente libere, niente dei colleghi)
+function hiddenForMe(aid){ if(S.isOwner) return false; const L=(S.assignAll&&S.assignAll.get(aid))||[]; return !L.some(a=>a.uid===S.uid); } // il BDR vede solo le aziende assegnate a sé (niente libere, niente dei colleghi)
 // viste per chi guarda: per ogni azienda la campagna "di contesto" (la mia, o quella scelta dall'admin)
 function derive(){
   if(!S.assignRaw) return;
@@ -611,7 +633,7 @@ function derive(){
   for(const [id,d] of S.astatoRaw){ const i=id.indexOf("@"); if(i<0) continue; const aid=id.slice(0,i); if(id.slice(i+1)!==campOf(aid)) continue; const sh=as.get(aid)||{}; as.set(aid,Object.assign({},sh,d,{fisso:sh.fisso||d.fisso||""})); }
   S.astato=as;
 }
-// scheda azienda: le campagne di questa azienda (admin: tutte, con cambio; SDR: le sue)
+// scheda azienda: le campagne di questa azienda (admin: tutte, con cambio; BDR: le sue)
 function campPanel(aid){
   const L=(S.assignAll.get(aid)||[]).filter(a=>S.isOwner||a.uid===S.uid); const cur=campOf(aid);
   if(!S.isOwner&&L.length<2) return "";
@@ -621,18 +643,18 @@ function campPanel(aid){
     h+='<span style="display:inline-flex;gap:2px"><button type="button" class="chip" data-camp="'+esc(a.camp)+'" aria-pressed="'+(a.camp===cur)+'">'+esc(campName(a.camp))+' · '+esc(teamName(a.uid))+(LCH[k]?' · '+esc(LCH[k]):'')+'</button>'+(S.isOwner&&S.canWrite?'<button type="button" class="chip" data-rm="'+esc(a.camp)+'" data-rmu="'+esc(a.uid)+'" title="Togli '+esc(teamName(a.uid))+' da '+esc(campName(a.camp))+'" aria-label="Togli '+esc(teamName(a.uid))+' da '+esc(campName(a.camp))+'">×</button>':'')+'</span>'; }
   if(S.isOwner&&!seen.has(cur)) h+='<button type="button" class="chip" data-camp="'+esc(cur)+'" aria-pressed="true">'+esc(campName(cur))+' · libera</button>';
   h+='</div></div>';
-  if(S.isOwner&&S.canWrite) h+='<div class="adm-row"><span class="lbl">Aggiungi campagna o SDR</span><select id="ncCamp" style="width:auto">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</select><select id="ncUid" style="width:auto">'+ownerOpts(false)+'</select><button class="btn mini" id="ncGo">Aggiungi</button></div>';
+  if(S.isOwner&&S.canWrite) h+='<div class="adm-row"><span class="lbl">Aggiungi campagna o BDR</span><select id="ncCamp" style="width:auto">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</select><select id="ncUid" style="width:auto">'+ownerOpts(false)+'</select><button class="btn mini" id="ncGo">Aggiungi</button></div>';
   return h;
 }
 function wireCampPanel(aid){
   app.querySelectorAll("#campChips [data-camp]").forEach(b=>b.addEventListener("click",()=>{ S.ctxCamp[aid]=b.dataset.camp; derive(); render(true); }));
-  const g=$("#ncGo"); if(g) g.addEventListener("click",async()=>{ const camp=$("#ncCamp").value, uid=$("#ncUid").value; if(!camp||!uid){ toast("Scegli campagna e SDR"); return; } g.disabled=true;
+  const g=$("#ncGo"); if(g) g.addEventListener("click",async()=>{ const camp=$("#ncCamp").value, uid=$("#ncUid").value; if(!camp||!uid){ toast("Scegli campagna e BDR"); return; } g.disabled=true;
     try{ await CRM.api("POST","/api/assign",{aids:[aid],uid,campagna:camp}); await CRM.sync(); S.ctxCamp[aid]=slugC(camp)+":"+uid; toast(camp+" aggiunta per "+teamName(uid)); render(true); }catch(e){ toast(e.message); g.disabled=false; } });
   app.querySelectorAll("[data-rm]").forEach(b=>b.addEventListener("click",async()=>{ const k=b.dataset.rm, u=b.dataset.rmu;
     if(!b.dataset.ok){ b.dataset.ok="1"; b.textContent="Togli "+teamName(u)+"?"; return; } // secondo clic = conferma
     b.disabled=true; try{ await CRM.api("POST","/api/assign",{aids:[aid],uid:u,campagna:campName(k),rimuovi:true}); await CRM.sync(); delete S.ctxCamp[aid]; toast(teamName(u)+" tolto da "+campName(k)); derive(); render(true); }catch(e){ toast(e.message); b.disabled=false; } }));
 }
-// le altre campagne su questo contatto (per l'avviso all'SDR)
+// le altre campagne su questo contatto (per l'avviso al BDR)
 function altreCampagne(c){
   const out=[]; const mine=campOf(c.aid);
   for(const [id,d] of S.statoRaw){ const i=id.indexOf("@"); if(i<0||id.slice(0,i)!==c.id) continue; const k=id.slice(i+1); if(k===mine||!d||!d.ultimo) continue; out.push({camp:k,ultimo:d.ultimo}); }
@@ -758,7 +780,7 @@ function bars(order,cnt,tot,lab){
 }
 function renderDash(){
   const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
-  // SDR: solo i propri dati (aziende assegnate a sé, contatti di quelle aziende, chiamate e richiami propri)
+  // BDR: solo i propri dati (aziende assegnate a sé, contatti di quelle aziende, chiamate e richiami propri)
   const solo=!S.isOwner; const myAz=solo?S.azList.filter(a=>((S.assignAll&&S.assignAll.get(a.aid))||[]).some(x=>x.uid===S.uid)):S.azList;
   const myAid=new Set(myAz.map(a=>a.aid)); const myC=solo?S.contacts.filter(c=>myAid.has(c.aid)):S.contacts;
   const cc={nuovo:0}; ESITI_C.forEach(e=>cc[e.k]=0);
@@ -784,10 +806,10 @@ function renderDash(){
   if(S.isOwner) h+=demoPanel(); else h+=myDemoPanel()+myProdPanel();
   h+='<div class="grid2"><div class="panel stack"><div class="sec-t"><h2>Aziende</h2><span class="muted mini">'+lavA+' lavorate su '+totA+'</span></div>'+bars(["nuovo","in",...ESITI_A.map(e=>e.k)],ca,totA,labA)+'</div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Contatti</h2><span class="muted mini">'+lavC+' lavorati su '+totC+'</span></div>'+bars(["nuovo",...ESITI_C.map(e=>e.k)],cc,totC,labC)+'</div></div>';
-  h+='<div class="grid2"><div class="panel stack"><h2>'+(solo?'Le mie chiamate':'Chiamate per SDR')+'</h2>';
+  h+='<div class="grid2"><div class="panel stack"><h2>'+(solo?'Le mie chiamate':'Chiamate per BDR')+'</h2>';
   const us=Object.keys(per);
   if(!us.length) h+='<div class="muted">Ancora nessuna chiamata registrata.</div>';
-  else { h+='<table class="tbl"><thead><tr><th>SDR</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Totali</th><th class="r">Demo</th></tr></thead><tbody>'; for(const u of us){ const p=per[u]; h+='<tr><td>'+esc(whoFull(u))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.demo+'</td></tr>'; } h+='</tbody></table>'; }
+  else { h+='<table class="tbl"><thead><tr><th>BDR</th><th class="r">Oggi</th><th class="r">7 gg</th><th class="r">Totali</th><th class="r">Demo</th></tr></thead><tbody>'; for(const u of us){ const p=per[u]; h+='<tr><td>'+esc(whoFull(u))+'</td><td class="r">'+p.oggi+'</td><td class="r">'+p.sett+'</td><td class="r">'+p.tot+'</td><td class="r">'+p.demo+'</td></tr>'; } h+='</tbody></table>'; }
   if(!solo&&S.assign&&S.assign.size){
     const port=new Map(); let free=0, freeLav=0;
     for(const a of S.azList){ const o=ownerOf(a.aid); const lav=stA(a.aid)!=="nuovo"; if(!o){ free++; if(lav) freeLav++; continue; } const p=port.get(o)||{tot:0,lav:0,demo:0}; p.tot++; if(lav) p.lav++; if(stA(a.aid)==="demo") p.demo++; port.set(o,p); }
@@ -840,11 +862,11 @@ function renderAziende(){
   const F=S.fa;
   if(!S.isOwner&&F.own&&F.own!=="mine") F.own="";
   if(!$("#azview")){
-    let h='<div class="stack" id="azview"><div class="toolbar"><h1>Aziende</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.canWrite?'<button class="btn pri" id="newAzBtn">+ Nuova azienda</button>':'')+'</div>';
+    let h='<div class="stack" id="azview"><div class="toolbar"><h1>Aziende</h1><span class="muted" id="cnt"></span><span class="sp"></span>'+(S.isOwner?'<button class="btn" id="spostaAzBtn">↔ Sposta aziende tra BDR</button>':'')+(S.canWrite?'<button class="btn pri" id="newAzBtn">+ Nuova azienda</button>':'')+'</div>';
     h+='<div class="filters"><input class="q" type="search" id="q" placeholder="Cerca azienda, città, settore, persona, email o telefono…" autocomplete="off">';
     h+='<select id="st" aria-label="Stato azienda"><option value="">Tutti gli stati</option><option value="nuovo">Da lavorare</option><option value="lav">Lavorate (tutte)</option><option value="in">In lavorazione</option>'+ESITI_A.map(e=>'<option value="'+e.k+'">'+esc(e.t)+'</option>').join("")+'</select>';
     h+='<select id="reg" aria-label="Regione">'+regOpts(S.azList)+'</select>';
-    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option>'+(S.isOwner?'<option value="free">Libere (non assegnate)</option><option value="shared">Condivise (più SDR o campagne)</option>':'')+''+(S.isOwner?(S.team||[]):[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
+    h+='<select id="own" aria-label="Assegnazione"><option value="">Tutte le assegnazioni</option><option value="mine">Assegnate a me</option>'+(S.isOwner?'<option value="free">Libere (non assegnate)</option><option value="shared">Condivise (più BDR o campagne)</option>':'')+''+(S.isOwner?(S.team||[]):[]).filter(t=>t.active).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join("")+'</select>';
     if(S.isOwner) h+='<select id="campF" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campKeys().map(k=>'<option value="'+esc(k)+'"'+(S.campFilter===k?' selected':'')+'>'+esc(campName(k))+'</option>').join("")+'</select>';
     h+='<label class="chk"><input type="checkbox" id="tel"> Con almeno un cellulare</label></div>';
     if(S.isOwner) h+='<div class="pager"><label class="chk"><input type="checkbox" id="selAll"> Seleziona tutte le aziende filtrate</label></div>';
@@ -877,7 +899,7 @@ function renderAziende(){
 function renderBulk(){
   const b=$("#bulk"); if(!b) return;
   if(!S.isOwner||!S.sel.size){ b.innerHTML=""; return; }
-  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><select id="bulkCamp" aria-label="Campagna">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'"'+(S.campFilter===slugC(n)?' selected':'')+'>'+esc(n)+'</option>').join("")+'</select><label class="chk" title="Toglie l’azienda agli altri SDR su questa campagna e passa anche i suoi task aperti"><input type="checkbox" id="bulkMove"> Sposta (togli agli altri SDR)</label><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
+  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><select id="bulkCamp" aria-label="Campagna">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'"'+(S.campFilter===slugC(n)?' selected':'')+'>'+esc(n)+'</option>').join("")+'</select><label class="chk" title="Toglie l’azienda agli altri BDR su questa campagna e passa anche i suoi task aperti"><input type="checkbox" id="bulkMove"> Sposta (togli agli altri BDR)</label><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
   $("#bulkNone").addEventListener("click",()=>{ S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); });
   $("#bulkGo").addEventListener("click",async()=>{
     const uid=$("#bulkTo").value||null; const aids=[...S.sel]; const campagna=$("#bulkCamp").value; const sposta=!!($("#bulkMove")&&$("#bulkMove").checked&&uid); $("#bulkGo").disabled=true;
@@ -999,12 +1021,12 @@ function notesForAz(a){
 }
 
 // ---------- storico ----------
-// chi ha fatto cosa: per gli admin un tag col nome dell'SDR (e la campagna), per gli SDR "tu"/"collega"
+// chi ha fatto cosa: per gli admin un tag col nome del BDR (e la campagna), per i BDR "tu"/"collega"
 function byTag(ev){
   if(!S.isOwner) return esc(who(ev.by))+(ev.imp?' · dal file':'');
   return '<span class="own'+(ev.by===S.uid?' me':'')+'">👤 '+esc(ev.by?whoFull(ev.by):"—")+'</span>'+(ev._camp?' <span class="camp">'+esc(campName(ev._camp))+'</span>':'')+(ev.imp?' <span class="muted">dal file</span>':'');
 }
-// admin: lo storico di tutte le viste (campagne e SDR) di un contatto o di un'azienda, insieme
+// admin: lo storico di tutte le viste (campagne e BDR) di un contatto o di un'azienda, insieme
 function storicoAll(raw,base,fallback){
   if(!S.isOwner) return fallback||[];
   const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
@@ -1033,7 +1055,7 @@ function timeline(list,labFn,tl){
   return h+'</div>';
 }
 function field(l,v,link){ return v?'<dt>'+esc(l)+'</dt><dd>'+(link?('<a href="'+esc(link)+'" target="_blank" rel="noopener">'+esc(v)+'</a>'):esc(v))+'</dd>':""; }
-// ---------- anagrafica modificabile (SDR e admin) + campi personalizzati ----------
+// ---------- anagrafica modificabile (BDR e admin) + campi personalizzati ----------
 const FC_C=[["n","Nome"],["c","Cognome"],["t","Ruolo"],["sen","Seniority"],["dep","Reparto"],["tel","Cellulare"],["em","Email"],["li","LinkedIn (link)"]];
 const FC_A=[["az","Nome azienda"],["set","Settore"],["dip","Dipendenti"],["web","Sito web"],["lia","LinkedIn azienda (link)"],["cit","Città"],["ind","Zona"],["reg","Regione"]];
 S.ed={key:"",vals:{},x:[]};
@@ -1077,7 +1099,7 @@ function wireAnag(kind,o,key){
 }
 // Apollo on demand: cerca le persone dell'azienda (gratis), aggiunge solo quelle scelte (crediti Apollo)
 S.ap={aid:"",busy:false,list:null,sel:new Set(),err:"",needDomain:false,domain:"",info:""};
-// budget mensile di arricchimenti dello SDR (gli admin non hanno limite)
+// budget mensile di arricchimenti dello BDR (gli admin non hanno limite)
 function bdgLoad(){ CRM.api("GET","/api/budget").then(b=>{ S.bdg=b; render(true); }).catch(()=>{}); }
 function bdgTxt(sv){ const b=S.bdg&&S.bdg[sv]; if(!b||S.bdg.admin) return ""; const fin=b.usati>=b.limite;
   return '<span class="mini '+(fin?'':'muted')+'"'+(fin?' style="color:var(--danger,#c0392b);font-weight:600"':'')+'>'+(fin?'Budget finito: ':'Arricchimenti del mese: ')+Math.round(b.usati)+' / '+b.limite+'</span>'; }
@@ -1472,7 +1494,7 @@ function adminReport(){
   const nm=u=>u?teamName(u):"—";
   sdrs.sort((a,b)=>nm(a).localeCompare(nm(b),"it"));
   let h='';
-  // 0) riepilogo per SDR: una riga per ogni SDR attivo, anche senza attività
+  // 0) riepilogo per BDR: una riga per ogni BDR attivo, anche senza attività
   {
     const team=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false).map(t=>t.id);
     const ids=[...new Set(team.concat(calls.map(e=>e.by).filter(Boolean)))].filter(u=>{ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; });
@@ -1489,7 +1511,7 @@ function adminReport(){
       return [nm(u),mine.length,cc.length?Math.round(risp/cc.length*100)+"%":"—",cc.filter(e=>e.esito==="li").length,cc.filter(e=>e.esito==="demo"||e.esito==="app").length,az,tk,dm.length,by("attiva"),by("fatta"),by("saltata"),by("riprogrammare"),by("persa"),rif];
     });
     const sum=i=>rows0.reduce((s,r)=>s+(typeof r[i]==="number"?r[i]:0),0);
-    h+=repTable("sdr","Riepilogo per SDR","una riga per ogni SDR · demo = prese o in calendario nel periodo, per stato attuale in Attio · task rifissare = no show ancora da riprogrammare",["SDR","Chiamate","Risposta","Msg LinkedIn","Demo segnate","Aziende lavorate","Task chiusi","Demo in Attio","In programma","Fatte","No show","Da riprogrammare","Annullate","Task rifissare aperti"],rows0,["Totale",sum(1),"",sum(3),sum(4),sum(5),sum(6),sum(7),sum(8),sum(9),sum(10),sum(11),sum(12),sum(13)]);
+    h+=repTable("sdr","Riepilogo per BDR","una riga per ogni BDR · demo = prese o in calendario nel periodo, per stato attuale in Attio · task rifissare = no show ancora da riprogrammare",["BDR","Chiamate","Risposta","Msg LinkedIn","Demo segnate","Aziende lavorate","Task chiusi","Demo in Attio","In programma","Fatte","No show","Da riprogrammare","Annullate","Task rifissare aperti"],rows0,["Totale",sum(1),"",sum(3),sum(4),sum(5),sum(6),sum(7),sum(8),sum(9),sum(10),sum(11),sum(12),sum(13)]);
   }
   // 1) chiamate per giorno
   const cd=new Map(); for(const e of calls){ const d=dayOf(e.at); const m=cd.get(d)||{}; m[e.by||"?"]=(m[e.by||"?"]||0)+1; m._=(m._||0)+1; cd.set(d,m); }
@@ -1506,8 +1528,8 @@ function adminReport(){
   for(const e of calls) if(e.kind==="c"&&(e.esito==="demo"||e.esito==="app")) bump(dayOf(e.at),"crm");
   for(const [,d] of demos) if(d.creata&&inP(dayOf(d.creata))){ bump(dayOf(d.creata),"attio"); if(d.sdr) bump(dayOf(d.creata),"sdr"); }
   const rows3=days.filter(d=>dd.has(d)).map(d=>[fmtD(d),dd.get(d).crm,dd.get(d).attio,dd.get(d).sdr]);
-  h+=repTable("demogiorno","Demo prese per giorno","“Demo fissata” segnata dagli SDR e demo arrivate da Attio (calic)",["Giorno","Segnate dagli SDR","Create in Attio","di cui attribuite a un SDR"],rows3,["Totale"].concat(["crm","attio","sdr"].map(k=>[...dd.values()].reduce((s,m)=>s+m[k],0))));
-  // 4) produttività SDR
+  h+=repTable("demogiorno","Demo prese per giorno","“Demo fissata” segnata dai BDR e demo arrivate da Attio (calic)",["Giorno","Segnate dai BDR","Create in Attio","di cui attribuite a un BDR"],rows3,["Totale"].concat(["crm","attio","sdr"].map(k=>[...dd.values()].reduce((s,m)=>s+m[k],0))));
+  // 4) produttività BDR
   const tasks=[...allTasks().values()];
   const prod=new Set(sdrs); demos.forEach(([,d])=>{ if(d.sdr&&d.creata&&inP(dayOf(d.creata))) prod.add(d.sdr); }); tasks.forEach(t=>{ if(t.fatto&&t.fattoAt&&inP(dayOf(t.fattoAt))&&t.by) prod.add(t.by); });
   const rows4=[...prod].sort((a,b)=>nm(a).localeCompare(nm(b),"it")).map(u=>{
@@ -1522,7 +1544,7 @@ function adminReport(){
     const gg=dset.size; const tl=telAll().filter(x=>x.by===u&&x.ty===2&&inP(dayOf(x.at)));
     return [nm(u),gg,mine.length,gg?Math.round(mine.length/gg):0,ore.toFixed(1),contatti,cc.length?Math.round(risp/cc.length*100)+"%":"—",az,inter,dem,demA,tk,tl.length,tl.filter(x=>x.d>0).length,fmtDur(tl.reduce((s,x)=>s+x.d,0))];
   });
-  h+=repTable("produttivita","Produttività degli SDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da numero errato, numero privato o msg LinkedIn",["SDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Msg LinkedIn","Demo segnate","Demo in Attio","Task chiusi","Chiamate dal telefono (app)","Con risposta (app)","Tempo al telefono (app)"],rows4);
+  h+=repTable("produttivita","Produttività dei BDR","nel periodo · ore attive = dalla prima all'ultima chiamata di ogni giorno · risposta = esito diverso da numero errato, numero privato o msg LinkedIn",["BDR","Giorni attivi","Chiamate","Chiamate/giorno","Ore attive","Contatti chiamati","Risposta","Aziende lavorate","Msg LinkedIn","Demo segnate","Demo in Attio","Task chiusi","Chiamate dal telefono (app)","Con risposta (app)","Tempo al telefono (app)"],rows4);
   // 5) AE
   const aeM=new Map();
   for(const [,d] of demos){ if(!(d.creata&&inP(dayOf(d.creata)))) continue; const k=d.ae||("n:"+(d.ae_nome||"—")); const m=aeM.get(k)||{nome:d.ae?teamName(d.ae):(d.ae_nome||"—"),tot:0,attiva:0,fatta:0,saltata:0,riprogrammare:0,verificare:0,persa:0}; m.tot++; m[d.stato]=(m[d.stato]||0)+1; aeM.set(k,m); }
@@ -1540,12 +1562,12 @@ function adminReport(){
     return [az,d.creata?fmtD(dayOf(d.creata)):"",d.sdr?teamName(d.sdr):"non attribuita",d.ae?teamName(d.ae):(d.ae_nome||"—"),{html:demoPill(d)},d.meeting?fmtD(d.meeting):"",esitoData,d.meetingPrec?fmtD(d.meetingPrec):(d.stato==="riprogrammare"&&d.meeting?fmtD(d.meeting):""),rip];
   });
   const csv6=rows6.map(r=>r.map((x,i)=>i===4?(DSTATO[list[rows6.indexOf(r)][1].stato]||[""])[0]:(x&&x.html?(list[rows6.indexOf(r)][1].azienda||""):x)));
-  h+='<div id="demoTbl">'+repTable("demo","Demo con esito","demo prese o in calendario nel periodo · data esito: fatta/no show = giorno della demo, annullata = giorno in cui è stata annullata in Attio",["Azienda","Presa il","SDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"],rows6)+'</div>';
-  S.repT.demo=[["Azienda","Presa il","SDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"]].concat(csv6);
+  h+='<div id="demoTbl">'+repTable("demo","Demo con esito","demo prese o in calendario nel periodo · data esito: fatta/no show = giorno della demo, annullata = giorno in cui è stata annullata in Attio",["Azienda","Presa il","BDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"],rows6)+'</div>';
+  S.repT.demo=[["Azienda","Presa il","BDR","AE","Stato","Data demo","Data esito","Data originale (se spostata)","Task per rifissarla"]].concat(csv6);
   return {h,from,to};
 }
 
-// ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce dell'SDR, poi trascrizione + riassunto ----------
+// ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce del BDR, poi trascrizione + riassunto ----------
 const VOCE_IDS=["emlN","aNota","nota","dNota","deNota","nNew","qNota","wfNota"], VOCE_MAX=120;
 function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
   const d=buf.getChannelData(0), n=d.length, out=new DataView(new ArrayBuffer(44+n*2)), w=(o,t)=>{ for(let i=0;i<t.length;i++) out.setUint8(o+i,t.charCodeAt(i)); };
@@ -1589,7 +1611,7 @@ function voceBtn(ta){
     else { ta.parentNode.insertBefore(btn,nx); ta.parentNode.insertBefore(tb,nx); }
   } else { const row=document.createElement("div"); row.className="voce-row"; row.appendChild(btn); row.appendChild(tb); ta.parentNode.insertBefore(row,ta.nextSibling); }
 }
-// ---------- Task dalle note: l'AI propone, l'SDR conferma ----------
+// ---------- Task dalle note: l'AI propone, il BDR conferma ----------
 function noteCtx(ta){
   const r=route(); let c=null, a=null;
   if(ta&&ta.id==="qNota"&&S.qk&&S.qk.cid) c=S.byId.get(S.qk.cid);
@@ -1681,7 +1703,7 @@ function demoDateHTML(d){
   const steps=st.map(x=>'<span style="white-space:nowrap">'+esc((DSTATO[x.stato]||[x.stato])[0])+' '+esc(fmtD(dayOf(x.at)))+(x.meeting?' <span class="muted">(demo '+esc(fmtD(x.meeting))+')</span>':'')+'</span>');
   return steps.length?steps.join(' → '):'<span class="muted">—</span>';
 }
-// ---------- Challenge tra SDR: chi fa più chiamate e chi prende più demo, settimana e mese ----------
+// ---------- Challenge tra BDR: chi fa più chiamate e chi prende più demo, settimana e mese ----------
 function chalRange(k){ const d=new Date(); const to=today(); if(k==="mese") return {from:to.slice(0,8)+"01",to}; const g=(d.getDay()+6)%7; d.setDate(d.getDate()-g); return {from:ymd(d),to}; }
 function chalLoad(k){
   S.chal=S.chal||{}; const R=chalRange(k), key=k+R.from+R.to; const c=S.chal[k];
@@ -1865,11 +1887,11 @@ function renderRisultati(){
   const uid=S.isOwner?(R.uid||"all"):S.uid;
   const mesi=[]; { const d=new Date(); for(let i=0;i<6;i++){ const x=new Date(d.getFullYear(),d.getMonth()-i,1); mesi.push(ymd(x).slice(0,7)); } }
   let h='<div class="stack"><div class="toolbar"><h1>Risultati</h1><span class="sp"></span><select id="risM" style="width:auto">'+mesi.map(m=>'<option value="'+m+'"'+(m===R.mese?' selected':'')+'>'+esc(meseLab(m))+'</option>').join("")+'</select>'
-    +(S.isOwner?'<select id="risU" style="width:auto"><option value="all">Tutti gli SDR</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select>':'')+'</div>';
+    +(S.isOwner?'<select id="risU" style="width:auto"><option value="all">Tutti i BDR</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(uid===t.id?' selected':'')+'>'+esc(teamName(t.id))+'</option>').join("")+'</select>':'')+'</div>';
   const N=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), E=n=>Number(n||0).toLocaleString("it-IT",{style:"currency",currency:"EUR",maximumFractionDigits:0});
   if(uid==="all"){
     const rows=sdrs.map(t=>risultatiDi(t.id,R.mese));
-    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Bonus</th></tr></thead><tbody>'
+    h+='<div class="panel stack"><div class="sec-t"><h2>Squadra · '+esc(meseLab(R.mese))+'</h2><span class="muted mini">goal sulle demo svolte</span></div><div class="tscroll"><table class="rtab"><thead><tr><th>BDR</th><th>Svolte / goal del mese</th><th>Prese</th><th>In programma</th><th>Annullate</th><th>Da rifissare</th><th>Recuperate</th><th>Bonus</th></tr></thead><tbody>'
       +rows.map(r=>'<tr><td><a href="#risultati" data-risu="'+esc(r.uid)+'">'+esc(teamName(r.uid))+'</a></td><td><b>'+r.svolte.length+'</b> / '+r.goal+progBar(r.svolte.length,r.goal)+'</td><td>'+r.prese.length+'</td><td>'+r.inProg.length+'</td><td>'+r.annullate.length+'</td><td>'+r.rifissare.length+'</td><td>'+r.recuperate.length+'</td><td>'+(r.ok?'<b>'+E(r.bonus)+'</b>':'<span class="muted">—</span>')+'</td></tr>').join("")+'</tbody></table></div></div>';
     if(S.isOwner) h+='<div class="mini muted">Goal, bonus e ferie si impostano in <a href="#admin/obiettivi">Admin › Obiettivi</a>.</div>';
     h+='</div>'; app.innerHTML=h; wireRis(); return;
@@ -1927,12 +1949,12 @@ function goalSettingsHTML(sdrs){
     +'</div><div><button class="btn pri" id="gSave">Salva goal e bonus</button></div><div class="mini muted">Come si calcola, mese per mese: <b>carico</b> = giorni lavorativi assegnati nel mese ÷ media mensile dell\'anno (dal profilo di ognuno). <b>Goal del mese</b> = goal × carico. <b>Demo valide</b> = demo svolte meno i no show oltre la franchigia. <b>Raggiungimento</b> = valide ÷ goal: sotto il primo scaglione il bonus è 0. <b>Quota del mese</b> = bonus annuo × giorni del mese ÷ giorni dell\'anno, così a fine anno al 100% fa il bonus annuo. <b>Bonus</b> = quota × (€ dello scaglione ÷ € del primo scaglione) × (1 + quanto il proprio obiettivo supera la media del team × peso).</div></div>';
 }
 function wireChal(){ app.querySelectorAll("[data-chalk]").forEach(b=>b.addEventListener("click",()=>{ S.chalK=b.dataset.chalk; renderRisultati(); })); }
-// admin: giorni lavorativi e ferie/permessi di ogni SDR, mese per mese (anche a mese iniziato)
+// admin: giorni lavorativi e ferie/permessi di ogni BDR, mese per mese (anche a mese iniziato)
 function ferieAdmHTML(sdrs,anno){
   const mesi=Array.from({length:12},(_,i)=>anno+"-"+String(i+1).padStart(2,"0"));
   return '<div class="panel stack"><div class="sec-t"><h2>Ferie, permessi e giorni lavorativi · '+esc(anno)+'</h2><span class="muted mini">solo admin · puoi correggere anche i mesi già iniziati</span></div>'
     +'<div class="mini muted">In alto le ferie e i permessi, sotto i giorni lavorativi (vuoto = calcolati da lunedì a venerdì senza festivi). Il numero in grassetto sono i giorni che contano per goal e bonus.</div>'
-    +'<div class="tscroll"><table class="rtab fadm"><thead><tr><th>SDR</th>'+mesi.map(k=>'<th>'+esc(MESI[+k.slice(5)-1].slice(0,3))+'</th>').join("")+'</tr></thead><tbody>'
+    +'<div class="tscroll"><table class="rtab fadm"><thead><tr><th>BDR</th>'+mesi.map(k=>'<th>'+esc(MESI[+k.slice(5)-1].slice(0,3))+'</th>').join("")+'</tr></thead><tbody>'
     +sdrs.map(t=>'<tr><td>'+esc(teamName(t.id))+'</td>'+mesi.map(k=>{ const fe=(t.ferie||{})[k], gi=(t.giorni||{})[k], [y,m]=k.split("-").map(Number);
       return '<td><input type="number" min="0" max="31" title="Ferie e permessi" placeholder="0" data-fu="'+esc(t.id)+'" data-fk="'+k+'" value="'+(fe!=null?esc(String(fe)):"")+'"><input type="number" min="0" max="31" title="Giorni lavorativi" placeholder="'+feriali(y,m-1)+'" data-gu="'+esc(t.id)+'" data-gk="'+k+'" value="'+(gi!=null?esc(String(gi)):"")+'"><b class="mini">'+giorniMese(t,k)+'</b></td>'; }).join("")+'</tr>').join("")
     +'</tbody></table></div><div><button class="btn pri" id="fSave">Salva ferie e giorni</button></div></div>';
@@ -1967,7 +1989,7 @@ function wireRis(){
   app.querySelectorAll("[data-risu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.risu; renderRisultati(); }));
   app.querySelectorAll("[data-rifissa]").forEach(a=>a.addEventListener("click",()=>{ const d=S.demo&&S.demo.get("d_"+a.dataset.rifissa); if(!d) return; const txt=[d.contatto&&d.contatto.nome,d.azienda,d.contatto&&d.contatto.email,d.contatto&&d.contatto.tel,(d.prodotti||[])[0]?"Prodotto: "+d.prodotti[0]:""].filter(Boolean).join("\n"); try{ navigator.clipboard.writeText(txt).then(()=>toast("Dati copiati: incollali in Calic")).catch(()=>{}); }catch(e){} }));
 }
-// Report › SDR giorno per giorno (richiesta utente 2026-12-09): statistiche giornaliere degli SDR con focus mensile.
+// Report › BDR giorno per giorno (richiesta utente 2026-12-09): statistiche giornaliere dei BDR con focus mensile.
 // Regole: la chiamata conta solo con l'esito, esiti unici per persona nel giorno (allEvents), dati di test esclusi.
 const RG_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["dur","Minuti al telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
 function rgStats(mese,to){ // un mese ("yyyy-mm") oppure un periodo (dal, al)
@@ -1997,18 +2019,18 @@ function renderRepGiorni(){
   const wd=d=>{ const [a,b,c]=d.split("-").map(Number); const w=new Date(a,b-1,c).getDay(); return w===0||w===6; };
   let h='<div class="stack">'+repNav("giorni");
   h+='<div class="panel"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Mese <input type="month" id="rgMese" style="width:auto" max="'+today().slice(0,7)+'"></label><label class="lbl">Dato <select id="rgMet" style="width:auto">'+RG_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label><span class="mini muted">Chiamate con esito: una persona conta una volta al giorno. Dal telefono: dal registro dell\'app Android (uscenti, con risposta, almeno 2 s, numeri presenti in Ponte).</span></div></div>';
-  // 1) riepilogo del mese per SDR
+  // 1) riepilogo del mese per BDR
   const rows1=ids.map(u=>{ const m=st.get(u)||new Map(); const L=[...m.values()]; const sum=k=>L.reduce((s,x)=>s+x[k],0);
     const attivi=L.filter(x=>x.call>0).length, lav=L.filter(x=>x.call>=minCall).length; const call=sum("call"), cc=L.reduce((s,x)=>s+x.risp,0);
     return [nm(u),attivi,call,sum("tel"),sum("dur"),attivi?Math.round(call/attivi):0,call?Math.round(cc/call*100)+"%":"—",sum("demo"),sum("ric"),sum("no"),new Set(L.flatMap(x=>[...x.azs])).size,sum("tk")]; });
-  h+=repTable("rgmese","Il mese per SDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["SDR","Giorni con chiamate","Chiamate con esito","Dal telefono","Minuti al telefono","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
-  // 2) matrice SDR × giorni per il dato scelto
+  h+=repTable("rgmese","Il mese per BDR",esc(new Date(y,mo-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"}))+' · media = chiamate per giorno con attività',["BDR","Giorni con chiamate","Chiamate con esito","Dal telefono","Minuti al telefono","Media al giorno","Risposta","Demo segnate","Richiami","Non interessati","Aziende lavorate","Task chiusi"],rows1,null);
+  // 2) matrice BDR × giorni per il dato scelto
   const met=R.met, ml=(RG_MET.find(x=>x[0]===met)||RG_MET[0])[1];
   const cell=(u,d)=>{ const n=v(u,d,met); if(!n) return {html:'<span class="muted">·</span>'}; return {html:String(n)}; };
   const rows2=days.slice().reverse().map(d=>[(wd(d)?"· ":"")+fmtD(d)].concat(ids.map(u=>cell(u,d))).concat([ids.reduce((s,u)=>s+v(u,d,met),0)]));
   const foot2=["Mese"].concat(ids.map(u=>days.reduce((s,d)=>s+v(u,d,met),0))).concat([ids.reduce((s,u)=>s+days.reduce((t,d)=>t+v(u,d,met),0),0)]);
-  h+=repTable("rgmatrice",ml+" giorno per giorno",'dal giorno più recente · un SDR per colonna · il dettaglio di un SDR è più sotto',["Giorno"].concat(ids.map(nm)).concat(["Totale"]),rows2,foot2);
-  // 3) dettaglio di un SDR, una riga per giorno
+  h+=repTable("rgmatrice",ml+" giorno per giorno",'dal giorno più recente · un BDR per colonna · il dettaglio di un BDR è più sotto',["Giorno"].concat(ids.map(nm)).concat(["Totale"]),rows2,foot2);
+  // 3) dettaglio di un BDR, una riga per giorno
   const u=R.uid&&ids.includes(R.uid)?R.uid:ids[0];
   if(u){
     const rows3=days.slice().reverse().filter(d=>st.get(u)&&st.get(u).has(d)).map(d=>{ const x=st.get(u).get(d); const hh=t=>t?new Date(t).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"—";
@@ -2026,7 +2048,7 @@ function renderRepGiorni(){
   app.querySelectorAll("[data-rgu]").forEach(a=>a.addEventListener("click",e=>{ e.preventDefault(); R.uid=a.dataset.rgu; renderRepGiorni(); const t=$("#rgU"); if(t) t.scrollIntoView({behavior:"smooth"}); }));
   app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-"+b.dataset.csv+"-"+mese,S.repT[b.dataset.csv])));
 }
-// Report › Pivot e filtri (richiesta utente 2026-12-09): periodo, persone e dati a scelta, righe raggruppate per giorno/settimana/mese/SDR
+// Report › Pivot e filtri (richiesta utente 2026-12-09): periodo, persone e dati a scelta, righe raggruppate per giorno/settimana/mese/BDR
 const PV_MET=[["call","Chiamate con esito"],["tel","Chiamate dal telefono"],["dur","Minuti al telefono"],["risp","Risposte"],["demo","Demo segnate"],["ric","Richiami"],["no","Non interessati"],["az","Aziende lavorate"],["tk","Task chiusi"]];
 function pvWeek(d){ const [y,m,g]=d.split("-").map(Number); const x=new Date(y,m-1,g); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return ymd(x); }
 function renderRepPivot(){
@@ -2052,15 +2074,15 @@ function renderRepPivot(){
     foot=["Totale"].concat(sel.map(u=>keys.reduce((s,k)=>s+val(k,u,P.met1),0))).concat([keys.reduce((s,k)=>s+sel.reduce((t,u)=>t+val(k,u,P.met1),0),0)]);
     head[0]+=" · "+ml;
   } else {
-    head=[P.righe==="sdr"?"SDR":P.righe==="giorno"?"Giorno":P.righe==="settimana"?"Settimana":"Mese"].concat(mets.map(m=>m[1]));
+    head=[P.righe==="sdr"?"BDR":P.righe==="giorno"?"Giorno":P.righe==="settimana"?"Settimana":"Mese"].concat(mets.map(m=>m[1]));
     rows=keys.map(k=>[labOf(k)].concat(mets.map(([mk])=>val(k,"_",mk))));
     foot=["Totale"].concat(mets.map(([mk])=>mk==="az"?"—":keys.reduce((s,k)=>s+val(k,"_",mk),0)));
   }
   let h='<div class="stack">'+repNav("pivot");
   h+='<div class="panel stack"><div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">dal <input type="date" id="pvFrom" style="width:auto" max="'+today()+'"></label><label class="lbl">al <input type="date" id="pvTo" style="width:auto" max="'+today()+'"></label>'
     +[["0","Oggi"],["6","7 giorni"],["m","Questo mese"],["pm","Mese scorso"]].map(([k,l])=>'<button class="btn mini" data-pvp="'+k+'">'+l+'</button>').join("")+'</div>'
-    +'<div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Righe <select id="pvRighe" style="width:auto"><option value="sdr">Per SDR</option><option value="giorno">Per giorno</option><option value="settimana">Per settimana</option><option value="mese">Per mese</option></select></label>'
-    +'<label class="lbl">Colonne <select id="pvCol" style="width:auto"><option value="dati">I dati scelti</option><option value="sdr"'+(P.righe==="sdr"?' disabled':'')+'>Gli SDR (un dato)</option></select></label>'
+    +'<div class="toolbar" style="gap:10px;flex-wrap:wrap"><label class="lbl">Righe <select id="pvRighe" style="width:auto"><option value="sdr">Per BDR</option><option value="giorno">Per giorno</option><option value="settimana">Per settimana</option><option value="mese">Per mese</option></select></label>'
+    +'<label class="lbl">Colonne <select id="pvCol" style="width:auto"><option value="dati">I dati scelti</option><option value="sdr"'+(P.righe==="sdr"?' disabled':'')+'>I BDR (un dato)</option></select></label>'
     +(P.col==="sdr"&&P.righe!=="sdr"?'<label class="lbl">Dato <select id="pvMet1" style="width:auto">'+PV_MET.map(([k,l])=>'<option value="'+k+'">'+esc(l)+'</option>').join("")+'</select></label>':'')+'</div>'
     +'<div><div class="lbl">Persone</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+all.map(u=>'<label class="chk"><input type="checkbox" data-pvu="'+esc(u)+'"'+(sel.includes(u)?' checked':'')+'> '+esc(nm(u))+'</label>').join("")+'</div></div>'
     +((P.col==="sdr"&&P.righe!=="sdr")?'':'<div><div class="lbl">Dati</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+PV_MET.map(([k,l])=>'<label class="chk"><input type="checkbox" data-pvm="'+k+'"'+(P.mets.includes(k)?' checked':'')+'> '+esc(l)+'</label>').join("")+'</div></div>')
@@ -2081,7 +2103,7 @@ function renderRepPivot(){
     if(k==="m"){ P.from=t.slice(0,7)+"-01"; P.to=t; } else if(k==="pm"){ const [y,m]=t.split("-").map(Number); const pm=m===1?(y-1)+"-12":y+"-"+String(m-1).padStart(2,"0"); P.from=pm+"-01"; P.to=ymd(new Date(+pm.slice(0,4),+pm.slice(5,7),0)); } else { P.to=t; P.from=ymd(new Date(Date.now()-(+k)*864e5)); } re(); }));
   app.querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>csvDl("ponte-pivot-"+P.from+"_"+P.to,S.repT.pivot)));
 }
-const REP_PAGES=[["","Riepilogo del periodo"],["giorni","SDR giorno per giorno"],["pivot","Pivot e filtri"],["testo","Testo del giorno"]];
+const REP_PAGES=[["","Riepilogo del periodo"],["giorni","BDR giorno per giorno"],["pivot","Pivot e filtri"],["testo","Testo del giorno"]];
 function repNav(sub){ return '<div class="toolbar"><h1>Report</h1></div><div style="display:flex;gap:6px;flex-wrap:wrap">'+REP_PAGES.map(([k,l])=>'<a class="chip" href="#report'+(k?"/"+k:"")+'" aria-pressed="'+(k===sub)+'" style="text-decoration:none'+(k===sub?';background:var(--pri,#703df2);color:#fff;border-color:transparent':'')+'">'+esc(l)+'</a>').join("")+'</div>'; }
 function renderReport(sub){
   sub=(sub||"").replace(/^\//,""); if(!REP_PAGES.some(p=>p[0]===sub)) sub="";
@@ -2097,7 +2119,7 @@ function renderReport(sub){
   }
   if(sub==="testo"){
   h+='<div class="panel stack"><div class="toolbar"><h2>Testo del report del giorno</h2><input type="date" id="repDay" style="width:auto" max="'+today()+'"><button class="btn" id="copyRep">Copia testo</button></div>';
-  h+='<div class="kpis k3"><div class="kpi hi"><span class="lbl">Chiamate</span><b>'+r.calls+'</b></div><div class="kpi"><span class="lbl">SDR attivi</span><b>'+Object.keys(r.per).length+'</b></div><div class="kpi"><span class="lbl">Demo fissate</span><b>'+r.demo.length+'</b></div></div>';
+  h+='<div class="kpis k3"><div class="kpi hi"><span class="lbl">Chiamate</span><b>'+r.calls+'</b></div><div class="kpi"><span class="lbl">BDR attivi</span><b>'+Object.keys(r.per).length+'</b></div><div class="kpi"><span class="lbl">Demo fissate</span><b>'+r.demo.length+'</b></div></div>';
   h+='<pre class="rep" id="repTxt"></pre><div class="mini muted">Copialo e incollalo dove ti serve (email, chat del team).</div></div>';
   }
   h+='</div>';
@@ -2143,7 +2165,7 @@ function workedOn(aid,day){
 function takenToday(day){ const set=new Set(); for(const l of S.oggiAll().values()) if(l.day===day&&l.uid!==S.uid) l.aziende.forEach(a=>set.add(a)); return set; }
 function plannedToday(day){ const out=[]; if(!S.assign) return out; for(const [aid,a] of S.assign) if(a&&a.uid===S.uid&&a.giorno&&a.giorno<=day&&stA(aid)==="nuovo"&&S.az.has(aid)) out.push(aid); return out; }
 // ---------- regola dei 5 giorni lavorativi (scelta utente 2026-12-09, portata a 5 lavorativi il 2026-12-11) ----------
-// Due SDR diversi non chiamano la stessa azienda (anche per campagne diverse) a meno di 5 giorni lavorativi (lun-ven, festivi esclusi) l'uno dall'altro.
+// Due BDR diversi non chiamano la stessa azienda (anche per campagne diverse) a meno di 5 giorni lavorativi (lun-ven, festivi esclusi) l'uno dall'altro.
 const GAP_GG=5;
 const _wdC=new Map();
 function wdIdx(x){ if(_wdC.has(x)) return _wdC.get(x); const [y,m,d]=x.split("-").map(Number); const t=new Date(y,m-1,d); const a=new Date(2025,0,1); let n=0; const c=new Date(a); const sign=t>=a?1:-1;
@@ -2157,8 +2179,8 @@ function callIdx(){ // aid -> [{by,day}] chiamate/esiti di tutti, su tutte le ca
   for(const [id,s] of S.statoRaw){ if(!s) continue; const c=S.byId.get(id.split("@")[0]); const aid=(c&&c.aid)||s.aid; for(const ev of s.storico||[]) add(aid,ev); }
   S._ci={at:now,m}; return m;
 }
-// conflitto per l'SDR uid sull'azienda aid nel giorno day: chiamata di un collega entro 5 giorni lavorativi (call) o azienda nel piano/task di un collega negli stessi giorni (plan)
-// vale solo tra SDR: chiamate e task di admin/AE (es. Alice sui recuperi no show) non fanno scattare la regola
+// conflitto per il BDR uid sull'azienda aid nel giorno day: chiamata di un collega entro 5 giorni lavorativi (call) o azienda nel piano/task di un collega negli stessi giorni (plan)
+// vale solo tra BDR: chiamate e task di admin/AE (es. Alice sui recuperi no show) non fanno scattare la regola
 function isSdrUid(u){ const t=(S.team||[]).find(x=>x.id===u); return !t||t.role==="sdr"; }
 function azConflict(aid,uid,day){
   uid=uid||S.uid; day=day||today(); let call=null, plan=null;
@@ -2172,12 +2194,12 @@ function conflictTxt(aid,uid,day){ const k=azConflict(aid,uid,day); if(!k) retur
   // chi la chiamerà prossimamente lo vede solo l'admin (scelta utente 2026-12-10)
   if(k.plan){ if(S.isOwner){ resolveNames([k.plan.by]); out.push('è anche nel piano di '+esc(teamName(k.plan.by))+' del '+esc(fmtD(k.plan.day))); } else out.push('è già in programma per un collega il '+esc(fmtD(k.plan.day))); }
   return out.join(" · "); }
-function teamConflicts(){ // admin: aziende di oggi in conflitto con la regola dei 5 giorni lavorativi, per SDR
+function teamConflicts(){ // admin: aziende di oggi in conflitto con la regola dei 5 giorni lavorativi, per BDR
   const day=today(); const seen=new Set(); const out=[];
   for(const t of allTasks().values()){ if(t.fatto||!t.by||!t.aid||t.giorno>day||tipoOf(t)!=="azienda") continue; const k=t.by+"|"+t.aid; if(seen.has(k)) continue; seen.add(k);
     const w=conflictTxt(t.aid,t.by,day); if(w) out.push('<b>'+esc(teamName(t.by))+'</b> · <a href="#a-'+esc(t.aid)+'">'+esc((S.az.get(t.aid)||{}).nome||t.aid)+'</a>: '+w); }
   if(!out.length) return "";
-  return '<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: '+out.length+' aziende di oggi sono già state chiamate (o sono in programma) da un altro SDR. Quelle già chiamate escono dal piano da sole.<div class="mini">'+out.slice(0,15).join("<br>")+(out.length>15?'<br>e altre '+(out.length-15):'')+'</div></div>';
+  return '<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: '+out.length+' aziende di oggi sono già state chiamate (o sono in programma) da un altro BDR. Quelle già chiamate escono dal piano da sole.<div class="mini">'+out.slice(0,15).join("<br>")+(out.length>15?'<br>e altre '+(out.length-15):'')+'</div></div>';
 }
 async function buildList(adjust,extra){
   if(!S.uid){ toast("Serve l'accesso con il tuo account per creare la lista"); return; }
@@ -2210,7 +2232,7 @@ function goalsSummary(){
   if(!lists.length) return '<div class="panel"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa · nessuna lista ancora creata</span></div></div>';
   resolveNames(lists.map(l=>l.uid));
   let h='<div class="panel stack"><div class="sec-t"><h2>Obiettivo di oggi</h2><span class="muted mini">'+goalFor(day)+' aziende a testa</span></div><div class="rows">';
-  // aziende lavorate oggi da quell'SDR (anche da richiami e task), lette dai suoi eventi: vale anche per l'admin che guarda
+  // aziende lavorate oggi da quel BDR (anche da richiami e task), lette dai suoi eventi: vale anche per l'admin che guarda
   for(const l of lists){ const done=myWorkedAids(day,l.uid).size; const tot=l.aziende.length||1; h+='<div class="row"><span>'+esc(whoFull(l.uid))+'</span><div class="bar"><i class="c-'+(done>=l.aziende.length?"demo":"int")+'" style="width:'+Math.min(100,done/tot*100)+'%"></i></div><span class="n">'+done+'/'+l.aziende.length+'</span></div>'; }
   return h+'</div></div>';
 }
@@ -2352,7 +2374,7 @@ function planPanel(uid){
   { // regola dei 5 giorni lavorativi: aziende rimandate perché un collega le ha chiamate, e conflitti con i piani dei colleghi
     const rinv=[...new Set([...allTasks().values()].filter(t=>t.by===uid&&!t.fatto&&tipoOf(t)==="azienda"&&t.aid&&t.giorno<=day&&(azConflict(t.aid,uid,day)||{}).call).map(t=>t.aid))];
     const conf=[...new Set(P.items.map(x=>x.t.aid).filter(a=>a&&azConflict(a,uid,day)))];
-    if(rinv.length||conf.length){ h+='<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: la stessa azienda non va chiamata da due SDR a meno di '+GAP_GG+' giorni lavorativi.';
+    if(rinv.length||conf.length){ h+='<div class="banner warn">⚠️ <b>Regola dei 5 giorni lavorativi</b>: la stessa azienda non va chiamata da due BDR a meno di '+GAP_GG+' giorni lavorativi.';
       if(rinv.length) h+='<div class="mini">Rimandate (le riprendi più avanti): '+rinv.slice(0,10).map(a=>'<a href="#a-'+esc(a)+'">'+esc((S.az.get(a)||{}).nome||a)+'</a> ('+conflictTxt(a,uid,day)+')').join(" · ")+(rinv.length>10?' e altre '+(rinv.length-10):'')+'</div>';
       if(conf.length) h+='<div class="mini">Da verificare prima di chiamare: '+conf.slice(0,10).map(a=>'<a href="#a-'+esc(a)+'">'+esc((S.az.get(a)||{}).nome||a)+'</a> ('+conflictTxt(a,uid,day)+')').join(" · ")+(conf.length>10?' e altre '+(conf.length-10):'')+'</div>';
       h+='</div>'; } }
@@ -2441,7 +2463,7 @@ function wireTaskEdit(){
   });
   f.querySelectorAll("input").forEach(el=>el.addEventListener("keydown",e=>{ if(e.key==="Enter") $("#teSave").click(); if(e.key==="Escape") $("#teX").click(); }));
 }
-// email dal Gmail dell'SDR: sul computer apre la finestra "Scrivi" di Gmail con il suo account, sul telefono l'app di posta
+// email dal Gmail del BDR: sul computer apre la finestra "Scrivi" di Gmail con il suo account, sul telefono l'app di posta
 function mailHref(to,subj){
   const mob=/Android|iPhone|iPad/.test(navigator.userAgent);
   if(mob) return "mailto:"+encodeURIComponent(to)+(subj?"?subject="+encodeURIComponent(subj):"");
@@ -2654,7 +2676,7 @@ async function toggleTask(id,done){
 const DSTATO={attiva:["In programma","s-int"],fatta:["Fatta","s-demo"],saltata:["Saltata (no show)","s-no"],riprogrammare:["Da riprogrammare","s-ric"],verificare:["Data passata, esito mancante","s-nr"],persa:["Persa","s-no"],annullata:["Annullata","s-no"]};
 const ESITI_DEMO=[["confermata","Confermata col cliente"],["fatta","Demo fatta"],["noshow","No show"],["riprogrammare","Da riprogrammare"],["annullata","Annullata dal cliente"]];const LDE=Object.fromEntries(ESITI_DEMO);
 function demoPill(d){ const x=DSTATO[d.stato]||[d.stage||"",""]; return '<span class="pill '+x[1]+'">'+esc(x[0])+'</span>'; }
-// SDR: solo i numeri delle proprie demo (l'elenco lo vedono gli admin)
+// BDR: solo i numeri delle proprie demo (l'elenco lo vedono gli admin)
 function myDemoPanel(){
   const all=[...(S.demo||new Map()).values()].filter(d=>d.sdr===S.uid);
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
@@ -2665,7 +2687,7 @@ function myDemoPanel(){
   h+='<div class="chips">'+Object.keys(DSTATO).filter(k=>by(k)).map(k=>demoPill({stato:k}).replace('</span>',': '+by(k)+'</span>')).join("")+(daVer?'<span class="dchk wait">'+daVer+' segnate su Ponte da verificare su Attio</span>':'')+'</div>';
   return h+'</div>';
 }
-// SDR: la mia produttività (oggi, 7 giorni, mese)
+// BDR: la mia produttività (oggi, 7 giorni, mese)
 function myProdPanel(){
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
   const evs=allEvents().filter(e=>e.by===S.uid); const tasks=[...allTasks().values()].filter(x=>x.by===S.uid);
@@ -2956,7 +2978,7 @@ function renderOggi(){
   if(ow==="all"){
     const ids=[...new Set((S.team||[]).filter(t=>t.active).map(t=>t.id).concat([...allTasks().values()].filter(t=>!t.fatto&&t.giorno<=today()).map(t=>t.by).filter(Boolean)))];
     const rows=ids.map(u=>({u,P:dayPlan(u)})).filter(x=>x.P.items.length||x.P.done.length).sort((a,b)=>teamName(a.u).localeCompare(teamName(b.u),"it"));
-    // ogni SDR chiuso di default (liste troppo lunghe): si apre con un clic, si ricorda chi hai aperto
+    // ogni BDR chiuso di default (liste troppo lunghe): si apre con un clic, si ricorda chi hai aperto
     S.oggiOpen=S.oggiOpen||new Set();
     plans='<div class="stack"><h2 style="margin:0">La squadra oggi</h2>'+teamConflicts()+(rows.length?rows.map(x=>'<details class="more sqd" data-sqd="'+esc(x.u)+'"'+(S.oggiOpen.has(x.u)?' open':'')+'><summary>'+uidSemDot(x.u)+'<b>'+esc(teamName(x.u))+'</b><span class="sp"></span><span class="mini muted">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></summary><div class="stack">'+planPanel(x.u)+'</div></details>').join(""):'<div class="panel muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>';
   } else plans=planPanel(ow==="me"?S.uid:ow);
@@ -2975,10 +2997,10 @@ function renderOggi(){
 }
 
 // ---------- Avvisi sul desktop (scelta utente 2026-12-11) ----------
-// Admin: un SDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
+// Admin: un BDR senza attività (chiamate, esiti, note, click, task chiusi, chiamate dal telefono) da 15 minuti negli orari del piano.
 // ---------- Legenda sotto tabelle e report (richiesta utente 2026-12-17): cosa vuol dire ogni dato ----------
 const LEG_COL={
-  "SDR":"La persona che ha fatto il lavoro.",
+  "BDR":"La persona che ha fatto il lavoro.",
   "AE":"L’account executive a cui è assegnata la demo in Attio.",
   "Giorno":"Il giorno di calendario (i sabati e le domeniche sono segnati con un puntino).",
   "Chiamate":"Chiamate con un esito segnato in Ponte, ai contatti e al centralino. Una persona conta una sola volta al giorno: vale l’ultimo esito del giorno. Il solo clic sul numero non conta.",
@@ -2992,9 +3014,9 @@ const LEG_COL={
   "Risposte":"Chiamate con esito in cui qualcuno ha risposto: tutti gli esiti tranne non risponde, numero errato, numero privato e messaggio LinkedIn.",
   "Risposta":"Percentuale delle chiamate ai contatti in cui qualcuno ha risposto (esiti diversi da non risponde, numero errato, numero privato, msg LinkedIn).",
   "Msg LinkedIn":"Contatti esitati con “Inviato msg LinkedIn”.",
-  "Demo segnate":"Esiti “Demo fissata” dati dagli SDR in Ponte. Non è detto che la demo sia già in Attio.",
-  "Demo":"Esiti “Demo fissata” dati dall’SDR in Ponte quel giorno.",
-  "Demo in Attio":"Demo (deal di Alice con data di meeting) arrivate da Attio e attribuite all’SDR, nel periodo.",
+  "Demo segnate":"Esiti “Demo fissata” dati dai BDR in Ponte. Non è detto che la demo sia già in Attio.",
+  "Demo":"Esiti “Demo fissata” dati dal BDR in Ponte quel giorno.",
+  "Demo in Attio":"Demo (deal di Alice con data di meeting) arrivate da Attio e attribuite al BDR, nel periodo.",
   "In programma":"Demo con la data ancora da venire (o passata ma senza esito: da verificare).",
   "Fatte":"Demo segnate come svolte (Held) in Attio.",
   "No show":"Il cliente non si è presentato alla demo.",
@@ -3004,7 +3026,7 @@ const LEG_COL={
   "Esito mancante":"Demo con la data passata ma senza esito in Attio.",
   "Task rifissare aperti":"Task aperti per riprendere un no show o una demo da riprogrammare.",
   "Task per rifissarla":"Il task aperto per riprendere l’appuntamento, se c’è.",
-  "Aziende lavorate":"Aziende diverse su cui l’SDR ha segnato almeno un’attività (chiamata, esito o nota). Ognuna conta una volta.",
+  "Aziende lavorate":"Aziende diverse su cui il BDR ha segnato almeno un’attività (chiamata, esito o nota). Ognuna conta una volta.",
   "Aziende":"Aziende diverse lavorate quel giorno.",
   "Task chiusi":"Task segnati come fatti nel periodo.",
   "Richiami":"Esiti “Richiamare” (con data del richiamo).",
@@ -3020,7 +3042,7 @@ const LEG_COL={
   "Totale":"Somma della riga o della colonna.",
   "Assegnate":"Demo create nel periodo e assegnate a quell’AE.",
   "Azienda":"Il nome dell’azienda della demo.",
-  "Presa il":"Il giorno in cui la demo è stata creata in Attio (presa dall’SDR).",
+  "Presa il":"Il giorno in cui la demo è stata creata in Attio (presa dal BDR).",
   "Stato":"Lo stato attuale della demo in Attio.",
   "Stato ora":"Lo stato attuale della demo in Attio.",
   "Data demo":"Il giorno in cui la demo è (o era) in calendario.",
@@ -3030,16 +3052,16 @@ const LEG_COL={
   "Dal":"Da quando la demo è nello stato attuale.",
   "Passaggi":"La storia degli stati della demo, con le date.",
   "Prodotti":"Il prodotto o la campagna della demo.",
-  "Segnate dagli SDR":"Esiti “Demo fissata” dati in Ponte quel giorno.",
+  "Segnate dai BDR":"Esiti “Demo fissata” dati in Ponte quel giorno.",
   "Create in Attio":"Demo create in Attio quel giorno (da Calic o a mano).",
-  "di cui attribuite a un SDR":"Le demo create in Attio quel giorno che hanno un SDR (campo Sourced by o ultimo SDR che ha lavorato l’azienda).",
-  "Svolte / goal del mese":"Demo svolte nel mese rispetto al goal del mese dell’SDR.",
+  "di cui attribuite a un BDR":"Le demo create in Attio quel giorno che hanno un BDR (campo Sourced by o ultimo BDR che ha lavorato l’azienda).",
+  "Svolte / goal del mese":"Demo svolte nel mese rispetto al goal del mese del BDR.",
   "Svolte nel mese / goal":"Demo svolte dall’inizio del mese fino a quel giorno, rispetto al goal.",
-  "Prese":"Demo create in Attio nel mese e attribuite all’SDR.",
+  "Prese":"Demo create in Attio nel mese e attribuite al BDR.",
   "Da rifissare":"No show e demo da riprogrammare del mese, ancora da riprendere.",
   "Recuperate":"Demo che erano no show o da riprogrammare e sono state rifissate.",
   "Bonus":"Bonus maturato nel mese, se il goal minimo è raggiunto.",
-  "Demo prese":"Demo create in Attio quel giorno e attribuite all’SDR.",
+  "Demo prese":"Demo create in Attio quel giorno e attribuite al BDR.",
   "Demo svolte":"Demo svolte (Held) quel giorno.",
   "Prima attività":"Ora della prima attività del giorno: le pause si contano solo da lì in poi.",
   "Pause":"Quante pause di almeno 15 minuti di lavoro senza attività ci sono state quel giorno.",
@@ -3051,25 +3073,25 @@ const LEG_COL={
   "Richieste":"Numero di richieste fatte."
 };
 const LEG_TIT=[
-  ["Riepilogo per SDR","Una riga per SDR nel periodo scelto in alto. Le colonne a sinistra vengono da Ponte (chiamate, esiti, task); quelle sulle demo vengono da Attio e mostrano lo stato attuale della demo."],
-  ["Chiamate per giorno","Chiamate con esito per giorno, una colonna per SDR. Conta sia i contatti sia il centralino; una persona vale una volta al giorno."],
+  ["Riepilogo per BDR","Una riga per BDR nel periodo scelto in alto. Le colonne a sinistra vengono da Ponte (chiamate, esiti, task); quelle sulle demo vengono da Attio e mostrano lo stato attuale della demo."],
+  ["Chiamate per giorno","Chiamate con esito per giorno, una colonna per BDR. Conta sia i contatti sia il centralino; una persona vale una volta al giorno."],
   ["Esiti delle chiamate per giorno","Quante chiamate ai contatti hanno avuto ciascun esito, giorno per giorno. Vale l’ultimo esito del giorno per ogni persona."],
-  ["Demo prese per giorno","Confronta le demo segnate in Ponte dagli SDR con quelle create davvero in Attio. Una differenza può voler dire demo segnate ma non ancora create in Calic, o demo arrivate dal sito."],
-  ["Produttività degli SDR","Quanto ha lavorato ogni SDR nel periodo. Le colonne “(app)” vengono dal registro chiamate del cellulare e ci sono solo per chi ha l’app abbinata."],
+  ["Demo prese per giorno","Confronta le demo segnate in Ponte dai BDR con quelle create davvero in Attio. Una differenza può voler dire demo segnate ma non ancora create in Calic, o demo arrivate dal sito."],
+  ["Produttività dei BDR","Quanto ha lavorato ogni BDR nel periodo. Le colonne “(app)” vengono dal registro chiamate del cellulare e ci sono solo per chi ha l’app abbinata."],
   ["Demo assegnate agli AE","Le demo create nel periodo, divise per AE e per stato attuale in Attio."],
   ["Demo con esito","Ogni demo presa o in calendario nel periodo, con il suo stato e le date principali."],
-  ["Il mese per SDR","Il riepilogo del mese scelto: una riga per SDR con i totali del mese."],
-  ["giorno per giorno","Il dato scelto in alto, giorno per giorno: una colonna per SDR. Il puntino davanti al giorno indica sabato o domenica."],
+  ["Il mese per BDR","Il riepilogo del mese scelto: una riga per BDR con i totali del mese."],
+  ["giorno per giorno","Il dato scelto in alto, giorno per giorno: una colonna per BDR. Il puntino davanti al giorno indica sabato o domenica."],
   ["Risultato","La tabella costruita con i filtri qui sopra: periodo, persone, dati e raggruppamento delle righe."],
-  ["Squadra","Il mese di ogni SDR rispetto al goal. Il goal è sulle demo svolte; il bonus si calcola come spiegato in Admin › Obiettivi."],
+  ["Squadra","Il mese di ogni BDR rispetto al goal. Il goal è sulle demo svolte; il bonus si calcola come spiegato in Admin › Obiettivi."],
   ["Calcolo del bonus","Carico del mese = giorni lavorativi del mese diviso la media mensile dell’anno. Goal del mese = goal base × carico. Demo valide = svolte meno i no show oltre la franchigia. Raggiungimento = valide / goal: decide lo scaglione. Bonus = quota del mese × scaglione × moltiplicatore di merito."],
-  ["Oggi","I numeri di oggi dell’SDR: chiamate con esito, chiamate dal telefono e quante demo svolte al giorno servono per il goal."],
-  ["Da recuperare","Demo annullate, no show e da riprogrammare dell’SDR: vanno rifissate con Calic."],
+  ["Oggi","I numeri di oggi del BDR: chiamate con esito, chiamate dal telefono e quante demo svolte al giorno servono per il goal."],
+  ["Da recuperare","Demo annullate, no show e da riprogrammare del BDR: vanno rifissate con Calic."],
   ["Demo del mese","Tutte le demo che nel mese hanno avuto un passaggio (presa, in calendario, cambio di stato), con le date."],
-  ["Giorno per giorno","Il mese dell’SDR giorno per giorno, dal più recente. L’ultima colonna è il cumulato delle demo svolte rispetto al goal."],
+  ["Giorno per giorno","Il mese del BDR giorno per giorno, dal più recente. L’ultima colonna è il cumulato delle demo svolte rispetto al goal."],
   ["Testo del report","Il testo pronto da copiare con il riepilogo del giorno scelto."],
-  ["⏸ Pause degli SDR","Una pausa è un intervallo di almeno 15 minuti di lavoro senza attività (numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono), negli orari 9-11, 11:15-13, 14-16, 16:15-18. Le pause messe dall’admin (🔴) non contano."],
-  ["📈 Andamento del mese","Totali cumulati giorno per giorno: chiamate fatte e demo prese per SDR."]
+  ["⏸ Pause dei BDR","Una pausa è un intervallo di almeno 15 minuti di lavoro senza attività (numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono), negli orari 9-11, 11:15-13, 14-16, 16:15-18. Le pause messe dall’admin (🔴) non contano."],
+  ["📈 Andamento del mese","Totali cumulati giorno per giorno: chiamate fatte e demo prese per BDR."]
 ];
 function legHTML(title,cols){
   const t=String(title||"").trim(); const it=(LEG_TIT.find(([k])=>t.startsWith(k)||t.endsWith(k))||[])[1];
@@ -3099,7 +3121,7 @@ const hmOf=iso=>new Date(iso).toLocaleTimeString("it-IT",{hour:"2-digit",minute:
 function pzUpdate(){
   if(!S.loaded) return; const btn=$("#pzBtn"), ov=$("#pzOverlay"); if(!btn) return;
   const att=PAdoc().attive||{};
-  if(S.isOwner){ const n=Object.keys(att).length; btn.hidden=false; btn.className="btn mini pz-btn "+(n?"pz-red":"pz-green"); btn.innerHTML='<span class="pz-dot"></span>'+(n?n+' in pausa':'Pausa SDR'); btn.title="Metti in pausa gli SDR (meeting fuori programma)"; btn.setAttribute("href","#admin/pause"); }
+  if(S.isOwner){ const n=Object.keys(att).length; btn.hidden=false; btn.className="btn mini pz-btn "+(n?"pz-red":"pz-green"); btn.innerHTML='<span class="pz-dot"></span>'+(n?n+' in pausa':'Pausa BDR'); btn.title="Metti in pausa i BDR (meeting fuori programma)"; btn.setAttribute("href","#admin/pause"); }
   else { const p=att[S.uid]; btn.hidden=false; btn.className="btn mini pz-btn "+(p?"pz-red":"pz-green"); btn.innerHTML='<span class="pz-dot"></span>'+(p?'In pausa':'In lavoro'); btn.title=p?"L'admin ti ha messo in pausa dalle "+hmOf(p.da):"Stai lavorando: il semaforo diventa rosso quando l'admin ti mette in pausa"; btn.setAttribute("href","#oggi"); }
   const p=!S.isOwner&&att[S.uid]; document.body.classList.toggle("pz-on",!!p);
   if(!ov) return;
@@ -3111,18 +3133,18 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest&&e.target.closest("[data-pzset]"); if(!b||!S.isOwner) return;
   const on=b.dataset.pzset==="on", uid=b.dataset.uid||"", nota=(($("#pzNota")||{}).value||"").trim();
   b.disabled=true;
-  try{ const r=await CRM.api("POST","/api/admin/pausa",uid?{uid,on,nota}:{tutti:true,on,nota}); S.config.set("pausa_admin",Object.assign({},PAdoc(),{attive:r.attive||{}})); toast(on?(uid?teamName(uid)+" in pausa":"Tutti gli SDR in pausa"):(uid?teamName(uid)+" torna al lavoro":"Pausa tolta a tutti")); if(S.pz) S.pz.at=0; render(true); pzUpdate(); }
+  try{ const r=await CRM.api("POST","/api/admin/pausa",uid?{uid,on,nota}:{tutti:true,on,nota}); S.config.set("pausa_admin",Object.assign({},PAdoc(),{attive:r.attive||{}})); toast(on?(uid?teamName(uid)+" in pausa":"Tutti i BDR in pausa"):(uid?teamName(uid)+" torna al lavoro":"Pausa tolta a tutti")); if(S.pz) S.pz.at=0; render(true); pzUpdate(); }
   catch(x){ b.disabled=false; failSave(x); }
 });
 setInterval(()=>{ try{ pzUpdate(); }catch(e){} },2000);
 function pzCtrlHTML(){
   const sdr=(S.team||[]).filter(t=>t.active&&t.role==="sdr"), att=PAdoc().attive||{}, n=sdr.filter(t=>att[t.id]).length;
-  let h='<div class="panel stack"><div class="sec-t"><h2>🚦 Metti in pausa</h2><span class="muted mini">per un meeting fuori programma: il tempo in pausa non conta nella produttività e l’SDR vede lo schermo rosso</span></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>🚦 Metti in pausa</h2><span class="muted mini">per un meeting fuori programma: il tempo in pausa non conta nella produttività e il BDR vede lo schermo rosso</span></div>';
   h+='<div class="adm-row"><input type="text" id="pzNota" maxlength="200" placeholder="Motivo (facoltativo, es. meeting di team)" style="flex:1;min-width:200px"><button type="button" class="btn pz-all-on" data-pzset="on">🔴 Metti tutti in pausa</button><button type="button" class="btn pz-all-off" data-pzset="off"'+(n?'':' disabled')+'>🟢 Togli la pausa a tutti</button></div>';
   h+='<div class="list">'+sdr.map(t=>{ const p=att[t.id]; return '<div class="item pz-row'+(p?' pz-r':'')+'" style="grid-template-columns:auto 1fr auto;align-items:center"><span class="pz-light '+(p?'red':'green')+'"></span><span><span class="nm">'+esc(teamName(t.id))+'</span> <span class="muted mini">'+(p?'in pausa dalle '+esc(hmOf(p.da))+(p.nota?' · '+esc(p.nota):''):'al lavoro')+'</span></span>'+(p?'<button type="button" class="btn mini pz-all-off" data-pzset="off" data-uid="'+esc(t.id)+'">🟢 Togli pausa</button>':'<button type="button" class="btn mini pz-all-on" data-pzset="on" data-uid="'+esc(t.id)+'">🔴 Metti in pausa</button>')+'</div>'; }).join("")+'</div>';
   return h+'</div>';
 }
-// SDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, negli orari di lavoro (WORK_SLOTS), con Ponte aperto (anche in un'altra scheda).
+// BDR: è indietro sul piano di oggi. Avvisi solo nei giorni feriali, negli orari di lavoro (WORK_SLOTS), con Ponte aperto (anche in un'altra scheda).
 const AVV={idle:15, ritardo:5, ripeti:30};
 const WORK_SLOTS=[["09:00","11:00"],["11:15","13:00"],["14:00","16:00"],["16:15","18:00"]]; // orari di lavoro per pause e avvisi (utente 2026-12-11)
 function avvOrario(d){ d=d||new Date(); if(!d.getDay()||d.getDay()===6||festivo(d)) return null; const m=d.getHours()*60+d.getMinutes(); for(const [a,b] of WORK_SLOTS){ const s0=hm2m(a), e=hm2m(b); if(m>=s0&&m<e) return {m,s0,e}; } return null; }
@@ -3137,7 +3159,7 @@ function deskNotify(title,body,tag,href){
   try{ if(!("Notification" in window)||Notification.permission!=="granted") return;
     const n=new Notification(title,{body,tag,icon:"/icon-192.png",requireInteraction:false}); n.onclick=()=>{ window.focus(); if(href) location.hash=href; n.close(); }; }catch(e){}
 }
-function avvBanner(){ if(IS_MOBILE||!("Notification" in window)||Notification.permission!=="default") return ""; return '<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🔔 <span>'+(S.isOwner?'Attiva gli avvisi sul desktop: ti avvisiamo quando un SDR è fermo da '+AVV.idle+' minuti.':'Attiva gli avvisi sul desktop: ti avvisiamo se sei indietro sul piano di oggi.')+'</span><button type="button" class="btn mini pri" id="avvOn">Attiva avvisi</button></div>'; }
+function avvBanner(){ if(IS_MOBILE||!("Notification" in window)||Notification.permission!=="default") return ""; return '<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🔔 <span>'+(S.isOwner?'Attiva gli avvisi sul desktop: ti avvisiamo quando un BDR è fermo da '+AVV.idle+' minuti.':'Attiva gli avvisi sul desktop: ti avvisiamo se sei indietro sul piano di oggi.')+'</span><button type="button" class="btn mini pri" id="avvOn">Attiva avvisi</button></div>'; }
 document.addEventListener("click",e=>{ if(!(e.target&&e.target.id==="avvOn")) return; try{ Notification.requestPermission().then(p=>{ toast(p==="granted"?"🔔 Avvisi attivi":"Avvisi non attivati: puoi abilitarli dal lucchetto accanto all'indirizzo"); render(true); }); }catch(x){} });
 S.avv={idle:{}, late:0, lateN:0};
 function avvCheck(){
@@ -3182,7 +3204,7 @@ async function rolloverTasks(){
   if(n){ toast(n+(n===1?" task non fatto è stato rimesso":" task non fatti sono stati rimessi")+" nel piano di oggi"); render(true); }
 }
 
-// ---------- Demo prese: le proprie per l'SDR, tutte per admin e superadmin ----------
+// ---------- Demo prese: le proprie per il BDR, tutte per admin e superadmin ----------
 S.demoF={sdr:"",stato:"",q:""};
 // ---------- Demo › Da rifissare (utente 2026-12-22): no show e demo da riprendere, con il loro task di richiamo ----------
 function isRecTask(id,t){ return !!t&&(tipoOf(t)==="noshow"||!!t.demo||/^(noshow|drec|hsrec)_/.test(id)); }
@@ -3192,8 +3214,8 @@ function renderRifissare(){
   const own=S.isOwner, F=S.rfF||(S.rfF={sdr:""}); const t0=today();
   let L=recTasks(); const sdrs=[...new Set(L.map(([,t])=>t.by).filter(Boolean))]; resolveNames(sdrs);
   if(own&&F.sdr) L=L.filter(([,t])=>t.by===F.sdr);
-  let h='<div class="stack"><div><h1>Demo da rifissare</h1><div class="muted">'+(own?'Tutti i no show e le demo da riprendere, con il task di richiamo di ogni SDR.':'I tuoi no show e le demo da riprendere: richiama e rifissa con Calic.')+'</div></div>'+demoNav("rifissare");
-  if(own) h+='<div class="panel"><label class="lbl">SDR <select id="rfSdr" style="width:auto"><option value="">Tutti</option>'+sdrs.sort((a,b)=>teamName(a).localeCompare(teamName(b),"it")).map(u=>'<option value="'+esc(u)+'"'+(F.sdr===u?' selected':'')+'>'+esc(teamName(u))+' ('+recTasks().filter(([,t])=>t.by===u).length+')</option>').join("")+'</select></label></div>';
+  let h='<div class="stack"><div><h1>Demo da rifissare</h1><div class="muted">'+(own?'Tutti i no show e le demo da riprendere, con il task di richiamo di ogni BDR.':'I tuoi no show e le demo da riprendere: richiama e rifissa con Calic.')+'</div></div>'+demoNav("rifissare");
+  if(own) h+='<div class="panel"><label class="lbl">BDR <select id="rfSdr" style="width:auto"><option value="">Tutti</option>'+sdrs.sort((a,b)=>teamName(a).localeCompare(teamName(b),"it")).map(u=>'<option value="'+esc(u)+'"'+(F.sdr===u?' selected':'')+'>'+esc(teamName(u))+' ('+recTasks().filter(([,t])=>t.by===u).length+')</option>').join("")+'</select></label></div>';
   const late=L.filter(([,t])=>t.giorno&&t.giorno<t0).length, oggi=L.filter(([,t])=>t.giorno===t0).length;
   h+='<div class="kpis"><div class="kpi"><span class="lbl">Da rifissare</span><b>'+L.length+'</b></div><div class="kpi"><span class="lbl">Per oggi</span><b>'+oggi+'</b></div><div class="kpi"><span class="lbl">In ritardo</span><b>'+late+'</b></div></div>';
   if(!L.length) h+='<div class="panel muted">Nessuna demo da rifissare 👍</div>';
@@ -3216,7 +3238,7 @@ function renderDemoPage(){
     .sort((a,b)=>(b.creata||"").localeCompare(a.creata||""));
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
   const cnt=k=>list.filter(d=>d.creata&&dayOf(d.creata)>=k).length;
-  let h='<div class="stack"><div><h1>'+(own?'Demo prese dal team':'Le mie demo')+'</h1><div class="muted">'+(own?'Tutte le demo prese dagli SDR, da Attio.':'Le demo che hai preso tu, da Attio.')+' Si aggiornano a ogni giro di sync.</div></div>'+demoNav("");
+  let h='<div class="stack"><div><h1>'+(own?'Demo prese dal team':'Le mie demo')+'</h1><div class="muted">'+(own?'Tutte le demo prese dai BDR, da Attio.':'Le demo che hai preso tu, da Attio.')+' Si aggiornano a ogni giro di sync.</div></div>'+demoNav("");
   { // "Demo fissata" segnata su Ponte ma non ancora trovata tra le demo di Attio
     const pend=S.contacts.filter(c=>stC(c.id)==="demo"&&!demoCheck(c).ok).map(c=>({c,s:S.stato.get(c.id)||{}})).filter(x=>own||x.s.by===S.uid).sort((x,y)=>(y.s.ultimo||"").localeCompare(x.s.ultimo||""));
     if(pend.length){ h+='<div class="panel stack"><div class="sec-t"><h2>Demo fissate da verificare</h2><span class="muted mini">segnate su Ponte, non ancora trovate in Attio · si ricontrollano a ogni sync</span></div><div class="list">';
@@ -3225,11 +3247,11 @@ function renderDemoPage(){
   }
   h+='<div class="kpis"><div class="kpi"><span class="lbl">Oggi</span><b>'+list.filter(d=>d.creata&&dayOf(d.creata)===t).length+'</b></div><div class="kpi"><span class="lbl">Ultimi 7 giorni</span><b>'+cnt(wk)+'</b></div><div class="kpi"><span class="lbl">Questo mese</span><b>'+cnt(mese)+'</b></div><div class="kpi"><span class="lbl">Totali</span><b>'+list.length+'</b><span class="mini muted">'+list.filter(d=>d.stato==="fatta").length+' fatte · '+list.filter(d=>d.stato==="saltata"||d.stato==="riprogrammare").length+' da recuperare</span></div></div>';
   h+='<div class="panel"><div class="tfil" style="grid-template-columns:1.6fr 1fr 1fr auto"><input type="search" id="dQ" placeholder="Cerca azienda, contatto, prodotto…" aria-label="Cerca demo">'
-    +(own?'<select id="dSdr" aria-label="SDR"><option value="">Tutti gli SDR</option>'+sdrs.map(u=>'<option value="'+esc(u)+'">'+esc(u==="_"?"Non attribuite":teamName(u))+'</option>').join("")+'</select>':'<span></span>')
+    +(own?'<select id="dSdr" aria-label="BDR"><option value="">Tutti i BDR</option>'+sdrs.map(u=>'<option value="'+esc(u)+'">'+esc(u==="_"?"Non attribuite":teamName(u))+'</option>').join("")+'</select>':'<span></span>')
     +'<select id="dSt" aria-label="Stato"><option value="">Tutti gli stati</option>'+Object.entries(DSTATO).map(([k,v])=>'<option value="'+k+'">'+esc(v[0])+'</option>').join("")+'</select><button class="btn mini" id="dReset">Azzera</button></div></div>';
   if(!list.length) h+='<div class="panel muted">'+(all.length?'Nessuna demo con questi filtri.':'Ancora nessuna demo.')+'</div>';
   else {
-    h+='<div class="mini muted" style="margin:-4px 2px">Tocca una demo per vedere note e informazioni di Calic e per esitarla.</div><div class="panel" style="overflow-x:auto"><table class="tbl dtbl"><thead><tr><th>Presa il</th><th>Azienda</th>'+(own?'<th>SDR</th>':'')+'<th>AE</th><th>Demo il</th><th>Stato Attio</th><th>Esito SDR</th><th></th></tr></thead><tbody>';
+    h+='<div class="mini muted" style="margin:-4px 2px">Tocca una demo per vedere note e informazioni di Calic e per esitarla.</div><div class="panel" style="overflow-x:auto"><table class="tbl dtbl"><thead><tr><th>Presa il</th><th>Azienda</th>'+(own?'<th>BDR</th>':'')+'<th>AE</th><th>Demo il</th><th>Stato Attio</th><th>Esito BDR</th><th></th></tr></thead><tbody>';
     const ncol=own?8:7;
     for(const d of list.slice(0,500)) h+='<tr class="drow'+(S.demoOpen===d._id?' on':'')+'" data-did="'+esc(d._id)+'"><td>'+esc(d.creata?fmtDT(d.creata):"—")+'</td><td>'+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.azienda||d.nome)+'</a>':esc(d.azienda||d.nome||""))+((d.prodotti||[]).length?'<div class="mini">'+prodChips(d)+'</div>':'')+'</td>'+(own?'<td>'+esc(d.sdr?teamName(d.sdr):"non attribuita")+'</td>':'')+'<td>'+esc(d.ae?teamName(d.ae):(d.ae_nome||"—"))+'</td><td>'+esc(d.meeting?fmtD(d.meeting):"—")+'</td><td>'+demoPill(d)+'</td><td>'+(d.esitoSdr?'<span class="pill">'+esc(LDE[d.esitoSdr]||d.esitoSdr)+'</span>':'<span class="muted mini">da esitare</span>')+'</td><td>'+(d.url&&safeUrl(d.url)?'<a href="'+esc(safeUrl(d.url))+'" target="_blank" rel="noopener">Attio</a>':'')+'</td></tr>'
       +(S.demoOpen===d._id?'<tr class="ddet"><td colspan="'+ncol+'">'+demoDetail(d)+'</td></tr>':'');
@@ -3245,7 +3267,7 @@ function renderDemoPage(){
   app.querySelectorAll(".drow").forEach(r=>r.addEventListener("click",e=>{ if(e.target.closest("a")) return; S.demoOpen=S.demoOpen===r.dataset.did?"":r.dataset.did; S.deDraft={k:"",nota:""}; renderDemoPage(); }));
   wireDemoEsito();
 }
-// Dettaglio demo: informazioni e note di Calic/Attio, esito dell'SDR
+// Dettaglio demo: informazioni e note di Calic/Attio, esito del BDR
 function demoDetail(d){
   const c=d.contatto||{}; const can=S.canWrite&&S.isOwner; // esito della demo: solo AE/admin (scelta utente 2026-12-09)
   const when=d.meetingAt?new Date(d.meetingAt).toLocaleString("it-IT",{timeZone:"Europe/Rome",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):(d.meeting?fmtD(d.meeting):"");
@@ -3254,18 +3276,18 @@ function demoDetail(d){
   const notes=d.note||[];
   h+='<div class="lbl" style="margin-top:10px">Note da Calic e Attio</div>'+(notes.length?'<div class="notes">'+notes.map(n=>'<div class="note-r"><div class="nh"><b>'+esc(n.at?fmtDT(n.at):"")+'</b><span>'+esc(n.title||"")+'</span></div><div class="nt">'+esc(n.content||"")+'</div></div>').join("")+'</div>':'<div class="muted mini">Nessuna nota ancora: arrivano col prossimo giro di sync.</div>');
   const es=(d.esitiSdr||[]).slice().reverse();
-  if(es.length){ resolveNames(es.map(x=>x.by)); h+='<div class="lbl" style="margin-top:10px">Esiti dell\'SDR</div><div class="notes">'+es.map(x=>'<div class="note-r"><div class="nh"><b>'+esc(fmtDT(x.at))+'</b><span>'+esc(whoFull(x.by))+'</span><span class="pill" style="font-size:11px">'+esc(LDE[x.esito]||x.esito)+'</span></div><div class="nt">'+esc(x.nota||"")+'</div></div>').join("")+'</div>'; }
+  if(es.length){ resolveNames(es.map(x=>x.by)); h+='<div class="lbl" style="margin-top:10px">Esiti del BDR</div><div class="notes">'+es.map(x=>'<div class="note-r"><div class="nh"><b>'+esc(fmtDT(x.at))+'</b><span>'+esc(whoFull(x.by))+'</span><span class="pill" style="font-size:11px">'+esc(LDE[x.esito]||x.esito)+'</span></div><div class="nt">'+esc(x.nota||"")+'</div></div>').join("")+'</div>'; }
   if(can){ const D=S.deDraft||{}; h+='<div class="lbl" style="margin-top:10px">Esita la demo</div><div class="chips" id="deChips">'+ESITI_DEMO.map(([k,l])=>'<button type="button" class="chip" data-dk="'+k+'" aria-pressed="'+(D.k===k)+'">'+esc(l)+'</button>').join("")+'</div><div class="nadd" style="margin-top:8px"><textarea id="deNota" maxlength="2000" placeholder="Nota obbligatoria: cosa ti ha detto il cliente…">'+esc(D.nota||"")+'</textarea><button class="btn pri" id="deSave" data-did="'+esc(d._id)+'">Salva esito</button></div><div class="mini muted">L\'esito resta su Ponte e va su Attio come nota sul deal al prossimo giro di sync.</div>'; }
   if(can){ // AE: task di recupero a chi ha preso la demo (es. dopo un no show)
     const sdrs=(S.team||[]).filter(t=>t.role==="sdr"&&t.active!==false); const tom=ymd(new Date(Date.now()+864e5));
-    h+='<div class="lbl" style="margin-top:14px">Task di recupero per l\'SDR</div><div style="margin-top:6px;display:grid;gap:8px;max-width:720px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="deTUid" style="width:auto">'+(d.sdr?'':'<option value="">Scegli l\'SDR…</option>')+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(t.id===d.sdr?' selected':'')+'>'+esc(teamName(t.id))+(t.id===d.sdr?' (ha preso la demo)':'')+'</option>').join("")+'</select><input type="date" id="deTDay" style="width:auto" value="'+tom+'" min="'+today()+'"><input type="time" id="deTOra" style="width:auto"></div><input id="deTTesto" maxlength="300" value="'+esc("Recuperare la demo · "+(d.azienda||d.nome||""))+'"><button class="btn pri" style="justify-self:start" id="deTSave" data-did="'+esc(d._id)+'">Assegna il task</button></div>';
+    h+='<div class="lbl" style="margin-top:14px">Task di recupero per il BDR</div><div style="margin-top:6px;display:grid;gap:8px;max-width:720px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="deTUid" style="width:auto">'+(d.sdr?'':'<option value="">Scegli il BDR…</option>')+sdrs.map(t=>'<option value="'+esc(t.id)+'"'+(t.id===d.sdr?' selected':'')+'>'+esc(teamName(t.id))+(t.id===d.sdr?' (ha preso la demo)':'')+'</option>').join("")+'</select><input type="date" id="deTDay" style="width:auto" value="'+tom+'" min="'+today()+'"><input type="time" id="deTOra" style="width:auto"></div><input id="deTTesto" maxlength="300" value="'+esc("Recuperare la demo · "+(d.azienda||d.nome||""))+'"><button class="btn pri" style="justify-self:start" id="deTSave" data-did="'+esc(d._id)+'">Assegna il task</button></div>';
   }
   return h+'</div>';
 }
 function wireDemoEsito(){
   const ts=$("#deTSave"); if(ts){ ["deTUid","deTDay","deTOra","deTTesto"].forEach(i=>{ const el=$("#"+i); if(el) el.addEventListener("click",e=>e.stopPropagation()); });
     ts.addEventListener("click",async e=>{ e.stopPropagation(); const uid=$("#deTUid").value, giorno=$("#deTDay").value, ora=$("#deTOra").value, testo=$("#deTTesto").value.trim();
-      if(!uid){ toast("Scegli l'SDR"); return; } if(!giorno){ toast("Scegli il giorno"); return; } if(!testo){ toast("Scrivi cosa deve fare"); return; }
+      if(!uid){ toast("Scegli il BDR"); return; } if(!giorno){ toast("Scegli il giorno"); return; } if(!testo){ toast("Scrivi cosa deve fare"); return; }
       ts.disabled=true;
       try{ await CRM.api("POST","/api/demo/task",{id:ts.dataset.did,uid,giorno,ora,testo}); toast("Task assegnato a "+teamName(uid)); await CRM.sync(); renderDemoPage(); }
       catch(err){ ts.disabled=false; toast(err.message||"Salvataggio non riuscito"); } }); }
@@ -3329,30 +3351,30 @@ function renderTaskPage(){
 }
 
 // ---------- Admin ----------
-const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni SDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che gli SDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni SDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni SDR"],["pause","Pause degli SDR","Ogni pausa senza attività di almeno 15 minuti negli orari di lavoro, per SDR e giorno"],["soppressi","Numeri soppressi","La blacklist dei numeri di telefono, con chi li ha soppressi e perché"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
-// ---------- Pause degli SDR (scelta utente 2026-12-11): calcolate dal server ogni 5 minuti, solo admin ----------
+const ADM_PAGES=[["utenti","Utenti","Crea gli utenti, cambia ruolo, manda il link per la password"],["obiettivi","Obiettivi","Goal e bonus, ferie e giorni lavorativi di ogni BDR, aziende da lavorare al giorno"],["campagne","Campagne","Le campagne da scegliere nei task e nell'import"],["script","Script di chiamata","Le guide che i BDR aprono durante la chiamata, per campagna o prodotto"],["import","Importa contatti","Carica un export Apollo e assegna le aziende"],["pubblico","Arricchitore","Quante aziende per regione, provincia e settore, con email, telefono e sito"],["squadra","Squadra","Assegnazioni, task e attività di ogni BDR, e “Vedi come”"],["attio","Attio","Stato del collegamento e degli invii"],["chiamate","Chiamate e app","Registro delle chiamate dai telefoni e stato dell'app di ogni BDR"],["pause","Pause dei BDR","Ogni pausa senza attività di almeno 15 minuti negli orari di lavoro, per BDR e giorno"],["soppressi","Numeri soppressi","La blacklist dei numeri di telefono, con chi li ha soppressi e perché"],["aiuso","Uso AI e crediti","Costo di OpenRouter e crediti di Arricchitore e Apollo, con il registro di tutte le azioni"]];
+// ---------- Pause dei BDR (scelta utente 2026-12-11): calcolate dal server ogni 5 minuti, solo admin ----------
 S.pz={from:"",to:"",data:null,loading:false,key:""};
 async function pauseLoad(){ const P=S.pz; const k=P.from+"|"+P.to; if(P.loading) return; P.loading=true;
   try{ P.data=await CRM.api("GET","/api/admin/pause?from="+encodeURIComponent(P.from)+"&to="+encodeURIComponent(P.to)); P.key=k; P.at=Date.now(); }catch(e){ P.data={error:e.message}; } finally{ P.loading=false; } render(true); }
 function pauseAdmHTML(){
   const P=S.pz; if(!P.from){ P.from=today(); P.to=today(); }
   if(!P.data||P.key!==P.from+"|"+P.to||(Date.now()-(P.at||0)>120000)) setTimeout(pauseLoad,0);
-  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause degli SDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-11, 11:15-13, 14-16, 16:15-18 · le pause messe dall’admin (🔴 meeting) non contano</span></div>';
+  let h='<div class="panel stack"><div class="sec-t"><h2>⏸ Pause dei BDR</h2><span class="muted mini">pause di almeno 15 minuti senza attività, lun-ven 9-11, 11:15-13, 14-16, 16:15-18 · le pause messe dall’admin (🔴 meeting) non contano</span></div>';
   h+='<div class="mini muted">Attività = numero chiamato, esito, nota, email segnata, task chiuso o chiamata dal telefono. Si contano solo le pause dopo la prima attività del giorno; le pause 11-11:15, 13-14 e 16-16:15 non contano. Aggiornate ogni 5 minuti.</div>';
-  h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button><button type="button" class="btn mini" id="pzMese">Questo mese</button><span class="sp"></span><label class="lbl">Vista <select id="pzVista" style="width:auto"><option value="sdr"'+(P.vista!=="giorno"?' selected':'')+'>Per SDR</option><option value="giorno"'+(P.vista==="giorno"?' selected':'')+'>Per giorno</option></select></label></div>';
+  h+='<div class="adm-row"><label class="lbl">Dal <input type="date" id="pzFrom" value="'+esc(P.from)+'"></label><label class="lbl">al <input type="date" id="pzTo" value="'+esc(P.to)+'"></label><button type="button" class="btn mini" id="pzOggi">Oggi</button><button type="button" class="btn mini" id="pzSett">Ultimi 7 giorni</button><button type="button" class="btn mini" id="pzMese">Questo mese</button><span class="sp"></span><label class="lbl">Vista <select id="pzVista" style="width:auto"><option value="sdr"'+(P.vista!=="giorno"?' selected':'')+'>Per BDR</option><option value="giorno"'+(P.vista==="giorno"?' selected':'')+'>Per giorno</option></select></label></div>';
   const D=P.data;
   if(!D||P.key!==P.from+"|"+P.to) return h+'<div class="muted">Caricamento…</div></div>';
   if(D.error) return h+'<div class="banner warn">'+esc(D.error)+'</div></div>';
   const by=new Map(); for(const r of D.rows){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:r.prima,P:[],A:[]}); if(r.da>=0) by.get(k).P.push(r); }
   for(const r of D.admin||[]){ const k=r.day+"|"+r.uid; if(!by.has(k)) by.set(k,{day:r.day,uid:r.uid,prima:null,P:[],A:[]}); by.get(k).A.push(r); }
-  if(!by.size) return h+'<div class="muted">Nessuna attività degli SDR in questo periodo.</div></div>';
+  if(!by.size) return h+'<div class="muted">Nessuna attività dei BDR in questo periodo.</div></div>';
   resolveNames([...by.values()].map(x=>x.uid));
   const tot=new Map(); for(const x of by.values()){ const t=tot.get(x.uid)||{n:0,min:0}; t.n+=x.P.length; t.min+=x.P.reduce((a,p)=>a+p.min,0); tot.set(x.uid,t); }
   if(P.from!==P.to) h+='<div class="facts">'+[...tot].map(([u,t])=>'<span><b>'+esc(teamName(u))+'</b> '+t.n+' pause · '+t.min+' min</span>').join("")+'</div>';
   const pPill=p=>'<span class="pill'+(p.in_corso?' warn':'')+'" style="margin:2px 4px 2px 0;display:inline-block">'+m2hm(p.da)+' → '+(p.in_corso?'adesso':m2hm(p.a))+' · '+p.min+' min</span>';
   const aPill=p=>'<span class="pill bad" style="margin:2px 4px 2px 0;display:inline-block">🔴 pausa admin '+m2hm(p.da)+' → '+(p.aperta?'adesso':m2hm(p.a))+(p.nota?' · '+esc(p.nota):'')+'</span>';
   if(P.vista!=="giorno"){
-    // per SDR: un blocco per persona, una riga per giorno con le pause e la durata
+    // per BDR: un blocco per persona, una riga per giorno con le pause e la durata
     const uids=[...new Set([...by.values()].map(x=>x.uid))].sort((a,b)=>teamName(a).localeCompare(teamName(b),"it"));
     for(const u of uids){
       const L=[...by.values()].filter(x=>x.uid===u).sort((a,b)=>b.day.localeCompare(a.day)); const t=tot.get(u)||{n:0,min:0};
@@ -3388,7 +3410,7 @@ function blAdmHTML(){
   const per={}; for(const d of all) if(d.attivo!==false) per[d.motivo]=(per[d.motivo]||0)+1;
   const card=(d,attivo)=>'<div class="item" style="grid-template-columns:1fr auto;align-items:center"><span><span class="nm">'+esc(d.tel||d.k)+'</span> '+(d.nome||d.az?'<span class="muted">'+(d.cid&&S.byId.has(d.cid)?'<a href="#c-'+esc(d.cid)+'">'+esc(d.nome||"contatto")+'</a>':esc(d.nome||""))+(d.az?' · '+(d.aid&&S.az.has(d.aid)?'<a href="#a-'+esc(d.aid)+'">'+esc(d.az)+'</a>':esc(d.az)):'')+'</span>':'')+'<span class="sub" style="display:block"><b>'+esc(BL_L[d.motivo]||d.motivo||"")+'</b>'+(d.nota?' · '+esc(d.nota):'')+'</span><span class="sub mini" style="display:block">soppresso da '+esc(teamName(d.by))+' il '+esc(fmtDT(d.at))+(attivo?'':' · tolto da '+esc(teamName(d.toltoDa))+' il '+esc(fmtDT(d.toltoAt)))+'</span></span>'+(attivo?'<button type="button" class="btn mini" data-blkoff="'+esc(d.k)+'">Togli</button>':'<span></span>')+'</div>';
   let h='<div class="panel stack"><div class="sec-t"><h2>🚫 Numeri soppressi</h2><span class="muted mini">'+on.length+' in blacklist'+(off.length?' · '+off.length+' tolti':'')+'</span></div>';
-  h+='<div class="mini muted">Gli SDR mettono un numero in blacklist dal tasto “🚫 Sopprimi numero” sulla scheda contatto o sul fisso dell\'azienda. Quel numero non si chiama più (anche se è su altri contatti o arriva da un nuovo import) e sparisce da piani e Workflow. Solo l\'admin lo toglie.</div>';
+  h+='<div class="mini muted">I BDR mettono un numero in blacklist dal tasto “🚫 Sopprimi numero” sulla scheda contatto o sul fisso dell\'azienda. Quel numero non si chiama più (anche se è su altri contatti o arriva da un nuovo import) e sparisce da piani e Workflow. Solo l\'admin lo toglie.</div>';
   if(Object.keys(per).length) h+='<div class="facts">'+BL_MOTIVI.filter(([k])=>per[k]).map(([k,l])=>'<span><b>'+per[k]+'</b> '+esc(l)+'</span>').join("")+'</div>';
   h+='<input type="search" id="blkQ" placeholder="🔎 Cerca numero, nome, azienda, motivo…" value="'+esc(S.blkQ||"")+'" aria-label="Cerca nei numeri soppressi">';
   h+=on.length?'<div class="list">'+on.slice(0,500).map(d=>card(d,true)).join("")+'</div>':'<div class="muted">'+(q?'Nessun numero trovato.':'Nessun numero in blacklist.')+'</div>';
@@ -3401,7 +3423,7 @@ function renderAdmin(sub){
   sub=(sub||"").replace(/^\//,"");
   if(!ADM_PAGES.some(p=>p[0]===sub)){
     if(!S.adm.users&&!S.adm.loading) loadAdm();
-    const info={soppressi:[...(S.black||new Map()).values()].filter(d=>d.attivo!==false).length+' numeri in blacklist',utenti:S.adm.users?S.adm.users.filter(u=>u.active).length+' utenti attivi':'',obiettivi:goalFor(today())+' aziende oggi per SDR',campagne:campagne().length+' campagne',import:S.contacts.length+' contatti in '+S.azList.length+' aziende',attio:S.adm.attio?(S.adm.attio.configured?(S.adm.attio.failed?S.adm.attio.failed+' errori':'collegato'):'non collegato'):''};
+    const info={soppressi:[...(S.black||new Map()).values()].filter(d=>d.attivo!==false).length+' numeri in blacklist',utenti:S.adm.users?S.adm.users.filter(u=>u.active).length+' utenti attivi':'',obiettivi:goalFor(today())+' aziende oggi per BDR',campagne:campagne().length+' campagne',import:S.contacts.length+' contatti in '+S.azList.length+' aziende',attio:S.adm.attio?(S.adm.attio.configured?(S.adm.attio.failed?S.adm.attio.failed+' errori':'collegato'):'non collegato'):''};
     let h='<div class="stack"><div><h1>Admin</h1><div class="muted">Solo gli admin vedono questa sezione. Scegli cosa gestire.</div></div><div class="admcards">';
     for(const [k,l,d] of ADM_PAGES) h+='<a class="panel admcard" href="#admin/'+k+'"><h2>'+esc(l)+'</h2><span class="muted mini">'+esc(d)+'</span>'+(info[k]?'<b class="mini">'+esc(info[k])+'</b>':'')+'</a>';
     app.innerHTML=h+'</div></div>'; return;
@@ -3443,15 +3465,15 @@ function aiUsoHTML(){
   const ext=D.ext||[], log=D.extLog||[], cr=n=>Number(n||0).toLocaleString("it-IT",{maximumFractionDigits:1}), eu=n=>"€ "+Number(n||0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
   { const L=S.config.get("ai_limiti")||{}, pq=(D.funzioni||[]).find(r=>r.k==="pre-qualifica")||{n:0,costo:0};
     h+='<div class="panel stack"><div class="sec-t"><h2>✨ Limiti pre-qualifica AI</h2><span class="muted mini">ogni pre-qualifica cerca sul web e costa circa 0,06 $</span></div>'
-      +'<div class="adm-row"><label class="lbl">Al giorno per SDR <input type="number" min="0" step="1" id="pqG" value="'+esc(L.pqGiorno!=null?L.pqGiorno:20)+'" style="width:90px"></label><label class="lbl">Tetto di spesa al giorno ($, tutti) <input type="number" min="0" step="0.1" id="pqD" value="'+esc(L.pqGiornoTot!=null?L.pqGiornoTot:1)+'" style="width:90px"></label><label class="lbl">Tetto di spesa del mese ($, tutti) <input type="number" min="0" step="1" id="pqM" value="'+esc(L.pqMese!=null?L.pqMese:60)+'" style="width:90px"></label><button class="btn pri" id="pqSave">Salva limiti</button></div>'
+      +'<div class="adm-row"><label class="lbl">Al giorno per BDR <input type="number" min="0" step="1" id="pqG" value="'+esc(L.pqGiorno!=null?L.pqGiorno:20)+'" style="width:90px"></label><label class="lbl">Tetto di spesa al giorno ($, tutti) <input type="number" min="0" step="0.1" id="pqD" value="'+esc(L.pqGiornoTot!=null?L.pqGiornoTot:1)+'" style="width:90px"></label><label class="lbl">Tetto di spesa del mese ($, tutti) <input type="number" min="0" step="1" id="pqM" value="'+esc(L.pqMese!=null?L.pqMese:60)+'" style="width:90px"></label><button class="btn pri" id="pqSave">Salva limiti</button></div>'
       +'<div class="mini muted">Nel mese scelto: '+pq.n+' pre-qualifiche, '+$$(pq.costo)+'. Al tetto del giorno o del mese si fermano per tutti, admin compresi (0 = nessun tetto). OpenRouter fattura in dollari; il limite al giorno non vale per gli admin.</div></div>'; }
   { const c=S.config.get("budget")||{}, per=c.per||{}, B=D.budget||[], cur=D.mese===today().slice(0,7);
     const cell=(u,k,sv)=>{ const x=u[sv]; const v=(per["u"+u.uid]||{})[k]; const fin=x.usati>=x.limite;
       return '<td><b'+(fin?' style="color:var(--danger,#c0392b)"':'')+'>'+Math.round(x.usati)+'</b> / <input type="number" min="0" step="1" data-bdg="'+u.uid+'" data-bk="'+k+'" value="'+(v!=null&&v!==""?esc(v):"")+'" placeholder="'+(c[k]!=null&&c[k]!==""?esc(c[k]):100)+'" style="width:80px"></td>'; };
-    h+='<div class="panel stack"><div class="sec-t"><h2>🎯 Budget arricchimenti per SDR</h2><span class="muted mini">al mese, per ogni SDR: un arricchimento = un\'azienda arricchita o una persona aggiunta da Apollo. Al limite l\'SDR viene bloccato; gli admin non hanno limite. Le aziende nuove dall\'Arricchitore le inserisce solo l\'admin.</span></div>'
-      +'<div class="adm-row"><label class="lbl">Arricchitore per SDR <input type="number" min="0" id="bdgArr" value="'+esc(c.arr!=null&&c.arr!==""?c.arr:100)+'" style="width:90px"></label><label class="lbl">Apollo per SDR <input type="number" min="0" id="bdgApo" value="'+esc(c.apollo!=null&&c.apollo!==""?c.apollo:100)+'" style="width:90px"></label></div>'
-      +(B.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>SDR</th><th>Arricchitore (usati / limite)</th><th>Apollo (usati / limite)</th></tr></thead><tbody>'+B.map(u=>'<tr><td>'+esc(uname(u.uid))+'</td>'+cell(u,"arr","Arricchitore")+cell(u,"apollo","Apollo")+'</tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessun SDR attivo.</div>')
-      +'<div class="mini muted">'+(cur?'Usati nel mese in corso.':'Gli usati si riferiscono al mese in corso.')+' Lascia vuoto il limite di un SDR per usare quello di tutti.</div><div><button class="btn pri" id="bdgSave">Salva budget</button></div></div>'; }
+    h+='<div class="panel stack"><div class="sec-t"><h2>🎯 Budget arricchimenti per BDR</h2><span class="muted mini">al mese, per ogni BDR: un arricchimento = un\'azienda arricchita o una persona aggiunta da Apollo. Al limite il BDR viene bloccato; gli admin non hanno limite. Le aziende nuove dall\'Arricchitore le inserisce solo l\'admin.</span></div>'
+      +'<div class="adm-row"><label class="lbl">Arricchitore per BDR <input type="number" min="0" id="bdgArr" value="'+esc(c.arr!=null&&c.arr!==""?c.arr:100)+'" style="width:90px"></label><label class="lbl">Apollo per BDR <input type="number" min="0" id="bdgApo" value="'+esc(c.apollo!=null&&c.apollo!==""?c.apollo:100)+'" style="width:90px"></label></div>'
+      +(B.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>BDR</th><th>Arricchitore (usati / limite)</th><th>Apollo (usati / limite)</th></tr></thead><tbody>'+B.map(u=>'<tr><td>'+esc(uname(u.uid))+'</td>'+cell(u,"arr","Arricchitore")+cell(u,"apollo","Apollo")+'</tr>').join("")+'</tbody></table></div>':'<div class="muted">Nessun BDR attivo.</div>')
+      +'<div class="mini muted">'+(cur?'Usati nel mese in corso.':'Gli usati si riferiscono al mese in corso.')+' Lascia vuoto il limite di un BDR per usare quello di tutti.</div><div><button class="btn pri" id="bdgSave">Salva budget</button></div></div>'; }
   for(const sv of ["Arricchitore","Apollo"]){
     const R=ext.filter(r=>r.servizio===sv), tot=R.reduce((a,r)=>({n:a.n+r.n,c:a.c+r.crediti}),{n:0,c:0}), og=(D.extOggi||[]).find(x=>x.servizio===sv)||{n:0,crediti:0};
     const by=(f)=>{ const m=new Map(); for(const r of R){ const k=f(r); const x=m.get(k)||{n:0,c:0,e:0}; x.n+=r.n; x.c+=r.crediti; x.e+=r.errori; x.eu=(x.eu||0)+(r.euro||0); m.set(k,x); } return [...m.entries()].sort((a,b)=>b[1].c-a[1].c||b[1].n-a[1].n); };
@@ -3504,7 +3526,7 @@ function regHTML(){
       const d=u.devices[0]; const ls=d&&d.last_seen&&!d.noperm_at?Date.parse(d.last_seen):0; const old=ls&&Date.now()-ls>86400000*2;
       const ver=(d&&d.ver)||(u.app&&u.app.ver)||"";
       return '<tr><td>'+semDot(appSem(u.devices))+' '+esc(u.name)+'</td><td>'+(u.app?esc(agoTxt(Date.parse(u.app.seen_at))):'<span class="muted">mai</span>')+'</td><td>'+(ver?esc(ver):(u.app||d?'<span class="muted">1.7 o prima</span>':'—'))+'</td><td>'+(d?esc(d.label||"Telefono")+(u.devices.length>1?' <span class="muted mini">(+'+(u.devices.length-1)+')</span>':''):'<span class="muted">no</span>')+'</td><td>'+(d?(ls?'<span'+(old?' style="color:var(--bad)"':'')+'>'+esc(fmtDT(d.last_seen))+' · '+esc(agoTxt(ls))+'</span>'+(d.last_read!=null?' <span class="muted mini">('+d.last_read+' lette, '+(d.last_matched||0)+' di Ponte)</span>':''):(d.noperm_at?'<span style="color:var(--bad)">manca il permesso al registro chiamate (visto '+esc(agoTxt(Date.parse(d.noperm_at)))+')</span>':'<span class="muted">mai: manca il permesso al registro?</span>')):'—')+'</td><td>'+u.calls7+'</td><td class="mini">'+(u.backup?'<b>'+u.backup.n.toLocaleString("it-IT")+'</b> chiamate dal '+esc(fmtD(new Date(u.backup.from).toISOString().slice(0,10)))+' · <a href="/api/admin/backup-chiamate.csv?uid='+esc(u.uid)+'" download>CSV</a>':'—')+'</td><td class="mini">'+(u.crash?esc(fmtDT(u.crash.at))+' · '+esc(u.crash.tipo||"")+' (v'+esc(u.crash.ver||"?")+')':'—')+'</td></tr>';
-    }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata). "Backup su Ponte" = tutte le chiamate lette dal telefono, anche a numeri non in Ponte: restano qui anche se l\'SDR cancella la cronologia sul telefono. <a href="/api/admin/backup-chiamate.csv" download>Scarica tutto il backup (CSV)</a></div>';
+    }).join("")+'</tbody></table></div><div class="mini muted">"App aperta" = ultima volta che l\'utente ha usato Ponte dall\'app. "Ultimo invio" = quando il telefono ha mandato il registro chiamate (di solito ogni 15 minuti e dopo ogni chiamata). "Backup su Ponte" = tutte le chiamate lette dal telefono, anche a numeri non in Ponte: restano qui anche se il BDR cancella la cronologia sul telefono. <a href="/api/admin/backup-chiamate.csv" download>Scarica tutto il backup (CSV)</a></div>';
   h+='</div>';
   // registro
   h+='<div class="panel stack"><div class="sec-t"><h2>Registro chiamate</h2><span class="muted mini">'+(Q.tutti?'tutte le chiamate del backup, anche numeri non in Ponte':'solo chiamate a numeri presenti in Ponte')+'</span></div>'
@@ -3515,7 +3537,7 @@ function regHTML(){
     const L=Q.rows.filter(x=>Q.k==="ok"?(x.tipo===2&&x.dur>=2):Q.k==="out"?x.tipo===2:true);
     const per=new Map(); for(const x of L){ const p=per.get(x.uid)||{n:0,ok:0,dur:0,num:new Set()}; p.n++; if(x.tipo===2&&x.dur>=2){ p.ok++; p.num.add(x.num); } p.dur+=x.dur||0; per.set(x.uid,p); }
     h+='<div class="facts">'+[...per].map(([u,p])=>'<span><b>'+esc(teamName(u))+'</b>: '+p.n+' chiamate · '+p.num.size+' fatte (numeri diversi) · '+fmtDur(p.dur)+' al telefono</span>').join("")+'</div>';
-    h+=L.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Quando</th><th>SDR</th><th>Durata</th><th>Tipo</th><th>Contatto</th><th>Azienda</th><th>Numero</th></tr></thead><tbody>'
+    h+=L.length?'<div class="tscroll"><table class="rtab"><thead><tr><th>Quando</th><th>BDR</th><th>Durata</th><th>Tipo</th><th>Contatto</th><th>Azienda</th><th>Numero</th></tr></thead><tbody>'
       +L.slice(0,1000).map(x=>{ const c=x.cid&&S.byId.get(x.cid), a=(x.aid&&S.az.get(x.aid))||(c&&c.aid&&S.az.get(c.aid)); const d=new Date(x.ts);
         return '<tr><td>'+esc(d.toLocaleDateString("it-IT",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}))+'</td><td>'+esc(teamName(x.uid))+'</td><td>'+(x.dur>0?fmtDur(x.dur):'—')+'</td><td>'+esc(regTipo(x))+'</td><td>'+(c?'<a href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a>':(x.cid?'':x.inPonte===false?'<span class="muted">non in Ponte</span>':'<span class="muted">centralino</span>'))+'</td><td>'+(a?'<a href="#a-'+esc(a.aid)+'">'+esc(a.nome)+'</a>':'')+'</td><td class="mini muted">…'+esc(String(x.num).slice(-4))+'</td></tr>'; }).join("")+'</tbody></table></div>'+(L.length>1000?'<div class="mini muted">Mostrate le prime 1000: restringi le date.</div>':''):'<div class="muted">Nessuna chiamata nel periodo.</div>';
   }
@@ -3535,7 +3557,7 @@ function adminCoreHTML(sub){
   const days=[["lun","Lunedì"],["mar","Martedì"],["mer","Mercoledì"],["gio","Giovedì"],["ven","Venerdì"]];
   let h='';
   if(sub==="obiettivi"){
-  h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno (lista di Oggi)</h2><span class="muted mini">per ogni SDR, da lunedì a venerdì</span></div><div class="adm-week">';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Aziende da lavorare al giorno (lista di Oggi)</h2><span class="muted mini">per ogni BDR, da lunedì a venerdì</span></div><div class="adm-week">';
   for(const [k,l] of days) h+='<label>'+l+'<input type="number" min="0" max="500" inputmode="numeric" data-wd="'+k+'" value="'+(Number.isFinite(w[k])?w[k]:"")+'" placeholder="'+goalFor("default")+'"></label>';
   h+='</div><div class="mini muted">Il sabato e la domenica non si crea nessuna lista. Un giorno lasciato vuoto usa il valore predefinito ('+goalFor("default")+').</div>';
   h+='<div class="adm-row"><span class="mini">Valore predefinito</span><input type="number" min="0" max="500" inputmode="numeric" id="defGoal" style="width:90px" value="'+goalFor("default")+'"></div></div>';
@@ -3569,8 +3591,8 @@ function wireAdminCore(){
 
 // ---------- Admin: utenti, import, Attio ----------
 S.adm={users:null,attio:null,test:null,loading:false};
-const ROLE_L={superadmin:"Super admin",admin:"Admin",sdr:"SDR"};
-function roleOpts(){ return '<option value="sdr">SDR</option><option value="admin">Admin</option>'+(S.me&&S.me.role==="superadmin"?'<option value="superadmin">Super admin</option>':''); }
+const ROLE_L={superadmin:"Super admin",admin:"Admin",sdr:"BDR"};
+function roleOpts(){ return '<option value="sdr">BDR</option><option value="admin">Admin</option>'+(S.me&&S.me.role==="superadmin"?'<option value="superadmin">Super admin</option>':''); }
 async function inviteLink(u,btn){
   if(btn) btn.disabled=true;
   try{
@@ -3579,7 +3601,7 @@ async function inviteLink(u,btn){
     m.innerHTML='<div class="box" style="max-width:420px"><h2>Link per '+esc(u.name)+'</h2><div class="mini muted">Mandalo a <b>'+esc(u.username)+'</b>: apre una pagina dove sceglie la sua password. Vale 7 giorni e si usa una volta sola.</div><input type="text" readonly id="invUrl" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px"><div class="pager"><button class="btn pri" id="invCopy">Copia link</button><a class="btn" id="invMail">Apri email</a><button class="btn" id="invClose">Chiudi</button></div></div>';
     document.body.appendChild(m);
     m.querySelector("#invUrl").value=r.url;
-    m.querySelector("#invMail").href="mailto:"+encodeURIComponent(u.username)+"?subject="+encodeURIComponent("Il tuo accesso a Ponte")+"&body="+encodeURIComponent("Ciao "+u.name.split(" ")[0]+",\n\nper entrare in Ponte (il CRM degli SDR) scegli la tua password da questo link (vale 7 giorni):\n"+r.url+"\n\nPoi accedi con la tua email: "+u.username+"\n");
+    m.querySelector("#invMail").href="mailto:"+encodeURIComponent(u.username)+"?subject="+encodeURIComponent("Il tuo accesso a Ponte")+"&body="+encodeURIComponent("Ciao "+u.name.split(" ")[0]+",\n\nper entrare in Ponte (il CRM dei BDR) scegli la tua password da questo link (vale 7 giorni):\n"+r.url+"\n\nPoi accedi con la tua email: "+u.username+"\n");
     const close=()=>m.remove(); m.addEventListener("click",e=>{ if(e.target===m) close(); }); m.querySelector("#invClose").addEventListener("click",close);
     m.querySelector("#invCopy").addEventListener("click",()=>{ const i=m.querySelector("#invUrl"); navigator.clipboard.writeText(r.url).then(()=>toast("Link copiato"),()=>{ i.select(); toast("Link selezionato: copialo"); }); });
     S.adm.users=null; loadAdm();
@@ -3596,7 +3618,7 @@ function adminExtraHTML(sub){
   if(!S.adm.users&&!S.adm.loading) loadAdm();
   let h='';
   if(sub==="utenti"){
-  h+='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">gli SDR vedono tutto tranne questa sezione</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Utenti</h2><span class="muted mini">i BDR vedono tutto tranne questa sezione</span></div>';
   if(!S.adm.users) h+='<div class="muted">Caricamento…</div>';
   else {
     h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Nome</th><th>Email di accesso</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead><tbody>';
@@ -3773,7 +3795,7 @@ S.appStato=null;
 function appStatoLoad(){ if(!S.loaded){ setTimeout(appStatoLoad,2000); return; } if(!S.isOwner) return; CRM.api("GET","/api/admin/app-stato").then(r=>{ S.appStato=r; if(route()==="oggi") render(); }).catch(()=>{}); }
 setTimeout(appStatoLoad,3000); setInterval(()=>{ if(!document.hidden) appStatoLoad(); },300000);
 function uidSemDot(uid){ if(!S.appStato) return ""; const u=S.appStato.find(x=>x.uid===uid); return u?semDot(appSem(u.devices)):""; }
-// ---------- Script di chiamata: guide per gli SDR, si aprono in un pannello laterale durante la chiamata ----------
+// ---------- Script di chiamata: guide per i BDR, si aprono in un pannello laterale durante la chiamata ----------
 S.scripts=new Map();
 function scriptList(){ return [...S.scripts.entries()].map(([id,d])=>Object.assign({id},d)).sort((a,b)=>(+a.ordine||99)-(+b.ordine||99)||String(a.titolo||"").localeCompare(String(b.titolo||""))); }
 function cleanHTML(html){
@@ -3839,7 +3861,7 @@ function scriptAdmHTML(){
       +'<div class="mini muted">I "Titoli sezione" diventano i bottoni per saltare alle parti dello script (Introduzione, Obiezioni…).</div>'
       +'<div class="pager"><button type="button" class="btn pri" id="scrSave">Salva</button><button type="button" class="btn" id="scrCancel">Annulla</button>'+(!E.nuovo?'<button type="button" class="btn" data-script="'+esc(E.id)+'">Anteprima</button>':'')+'</div></div>';
   }
-  h+='<div class="panel stack"><div class="sec-t"><h2>Script di chiamata</h2><span class="muted mini">gli SDR li aprono col tasto 📜 Script in alto, anche durante la chiamata: si apre lo script della campagna su cui stanno lavorando</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Script di chiamata</h2><span class="muted mini">i BDR li aprono col tasto 📜 Script in alto, anche durante la chiamata: si apre lo script della campagna su cui stanno lavorando</span></div>';
   h+=L.length?'<div class="list">'+L.map(s=>'<div class="task"><span></span><div class="tx"><b>'+esc(s.titolo||s.id)+'</b> <span class="muted mini">'+esc(s.campagna||"Tutte le campagne")+(s.tipo?' · '+esc(s.tipo):'')+'</span></div><div class="meta"><button type="button" class="btn mini" data-script="'+esc(s.id)+'">Apri</button><button type="button" class="btn mini" data-scred="'+esc(s.id)+'">Modifica</button><button type="button" class="btn mini" data-scrdel="'+esc(s.id)+'">'+(S.scrDel===s.id?'Conferma: elimina':'Elimina')+'</button></div></div>').join("")+'</div>':'<div class="muted">Nessuno script.</div>';
   h+='<div><button type="button" class="btn pri" id="scrNew">+ Nuovo script</button></div></div>';
   return h;
@@ -3877,7 +3899,7 @@ function contactByTel(tel){ const d=String(tel).replace(/\D/g,"").slice(-9); if(
 function hasPhone(){ return S.phone.devices.length>0||!!(S.myDevs&&S.myDevs.length); }
 // App Ponte aperta sul telefono: il numero mandato dal computer compare qui in grande con il tasto Chiama (non parte da solo)
 let pcLast=null;
-// arrivata toccando la notifica dell'app: scheda con Chiama/Ignora; vai=true se l'SDR ha toccato "📞 Chiama" nella notifica
+// arrivata toccando la notifica dell'app: scheda con Chiama/Ignora; vai=true se il BDR ha toccato "📞 Chiama" nella notifica
 window.pontePcCall=function(k,vai){ if(!k||!k.tel) return; pcLast=Math.max(pcLast||0,k.id||0);
   if(k.test){ toast("Prova ricevuta dall'app Ponte 👍"); return; }
   if(vai){ const o=$("#pcCall"); if(o) o.remove(); pcDial(k); } else pcCallCard(k); };
@@ -3981,7 +4003,7 @@ function renderTelefono(){
 }
 function initials(n){ return String(n||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"?"; }
 function avatar(p,name,size){ size=size||28; return '<span class="av" style="width:'+size+'px;height:'+size+'px;font-size:'+Math.round(size*.4)+'px">'+(p&&p.foto?'<img src="'+esc(p.foto)+'" alt="">':esc(initials(name)))+'</span>'; }
-function meChip(){ const me=S.me||{}, el=$("#me"); if(!el) return; el.className="mechip"; el.innerHTML=avatar(me.profilo,me.name||me.username,28); el.title="Il tuo menu"; const hd=$("#meHd"); if(hd) hd.innerHTML='<b>'+esc(me.name||me.username||"")+'</b><span>'+esc(me.role==="superadmin"?"Super admin":me.role==="admin"?"Admin":"SDR")+(me.username?' · '+esc(me.username):'')+'</span>'; }
+function meChip(){ const me=S.me||{}, el=$("#me"); if(!el) return; el.className="mechip"; el.innerHTML=avatar(me.profilo,me.name||me.username,28); el.title="Il tuo menu"; const hd=$("#meHd"); if(hd) hd.innerHTML='<b>'+esc(me.name||me.username||"")+'</b><span>'+esc(me.role==="superadmin"?"Super admin":me.role==="admin"?"Admin":"BDR")+(me.username?' · '+esc(me.username):'')+'</span>'; }
 const MESI=["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
 // festivi nazionali italiani (con Pasquetta): non sono giorni lavorativi
 function pasqua(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
@@ -3994,7 +4016,7 @@ function renderAccount(){
   const now=new Date(); const mesi=[]; for(let i=0;i<6;i++){ const d=new Date(now.getFullYear(),now.getMonth()+i,1); mesi.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")); }
   let h='<div class="stack"><h1>Il tuo profilo</h1>';
   h+='<div class="panel stack"><div class="prof"><div style="display:flex;flex-direction:column;align-items:center;gap:8px">'+avatar(P.foto!==undefined?{foto:P.foto}:p,P.name!=null?P.name:me.name,96)+'<label class="btn mini" style="cursor:pointer">Cambia foto<input type="file" id="prFoto" accept="image/*" hidden></label>'+((P.foto!==undefined?P.foto:p.foto)?'<button class="btn mini" id="prFotoX">Togli foto</button>':'')+'</div>';
-  h+='<div class="anag-ed"><label class="lbl">Nome e cognome<input id="prName" maxlength="80" value="'+esc(P.name!=null?P.name:(me.name||""))+'"></label><label class="lbl">Email di accesso<input value="'+esc(me.username||"")+'" disabled></label><label class="lbl">Ruolo nel team<input id="prRuolo" maxlength="60" placeholder="Es. SDR Sicilia" value="'+esc(P.ruolo!=null?P.ruolo:(p.ruolo||""))+'"></label><label class="lbl">Telefono<input id="prTel" maxlength="30" inputmode="tel" value="'+esc(P.tel!=null?P.tel:(p.tel||""))+'"></label></div></div>';
+  h+='<div class="anag-ed"><label class="lbl">Nome e cognome<input id="prName" maxlength="80" value="'+esc(P.name!=null?P.name:(me.name||""))+'"></label><label class="lbl">Email di accesso<input value="'+esc(me.username||"")+'" disabled></label><label class="lbl">Ruolo nel team<input id="prRuolo" maxlength="60" placeholder="Es. BDR Sicilia" value="'+esc(P.ruolo!=null?P.ruolo:(p.ruolo||""))+'"></label><label class="lbl">Telefono<input id="prTel" maxlength="30" inputmode="tel" value="'+esc(P.tel!=null?P.tel:(p.tel||""))+'"></label></div></div>';
   { const meseOra=today().slice(0,7), adm=S.isOwner||(S.me&&S.me.role!=="sdr");
     h+='<div><div class="lbl" style="margin-bottom:8px">Giorni lavorativi, ferie e permessi</div><div class="mini muted" style="margin-bottom:8px">I giorni lavorativi sono già calcolati (da lunedì a venerdì, senza festivi). Scrivi quanti giorni di ferie e permessi prendi: vanno comunicati <b>prima dell\'inizio del mese</b>, poi il mese si blocca. Servono per obiettivi e bonus.</div><div class="gmesi">'
     +mesi.map(k=>{ const [y,m]=k.split("-").map(Number); const lock=!adm&&k<=meseOra; const base=P.giorni&&P.giorni[k]!=null?P.giorni[k]:giorniBase(p,k); const fe=P.ferie&&P.ferie[k]!=null?P.ferie[k]:((p.ferie||{})[k]||"");
@@ -4052,7 +4074,7 @@ const IMP_FIELDS=[
   ["address","Indirizzo",false,["address","indirizzo"]],
   ["city","Città",false,["city","città","citta","comune"]],
   ["regione","Regione",false,["regione","region","state"]],
-  ["assegnato a","Assegnato a (email SDR)",false,["assegnato a","assegnata a","assigned to","owner","sdr"]],
+  ["assegnato a","Assegnato a (email BDR)",false,["assegnato a","assegnata a","assigned to","owner","sdr"]],
   ["note","Note (storico chiamate)",false,["note","notes","nota"]],
   ["azione futura","Azione futura (esito)",false,["azione futura","esito","next action"]],
   ["data azione futura","Data azione futura (richiamo)",false,["data azione futura","data richiamo","next action date"]],
@@ -4076,9 +4098,9 @@ function startImportMap(fname,rows){
   S.impMap={fname,rows,cols,map,saved:!!saved};
 }
 function impVals(col){ const R=S.impMap.rows; const out=[]; for(const r of R){ const v=String(r[col]==null?"":r[col]).trim(); if(v&&!out.includes(v)) out.push(v); if(out.length>=3) break; } return out; }
-// barra dei passi dell'import: 1 File, 2 Colonne, 3 Campagna e SDR, 4 Controllo
+// barra dei passi dell'import: 1 File, 2 Colonne, 3 Campagna e BDR, 4 Controllo
 function impSteps(n){
-  const L=["File","Colonne","Campagna e SDR","Controllo"];
+  const L=["File","Colonne","Campagna e BDR","Controllo"];
   return '<ol class="isteps" aria-label="Passi dell\'import">'+L.map((t,i)=>'<li class="'+(i+1<n?'done':i+1===n?'on':'')+'"'+(i+1===n?' aria-current="step"':'')+'><b>'+(i+1<n?'✓':(i+1))+'</b> '+t+'</li>').join("")+'</ol>';
 }
 function renderImportMap(){
@@ -4112,7 +4134,7 @@ const WEBMAIL=/^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|liber
 function impCompany(r){ const az=rget(r,AZ_COLS).replace(/^'+/,"").trim(); if(az) return az; const em=rget(r,["email","e-mail","mail"]).toLowerCase(); const dom=em.includes("@")?em.split("@")[1]:""; if(dom&&!WEBMAIL.test(dom)) return dom; const who=[rget(r,["first name","nome"]),rget(r,["last name","cognome"])].filter(Boolean).join(" "); return (who||em||"Contatto")+" (senza azienda)"; }
 function impHasCompanyCol(rows){ const ks=new Set(); rows.slice(0,50).forEach(r=>Object.keys(r).forEach(k=>ks.add(k.trim().toLowerCase()))); return AZ_COLS.some(c=>ks.has(c)); }
 function hasPlan(g){ return !!(g.camp||g.day||g.mom); }
-function planTxt(g){ if(!hasPlan(g)) return ""; return (g.camp?'<span class="camp">'+esc(g.camp)+'</span>':'')+[g.day?esc(fmtD(g.day)):"",g.mom||""].filter(Boolean).join(" · ")+(g.day&&!g.owner?' <span class="muted">(senza SDR: nessun task)</span>':''); }
+function planTxt(g){ if(!hasPlan(g)) return ""; return (g.camp?'<span class="camp">'+esc(g.camp)+'</span>':'')+[g.day?esc(fmtD(g.day)):"",g.mom||""].filter(Boolean).join(" · ")+(g.day&&!g.owner?' <span class="muted">(senza BDR: nessun task)</span>':''); }
 function setPlan(g,to,P){ g.owner=to; g.camp=P.camp; g.day=P.day; g.mom=P.mom; }
 function prepImport(fname,rows){
   const groups=new Map(); const emailUid=new Map(); (S.team||[]).forEach(t=>{});
@@ -4131,11 +4153,11 @@ function prepImport(fname,rows){
   // colonna "Assegnato a" come punto di partenza: serve la lista utenti con email (admin)
   if([...groups.values()].some(g=>g.hint)) CRM.api("GET","/api/users").then(us=>{ const m=new Map(); us.forEach(u=>{ m.set(u.username.toLowerCase(),"u"+u.id); if(u.attio_email) m.set(u.attio_email.toLowerCase(),"u"+u.id); }); for(const g of S.imp.groups) if(g.hint&&m.has(g.hint)&&!g.owner) g.owner=m.get(g.hint); if(route()==="import") renderImport(); }).catch(()=>{});
 }
-// Guardrail: aziende già in Ponte a cui l'import cambierebbe l'SDR nella stessa campagna, o darebbe una seconda campagna
+// Guardrail: aziende già in Ponte a cui l'import cambierebbe il BDR nella stessa campagna, o darebbe una seconda campagna
 function impConflitti(){
   const out={cambio:[],seconda:[],ambigue:[]};
   for(const g of S.imp.groups){
-    // note o richiami dal file su un'azienda con più SDR, senza dire per chi: bisogna scegliere l'SDR
+    // note o richiami dal file su un'azienda con più BDR, senza dire per chi: bisogna scegliere il BDR
     if(g.aid&&!g.owner&&g.hist){ const L0=(S.assignAll&&S.assignAll.get(g.aid))||[]; if(L0.length>1) out.ambigue.push({g,L:L0}); }
     if(!g.aid||!g.owner) continue;
     const L=(S.assignAll&&S.assignAll.get(g.aid))||[]; if(!L.length) continue;
@@ -4147,9 +4169,9 @@ function impConflitti(){
 function impConflittiHtml(C){
   const row=t=>'<div style="padding:5px 0;border-top:1px solid var(--line)">'+t+'</div>';
   let h='<div class="panel stack" id="iConf" style="border-left:4px solid #d97706"><h2>Attenzione prima di importare</h2>';
-  if(C.ambigue.length) return h+'<div><b>'+C.ambigue.length+' aziende hanno note o richiami nel file ma più SDR in Ponte</b>: scegli nella lista per chi sono (menu accanto all\'azienda), poi importa di nuovo.</div><div class="rows">'+C.ambigue.slice(0,50).map(x=>row(esc(x.g.name)+' · '+x.L.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", "))).join("")+'</div></div>';
-  if(C.cambio.length) h+='<div><b>'+C.cambio.length+' aziende cambierebbero SDR</b> nella stessa campagna: il primo SDR le perde, con i suoi task aperti.</div><div class="rows">'+C.cambio.slice(0,50).map(x=>row(esc(x.g.name)+' · <span class="camp">'+esc(campName(x.camp))+'</span> '+esc(teamName(x.da))+' → <b>'+esc(teamName(x.g.owner))+'</b>')).join("")+'</div>';
-  if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avranno una campagna o un SDR in più</b>: si aggiungono, chi ce l\'ha oggi la tiene.</div><details'+(C.seconda.length<=5?' open':'')+'><summary class="mini">Vedi le aziende</summary>'+C.seconda.slice(0,300).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</details>';
+  if(C.ambigue.length) return h+'<div><b>'+C.ambigue.length+' aziende hanno note o richiami nel file ma più BDR in Ponte</b>: scegli nella lista per chi sono (menu accanto all\'azienda), poi importa di nuovo.</div><div class="rows">'+C.ambigue.slice(0,50).map(x=>row(esc(x.g.name)+' · '+x.L.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", "))).join("")+'</div></div>';
+  if(C.cambio.length) h+='<div><b>'+C.cambio.length+' aziende cambierebbero BDR</b> nella stessa campagna: il primo BDR le perde, con i suoi task aperti.</div><div class="rows">'+C.cambio.slice(0,50).map(x=>row(esc(x.g.name)+' · <span class="camp">'+esc(campName(x.camp))+'</span> '+esc(teamName(x.da))+' → <b>'+esc(teamName(x.g.owner))+'</b>')).join("")+'</div>';
+  if(C.seconda.length) h+='<div><b>'+C.seconda.length+' aziende avranno una campagna o un BDR in più</b>: si aggiungono, chi ce l\'ha oggi la tiene.</div><details'+(C.seconda.length<=5?' open':'')+'><summary class="mini">Vedi le aziende</summary>'+C.seconda.slice(0,300).map(x=>row(esc(x.g.name)+' · oggi '+x.gia.map(a=>esc(teamName(a.uid))+' su '+esc(campName(a.camp))).join(", ")+' → <b>'+esc(teamName(x.g.owner))+'</b> su <span class="camp">'+esc(campName(x.camp))+'</span>')).join("")+'</details>';
   h+='<label class="chk"><input type="checkbox" id="iConfOk"> Ho controllato: va bene così</label><div class="mini muted">Se non è quello che volevi, torna alla lista e per queste aziende scegli "Lascia com\'è".</div></div>';
   return h;
 }
@@ -4173,15 +4195,15 @@ function renderImport(){
   const counts=new Map(); let free=0; for(const g of I.groups){ if(g.owner) counts.set(g.owner,(counts.get(g.owner)||0)+1); else free++; }
   const sdrs=(S.team||[]).filter(t=>t.active);
   let h='<div class="stack"><div class="pager"><a class="btn mini" href="#admin/import">← Importa contatti</a></div>';
-  h+=impSteps(3)+'<div><h1>3. Campagna e SDR</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già in Ponte)</div></div>';
+  h+=impSteps(3)+'<div><h1>3. Campagna e BDR</h1><div class="muted">'+esc(I.fname)+' · '+I.rows.length+' contatti in '+I.groups.length+' aziende ('+nNew+' nuove, '+nOld+' già in Ponte)</div></div>';
   const P0=I.plan;
   if(!I.adv){
     h+='<div class="panel stack"><h2>Per tutto il file</h2><div class="mini muted">Scegli a chi va il file e per quale campagna. Tutto è facoltativo: se lasci vuoto, le aziende già in Ponte restano come sono e le nuove restano libere.</div>';
-    h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno</option>'+ownerOpts(false)+'</select></label>'
+    h+='<div class="iplan"><label><span class="lbl">BDR</span><select id="ito"><option value="">Nessuno</option>'+ownerOpts(false)+'</select></label>'
       +'<label><span class="lbl">Campagna</span><select id="icamp"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></label>'
       +'<label><span class="lbl">Giorno dei task</span><span class="dayrow"><input type="date" id="iday"><button type="button" class="btn mini" id="inoday" title="Nessuna data">Nessuna</button></span></label>'
       +'<label><span class="lbl">Orario</span><select id="imom"><option value="">Nessuno</option><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
-    h+='<div class="mini muted">Con SDR e giorno, ogni azienda diventa un task "Chiamare …" per quell\'SDR in quel giorno.</div>';
+    h+='<div class="mini muted">Con BDR e giorno, ogni azienda diventa un task "Chiamare …" per quel BDR in quel giorno.</div>';
     h+='<div><button type="button" class="btn" id="iadv">Scelte diverse per alcune aziende…</button></div></div>';
     h+='<div class="bulk"><a class="btn" href="#importmap">← Indietro</a><span style="flex:1"></span><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="inext">Avanti: controllo →</button></div></div>';
     app.innerHTML=h;
@@ -4194,25 +4216,25 @@ function renderImport(){
     $("#inext").addEventListener("click",()=>{ I.whole=true; location.hash="#importcheck"; });
     return;
   }
-  h+='<div class="banner">Scelte per singole aziende: seleziona le aziende, scegli SDR e campagna e premi "Assegna le selezionate". <button type="button" class="btn mini" id="isimple">Torna a una scelta per tutto il file</button></div>';
+  h+='<div class="banner">Scelte per singole aziende: seleziona le aziende, scegli BDR e campagna e premi "Assegna le selezionate". <button type="button" class="btn mini" id="isimple">Torna a una scelta per tutto il file</button></div>';
   if(!impHasCompanyCol(I.rows)) h+='<div class="panel" style="border-left:4px solid #d97706"><b>Attenzione: nel file non trovo la colonna dell\'azienda.</b><div class="mini">Colonne lette: '+esc(Object.keys(I.rows[0]||{}).slice(0,25).join(", "))+'. Uso il dominio dell\'email come azienda; se il file ha la colonna con un altro nome, rinominala in «Company Name» e ricaricalo.</div></div>';
   h+='<div class="panel stack"><div class="sec-t"><h2>Riepilogo</h2><span class="muted mini">cambia man mano che assegni</span></div><div class="chips">';
   for(const t of sdrs) if(counts.get(t.id)) h+='<span class="own">'+esc(teamName(t.id))+': '+counts.get(t.id)+'</span>';
   h+='<span class="own free">Libere: '+free+'</span></div>';
   const plans=new Map(); let noSdr=0; for(const g of I.groups){ if(!g.owner&&hasPlan(g)) noSdr++; if(!(g.owner&&g.day)) continue; const k=g.day+"|"+(g.mom||"")+"|"+g.owner+"|"+(g.camp||""); plans.set(k,(plans.get(k)||0)+1); }
-  if(plans.size){ h+='<div class="mini muted">Task che verranno creati per gli SDR:</div><div class="rows">';
+  if(plans.size){ h+='<div class="mini muted">Task che verranno creati per i BDR:</div><div class="rows">';
     for(const [k,n] of [...plans].sort((a,b)=>a[0].localeCompare(b[0]))){ const [d,m,u,c]=k.split("|"); h+='<div class="row"><span>'+esc(teamName(u))+'</span><span class="mini">'+(c?'<span class="camp">'+esc(c)+'</span>':'')+esc(fmtD(d))+(m?' · '+m:'')+'</span><span class="n">'+n+'</span></div>'; }
     h+='</div>'; }
-  if(noSdr) h+='<div class="mini muted">'+noSdr+' aziende hanno campagna, data o orario ma nessun SDR: restano libere e non diventano task.</div>';
+  if(noSdr) h+='<div class="mini muted">'+noSdr+' aziende hanno campagna, data o orario ma nessun BDR: restano libere e non diventano task.</div>';
   h+='</div>';
   h+='<div class="filters"><input class="q" type="search" id="iq" placeholder="Cerca azienda, settore, città…" autocomplete="off"><select id="ireg"><option value="">Tutte le regioni</option><option>Sicilia</option><option>Sardegna</option><option value="Altro">Altro / n.d.</option></select><select id="ishow"><option value="all">Nuove e già presenti</option><option value="new">Solo nuove</option><option value="old">Solo già presenti</option></select><select id="ionly"><option value="">Qualsiasi assegnazione</option><option value="none">Non ancora assegnate</option>'+sdrs.map(t=>'<option value="'+esc(t.id)+'">Assegnate a '+esc(teamName(t.id))+'</option>').join("")+'</select></div>';
   h+='<div class="panel stack"><div class="toolbar"><label class="chk"><input type="checkbox" id="iall"> Seleziona le '+list.length+' aziende filtrate</label><span class="muted mini">'+I.sel.size+' selezionate</span></div>';
   const P=I.plan;
-  h+='<div class="iplan"><label><span class="lbl">SDR</span><select id="ito"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select></label>'
+  h+='<div class="iplan"><label><span class="lbl">BDR</span><select id="ito"><option value="">Nessuno (libere)</option>'+ownerOpts(false)+'</select></label>'
     +'<label><span class="lbl">Campagna</span><select id="icamp"><option value="">Nessuna campagna</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></label>'
     +'<label><span class="lbl">Giorno dei task</span><span class="dayrow"><input type="date" id="iday"><button type="button" class="btn mini" id="inoday" title="Nessuna data">Nessuna</button></span></label>'
     +'<label><span class="lbl">Orario</span><select id="imom"><option value="">Nessuno</option><option value="mattina">Mattina</option><option value="pomeriggio">Pomeriggio</option></select></label></div>';
-  h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni campo è facoltativo. Se scegli SDR e giorno, l\'azienda diventa un task "Chiamare …" per quell\'SDR in quel giorno, con orario e campagna se li indichi.</span></div>';
+  h+='<div class="adm-row"><button class="btn pri" id="igo"'+(I.sel.size?'':' disabled')+'>Assegna le selezionate</button><span class="mini muted">Ogni campo è facoltativo. Se scegli BDR e giorno, l\'azienda diventa un task "Chiamare …" per quel BDR in quel giorno, con orario e campagna se li indichi.</span></div>';
   h+='<div class="adm-row"><span class="mini muted">Oppure dividi le selezionate in parti uguali tra:</span></div><div class="chips">'+sdrs.filter(t=>t.role==="sdr").map(t=>'<button type="button" class="chip" data-split="'+esc(t.id)+'" aria-pressed="'+I.split.has(t.id)+'">'+esc(teamName(t.id))+'</button>').join("")+'</div>';
   h+='<div><button class="btn" id="isplit"'+(I.sel.size&&I.split.size?'':' disabled')+'>Dividi tra '+I.split.size+' persone</button> <span class="mini muted">con la campagna, il giorno e l\'orario scelti sopra</span></div></div>';
   h+='<div class="list">';
@@ -4224,7 +4246,7 @@ function renderImport(){
   }
   h+='</div>';
   if(list.length>I.limit) h+='<div style="text-align:center"><button class="btn" id="imore">Mostra altre ('+(list.length-I.limit)+')</button></div>';
-  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">'+(P.to&&!I.groups.some(g=>g.owner)?'se confermi così, tutte vanno a <b>'+esc(teamName(P.to))+'</b> (scelto nel menu SDR)':'le altre restano libere')+'</span><span style="flex:1"></span><a class="btn" href="#importmap">← Indietro</a><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="inext">Avanti: controllo →</button></div>';
+  h+='<div class="bulk"><b>'+I.groups.filter(g=>g.owner).length+' aziende assegnate</b><span class="mini muted">'+(P.to&&!I.groups.some(g=>g.owner)?'se confermi così, tutte vanno a <b>'+esc(teamName(P.to))+'</b> (scelto nel menu BDR)':'le altre restano libere')+'</span><span style="flex:1"></span><a class="btn" href="#importmap">← Indietro</a><button class="btn" id="icancel">Annulla</button><button class="btn pri" id="inext">Avanti: controllo →</button></div>';
   h+='<div id="iMsg" class="mini"></div></div>';
   app.innerHTML=h;
   $("#ito").value=P.to||""; $("#icamp").value=P.camp; $("#iday").value=P.day; $("#imom").value=P.mom;
@@ -4241,7 +4263,7 @@ function renderImport(){
   app.querySelectorAll(".pick[data-k]").forEach(cb=>cb.addEventListener("change",()=>{ if(cb.checked) I.sel.add(cb.dataset.k); else I.sel.delete(cb.dataset.k); renderImport(); }));
   const byKey=new Map(I.groups.map(g=>[g.key,g]));
   app.querySelectorAll(".iown").forEach(sel=>{ sel.value=byKey.get(sel.dataset.k).owner||""; sel.addEventListener("change",()=>{ byKey.get(sel.dataset.k).owner=sel.value; renderImport(); }); });
-  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) setPlan(byKey.get(k),to,P); toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to):"senza SDR")+[P.camp,P.day?fmtD(P.day):"",P.mom].filter(Boolean).map(x=>" · "+x).join("")); I.sel.clear(); renderImport(); });
+  $("#igo").addEventListener("click",()=>{ const to=$("#ito").value; for(const k of I.sel) setPlan(byKey.get(k),to,P); toast(I.sel.size+" aziende "+(to?"assegnate a "+teamName(to):"senza BDR")+[P.camp,P.day?fmtD(P.day):"",P.mom].filter(Boolean).map(x=>" · "+x).join("")); I.sel.clear(); renderImport(); });
   app.querySelectorAll("[data-split]").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.split; if(I.split.has(id)) I.split.delete(id); else I.split.add(id); renderImport(); }));
   $("#isplit").addEventListener("click",()=>{ const people=[...I.split]; const keys=I.groups.filter(g=>I.sel.has(g.key)).map(g=>g.key); keys.forEach((k,i)=>setPlan(byKey.get(k),people[i%people.length],P)); toast(keys.length+" aziende divise tra "+people.length+" persone"); I.sel.clear(); renderImport(); });
   const im=$("#imore"); if(im) im.addEventListener("click",()=>{ I.limit+=300; renderImport(); });
@@ -4271,7 +4293,7 @@ function renderImportCheck(){
     +'<li><b>'+I.groups.length+'</b> aziende: <b>'+nNew+'</b> nuove, <b>'+(I.groups.length-nNew)+'</b> già in Ponte</li>'
     +(note?'<li><b>'+note+'</b> righe con note o azione futura'+(ric?', di cui <b>'+ric+'</b> con una data (diventano richiami con il loro task)':'')+'. Si aggiungono solo quelle che mancano.</li>':'')
     +[...per].map(([k,n])=>{ const [u,c]=k.split("|"); return '<li><b>'+n+'</b> aziende a <b>'+esc(teamName(u))+'</b>'+(c?' su <span class="camp">'+esc(c)+'</span>':'')+'</li>'; }).join("")
-    +(libere?'<li><b>'+libere+'</b> aziende nuove restano libere (senza SDR)</li>':'')
+    +(libere?'<li><b>'+libere+'</b> aziende nuove restano libere (senza BDR)</li>':'')
     +(!per.size?'<li>Nessuna assegnazione nuova: le aziende già in Ponte restano come sono</li>':'')
     +'</ul></div>';
   const block=C.ambigue.length>0, needOk=(C.cambio.length||C.seconda.length)>0;
@@ -4315,7 +4337,7 @@ function vediComeUI(){
   box.insertBefore(sel,box.firstChild);
   if(S.realOwner){ const b=document.createElement("div"); b.id="vcBar"; b.innerHTML='👁 Stai vedendo Ponte come <b>'+esc(teamName(S.uid))+'</b> · sola lettura <button type="button" class="btn mini">Torna alla mia vista</button>'; b.querySelector("button").addEventListener("click",()=>vediCome("")); document.body.insertBefore(b,document.body.firstChild); }
 }
-// Admin › Squadra: assegnazioni, task e attività di ogni SDR
+// Admin › Squadra: assegnazioni, task e attività di ogni BDR
 function importLogHTML(L){
   let h='<div class="panel stack"><div class="sec-t"><h2>Import fatti</h2><span class="muted mini">gli ultimi 50, dal più recente</span></div>';
   if(!L) return h+'<div class="muted">Caricamento…</div></div>';
@@ -4328,7 +4350,7 @@ function importLogHTML(L){
 function squadraHTML(){
   const t=today(); const w=new Date(); w.setDate(w.getDate()-6); const wk=ymd(w);
   const rows=new Map(); const row=u=>rows.get(u)||(rows.set(u,{az:0,nuove:0,lav:0,chiuse:0,tOpen:0,tLate:0,cOggi:0,c7:0,demo:0}),rows.get(u));
-  // ogni azienda conta per ogni SDR che ce l'ha (anche su più campagne la si conta una volta per persona)
+  // ogni azienda conta per ogni BDR che ce l'ha (anche su più campagne la si conta una volta per persona)
   for(const a of S.azList){ const L=S.assignAll.get(a.aid)||[]; const us=L.length?[...new Set(L.map(x=>x.uid))]:["_"]; const k=stA(a.aid); for(const u of us){ const r=row(u); r.az++; if(k==="nuovo") r.nuove++; else if(LCH[k]) r.chiuse++; else r.lav++; } }
   for(const [id,tk] of allTasks()){ if(tk.fatto) continue; const r=row(tk.by||"_"); r.tOpen++; if(tk.giorno<t) r.tLate++; }
   for(const ev of allEvents()){ if(!isCall(ev)) continue; const r=row(ev.by||"_"); const d=dayOf(ev.at); if(d===t) r.cOggi++; if(d>=wk) r.c7++; if(ev.esito==="demo"||ev.esito==="app") r.demo++; }
@@ -4337,17 +4359,17 @@ function squadraHTML(){
   h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Persona</th><th class="r">Aziende</th><th class="r">Da lavorare</th><th class="r">In lavorazione</th><th class="r">Chiuse</th><th class="r">Task aperti</th><th class="r">In ritardo</th><th class="r">Chiamate oggi</th><th class="r">7 giorni</th><th class="r">Demo</th><th></th></tr></thead><tbody>';
   for(const u of users){ const r=rows.get(u);
     h+='<tr><td>'+(u==="_"?'<span class="muted">Non assegnate</span>':esc(teamName(u)))+'</td><td class="r">'+(u==="_"?r.az:'<a href="#aziende" data-sqaz="'+esc(u)+'">'+r.az+'</a>')+'</td><td class="r">'+r.nuove+'</td><td class="r">'+r.lav+'</td><td class="r">'+r.chiuse+'</td><td class="r">'+r.tOpen+'</td><td class="r"'+(r.tLate?' style="color:var(--bad);font-weight:600"':'')+'>'+r.tLate+'</td><td class="r">'+r.cOggi+'</td><td class="r">'+r.c7+'</td><td class="r">'+r.demo+'</td><td class="r">'+(u==="_"||u===S.uid?'':'<button class="btn mini" data-sqvc="'+esc(u)+'">👁 Vedi come</button>')+'</td></tr>'; }
-  h+='</tbody></table></div><div class="mini muted">Un\'azienda con più SDR conta per ognuno. “Vedi come” apre Ponte con la dashboard, il piano di Oggi, i task e le aziende di quella persona, in sola lettura. Per tornare: “Torna alla mia vista” in alto.</div></div>';
-  // campagne × SDR e aziende condivise
+  h+='</tbody></table></div><div class="mini muted">Un\'azienda con più BDR conta per ognuno. “Vedi come” apre Ponte con la dashboard, il piano di Oggi, i task e le aziende di quella persona, in sola lettura. Per tornare: “Torna alla mia vista” in alto.</div></div>';
+  // campagne × BDR e aziende condivise
   const camps=new Map(), sdrSet=new Set(); let piuSdr=0, piuCamp=0, cond=0;
   for(const a of S.azList){ const L=S.assignAll.get(a.aid)||[]; if(L.length>1) cond++; if(new Set(L.map(x=>x.uid)).size>1) piuSdr++; if(new Set(L.map(x=>slugOf(x.camp))).size>1) piuCamp++;
     for(const x of L){ const c=slugOf(x.camp); sdrSet.add(x.uid); if(!camps.has(c)) camps.set(c,new Map()); const m=camps.get(c); m.set(x.uid,(m.get(x.uid)||0)+1); } }
   const sdrs=[...sdrSet].sort((a,b)=>teamName(a).localeCompare(teamName(b))); const ck=[...camps.keys()].sort();
-  h+='<div class="panel stack"><div class="sec-t"><h2>Campagne e SDR</h2><span class="muted mini">quante aziende ha ogni SDR in ogni campagna</span></div>';
+  h+='<div class="panel stack"><div class="sec-t"><h2>Campagne e BDR</h2><span class="muted mini">quante aziende ha ogni BDR in ogni campagna</span></div>';
   h+='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Campagna</th>'+sdrs.map(u=>'<th class="r">'+esc(teamName(u))+'</th>').join("")+'</tr></thead><tbody>';
   for(const c of ck){ const m=camps.get(c); h+='<tr><td>'+esc(campName(c))+'</td>'+sdrs.map(u=>'<td class="r">'+(m.get(u)?'<a href="#aziende" data-sqcamp="'+esc(c)+'" data-squ="'+esc(u)+'">'+m.get(u)+'</a>':'<span class="muted">—</span>')+'</td>').join("")+'</tr>'; }
   h+='</tbody></table></div>';
-  h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Aziende condivise</span><b>'+(cond?'<a href="#aziende" data-sqshared="1">'+cond+'</a>':0)+'</b><span class="mini muted">più di un SDR o di una campagna</span></div><div class="kpi"><span class="lbl">Con più SDR</span><b>'+piuSdr+'</b></div><div class="kpi"><span class="lbl">Con più campagne</span><b>'+piuCamp+'</b></div></div></div>';
+  h+='<div class="kpis k3"><div class="kpi"><span class="lbl">Aziende condivise</span><b>'+(cond?'<a href="#aziende" data-sqshared="1">'+cond+'</a>':0)+'</b><span class="mini muted">più di un BDR o di una campagna</span></div><div class="kpi"><span class="lbl">Con più BDR</span><b>'+piuSdr+'</b></div><div class="kpi"><span class="lbl">Con più campagne</span><b>'+piuCamp+'</b></div></div></div>';
   return h;
 }
 function wireSquadra(){
@@ -4574,7 +4596,7 @@ function arzHTML(){
   if(A.err) h+='<div class="banner">'+esc(A.err)+'</div>';
   if(A.groups){
     const tot=A.groups.reduce((n,g)=>n+g.res.length,0);
-    h+='<div class="adm-row"><select id="arzTo" style="width:auto"><option value="">Nessun SDR (libera)</option>'+ownerOpts(false).replace('value="'+esc(A.to)+'"','value="'+esc(A.to)+'" selected')+'</select><select id="arzCamp" style="width:auto"><option value="">Campagna: Generale</option>'+campagne().map(c=>'<option'+(A.camp===c?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select><button class="btn pri" id="arzAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Importa in Ponte ('+A.sel.size+')</button></div>';
+    h+='<div class="adm-row"><select id="arzTo" style="width:auto"><option value="">Nessun BDR (libera)</option>'+ownerOpts(false).replace('value="'+esc(A.to)+'"','value="'+esc(A.to)+'" selected')+'</select><select id="arzCamp" style="width:auto"><option value="">Campagna: Generale</option>'+campagne().map(c=>'<option'+(A.camp===c?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select><button class="btn pri" id="arzAdd"'+(A.sel.size&&!A.busy?'':' disabled')+'>Importa in Ponte ('+A.sel.size+')</button></div>';
     for(const g of A.groups){
       h+='<div class="stack" style="gap:6px"><div class="lbl">'+esc(g.q)+(g.err?' · <span style="color:var(--bad)">'+esc(g.err)+'</span>':' · '+g.res.length+' risultati')+'</div>';
       if(g.res.length) h+='<div class="list">'+g.res.map(o=>{ const k=o.piva; const ad=A.added[k];
@@ -4783,7 +4805,7 @@ async function boot(){
     phoneStatus();
     try{ if((await user.can("data.write"))===false) S.canWrite=false; }catch(e){}
     try{ S.isOwner=!!(await user.isOwner()); $("#t-admin").hidden=!S.isOwner; $("#t-report").hidden=!S.isOwner; }catch(e){}
-    // admin: "Vedi come" un SDR, in sola lettura (nessun salvataggio parte con il suo nome)
+    // admin: "Vedi come" un BDR, in sola lettura (nessun salvataggio parte con il suo nome)
     let va=null; try{ va=sessionStorage.getItem("ponteVediCome"); }catch(e){}
     if(S.isOwner&&va&&va!==S.uid){ S.realUid=S.uid; S.realOwner=true; S.uid=va; S.isOwner=false; S.canWrite=false; window.PONTE_SOLO_LETTURA=true; $("#t-admin").hidden=true; $("#t-report").hidden=true; }
     $("#t-risultati").hidden=!(S.isOwner||S.realOwner); // Risultati (goal e bonus) solo admin; la challenge sta in Podio, per tutti

@@ -1,7 +1,7 @@
-// App Android "Ponte Chiamate": legge il registro chiamate del telefono dell'SDR e manda a Ponte
+// App Android "Ponte Chiamate": legge il registro chiamate del telefono del BDR e manda a Ponte
 // durata e risposta delle chiamate fatte ai numeri dei contatti (o al fisso delle aziende).
 // Tutte le chiamate lette dal telefono restano anche in calllog_raw (backup: non si cancellano mai,
-// così se l'SDR svuota la cronologia sul telefono non si perde nulla). In calllog vanno quelle ai numeri di Ponte.
+// così se il BDR svuota la cronologia sul telefono non si perde nulla). In calllog vanno quelle ai numeri di Ponte.
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 
@@ -198,8 +198,8 @@ module.exports = function calllog({ app, pool, wrap, putDoc, tooMany, fail }) {
     res.json({ ok: true, received: calls.length, saved, matched });
   }));
 
-  // chiamate fatte dal telefono, per SDR e giorno (ora di Roma): uscenti, risposte, di almeno 2 secondi,
-  // contando una volta sola ogni numero nello stesso giorno. Admin vede tutti, l'SDR solo sé.
+  // chiamate fatte dal telefono, per BDR e giorno (ora di Roma): uscenti, risposte, di almeno 2 secondi,
+  // contando una volta sola ogni numero nello stesso giorno. Admin vede tutti, il BDR solo sé.
   app.get("/api/calllog/giorni", wrap(async (req, res) => {
     if (!req.user) return res.status(401).json({ error: "Accesso richiesto" });
     const mese = /^\d{4}-\d{2}$/.test(String(req.query.mese || "")) ? String(req.query.mese) : new Date().toISOString().slice(0, 7);

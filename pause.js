@@ -1,4 +1,4 @@
-// Pause degli SDR (scelta utente 2026-12-11): ogni intervallo senza attività di almeno 15 minuti negli orari di lavoro
+// Pause dei BDR (scelta utente 2026-12-11): ogni intervallo senza attività di almeno 15 minuti negli orari di lavoro
 // (lun-ven, 9-11, 11:15-13, 14-16, 16:15-18, ora di Roma) viene registrato nella tabella sdr_pause. Lo vede solo l'admin.
 // Attività = eventi su contatti/aziende (click sul numero, chiamate, esiti, note, email), task chiusi, chiamate dal telefono.
 const TZ = "Europe/Rome";
@@ -52,7 +52,7 @@ module.exports = function pause({ app, pool, wrap, needAdmin, putDoc }) {
     let ids;
     if (b.tutti) ids = (await pool.query("SELECT id FROM users WHERE active AND role='sdr'")).rows.map(r => r.id);
     else ids = (Array.isArray(b.uids) ? b.uids : [b.uid]).map(u => parseInt(String(u || "").replace(/^u/, ""), 10)).filter(Boolean);
-    if (!ids.length) return res.status(400).json({ error: "Nessun SDR scelto" });
+    if (!ids.length) return res.status(400).json({ error: "Nessun BDR scelto" });
     for (const id of ids) {
       if (on) await pool.query("INSERT INTO pause_admin(user_id, da, by, nota) SELECT $1, now(), $2, $3 WHERE NOT EXISTS (SELECT 1 FROM pause_admin WHERE user_id=$1 AND a IS NULL)", [id, by, nota]);
       else await pool.query("UPDATE pause_admin SET a=now(), by_fine=$2 WHERE user_id=$1 AND a IS NULL", [id, by]);
@@ -84,7 +84,7 @@ module.exports = function pause({ app, pool, wrap, needAdmin, putDoc }) {
     setInterval(() => giro().catch(e => console.error("pause", e.message)), 5 * 60000);
   }
 
-  // ricalcola le pause di un giorno (default oggi) per tutti gli SDR attivi
+  // ricalcola le pause di un giorno (default oggi) per tutti i BDR attivi
   async function giro(day) {
     const now = Date.now(); const oggi = romeParts(now);
     day = day || oggi.day; if (!feriale(day)) return 0;

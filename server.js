@@ -1,5 +1,5 @@
 "use strict";
-// Ponte (CRM SDR): server Express + Postgres con login, ruoli e sincronizzazione Attio.
+// Ponte (CRM BDR): server Express + Postgres con login, ruoli e sincronizzazione Attio.
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
@@ -151,7 +151,7 @@ function fixMojibake(s) {
   });
 }
 function fixMojibakeDeep(v) { if (typeof v === "string") return fixMojibake(v); if (Array.isArray(v)) return v.map(fixMojibakeDeep); if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixMojibakeDeep(v[k]); return o; } return v; }
-// Script telefonici per gli SDR: alla prima partenza si carica lo script Signitic (poi li gestisce l'admin)
+// Script telefonici per i BDR: alla prima partenza si carica lo script Signitic (poi li gestisce l'admin)
 async function seedScript() {
   // ogni script si carica una volta sola (se l'admin lo cancella non torna)
   const SEED = [
@@ -216,7 +216,7 @@ async function logExt(servizio, azione, crediti, ok, extra) {
       [servizio, azione, Number.isFinite(uidX) ? uidX : req && req.user ? req.user.id : null, aid, cid, extra && extra.rif ? String(extra.rif).slice(0, 200) : null, Number(crediti) || 0, !!ok, extra && extra.errore ? String(extra.errore).slice(0, 300) : null, Number(extra && extra.euro) || 0]);
   } catch (e) { console.error("logExt", e.message); }
 }
-// Budget mensile di arricchimenti per SDR (config/budget {arr, apollo, per:{u<id>:{arr,apollo}}}, default 100 + 100). Gli admin non hanno limite.
+// Budget mensile di arricchimenti per BDR (config/budget {arr, apollo, per:{u<id>:{arr,apollo}}}, default 100 + 100). Gli admin non hanno limite.
 const BDG_AZ = { Arricchitore: ["Arricchisci azienda", "Dati per nuova azienda"], Apollo: ["Aggiungi persone (arricchimento)"] };
 async function bdgLimiti(uid) {
   const c = (await getDoc("config", "budget")) || {}, p = (c.per || {})["u" + uid] || {};
@@ -234,7 +234,7 @@ async function bdgStato(user) {
   for (const sv of ["Arricchitore", "Apollo"]) out[sv] = { usati: (u.find(r => r.servizio === sv) || { n: 0 }).n, limite: lim[sv] };
   return out;
 }
-// blocca se lo SDR supera il budget del mese con altri n arricchimenti
+// blocca se lo BDR supera il budget del mese con altri n arricchimenti
 async function bdgCheck(servizio, n) {
   const st = reqCtx.getStore(), user = st && st.req && st.req.user; if (!user || isAdminRole(user.role)) return;
   const b = (await bdgStato(user))[servizio], resto = b.limite - b.usati;
@@ -297,7 +297,7 @@ app.post("/api/me/profilo", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const { rows } = await pool.query("SELECT profilo FROM users WHERE id=$1", [req.user.id]);
   const p = Object.assign({}, (rows[0] && rows[0].profilo) || {});
   if (b.foto !== undefined) { const f = String(b.foto || ""); if (f && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 200000)) return res.status(400).json({ error: "Foto non valida o troppo grande" }); p.foto = f || undefined; }
-  // giorni lavorativi e ferie/permessi: l'SDR li cambia solo per i mesi non ancora iniziati (vanno comunicati prima); admin sempre
+  // giorni lavorativi e ferie/permessi: il BDR li cambia solo per i mesi non ancora iniziati (vanno comunicati prima); admin sempre
   const adm = isAdminRole(req.user.role);
   const meseOra = new Date().toLocaleString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7);
   for (const campo of ["giorni", "ferie"]) if (b[campo] && typeof b[campo] === "object") {
@@ -336,7 +336,7 @@ app.get("/api/team", needUser, wrap(async (req, res) => {
 }));
 
 // Assegna (o libera, con uid null) un gruppo di aziende
-// Azienda assegnata a un SDR: i task aperti dell'import e del piano passano a lui, e l'azienda esce dai piani di Oggi degli altri
+// Azienda assegnata a un BDR: i task aperti dell'import e del piano passano a lui, e l'azienda esce dai piani di Oggi degli altri
 async function moveCompanyWork(aid, uid, client, camp) {
   const q = client || pool; let n = 0;
   const { rows: it } = await q.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'aid'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND (id LIKE 'impric\\_%' OR id LIKE 'impaz\\_%' OR id LIKE 'pl\\_%')", [aid]);
@@ -358,8 +358,8 @@ async function fixRiassegnate(key = "fix_riassegnate_20261204") {
   await pool.query("INSERT INTO meta(key,value) VALUES($1,$2)", [key, JSON.stringify({ at: new Date().toISOString(), fixed })]);
   console.log("aziende riassegnate sistemate: " + fixed.join(", "));
 }
-// assegnazione di un'azienda: si AGGIUNGE la vista <campagna>:<SDR> (id assegna/<aid>@<campagna>:<uid>), non si toglie a nessuno.
-// Si toglie solo su richiesta: rimuovi=true con l'SDR, oppure "rendi libera" (uid vuoto) per tutta la campagna.
+// assegnazione di un'azienda: si AGGIUNGE la vista <campagna>:<BDR> (id assegna/<aid>@<campagna>:<uid>), non si toglie a nessuno.
+// Si toglie solo su richiesta: rimuovi=true con il BDR, oppure "rendi libera" (uid vuoto) per tutta la campagna.
 async function assignMany(aids, uid, by, client, plan) {
   const campagna = String((plan && plan.campagna) || "Generale").slice(0, 60); const camp = slugC(campagna);
   const rimuovi = !!(plan && plan.rimuovi), sposta = !!(plan && plan.sposta); const p = Object.assign({}, plan || {}); delete p.rimuovi; delete p.sposta;
@@ -367,7 +367,7 @@ async function assignMany(aids, uid, by, client, plan) {
   for (const aid of aids) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
     if (uid && rimuovi) await del("id=$1", [aid + "@" + camp + ":" + uid]);
-    else if (uid && sposta) { // sposta: la vista di questa campagna passa solo a uid (tolta agli altri SDR), e con lei i task aperti dell'azienda
+    else if (uid && sposta) { // sposta: la vista di questa campagna passa solo a uid (tolta agli altri BDR), e con lei i task aperti dell'azienda
       await del("id LIKE $1 AND id<>$2", [aid + "@" + camp + ":%", aid + "@" + camp + ":" + uid]);
       await putDoc("assegna", aid + "@" + camp + ":" + uid, Object.assign({ uid, at: new Date().toISOString(), by }, p, { aid, camp: camp + ":" + uid, campagna }), client);
       await moveCompanyWork(aid, uid, client, camp);
@@ -376,7 +376,7 @@ async function assignMany(aids, uid, by, client, plan) {
     else await del("(id=$1 OR id LIKE $2)", [aid + "@" + camp, aid + "@" + camp + ":%"]);
   }
 }
-// Crea (o ritrova per nome) l'azienda e il contatto di una demo/no show arrivata da Attio, e la assegna all'SDR sulla campagna.
+// Crea (o ritrova per nome) l'azienda e il contatto di una demo/no show arrivata da Attio, e la assegna al BDR sulla campagna.
 // Usata dal bridge: i no show arrivano spesso da liste non importate in Ponte.
 async function ensureAzContatto({ nome, web, cit, persona, uid, campagna, by, fonte }) {
   const s = (v, n) => String(v || "").trim().slice(0, n || 200);
@@ -432,6 +432,32 @@ app.post("/api/assign", needAdmin, wrap(async (req, res) => {
   res.json({ ok: true, n: aids.length });
 }));
 
+// Sposta aziende da un BDR ad altri (utente 2026-12-22): {from, campagna, to:[uid...], residue:true, prova:true}
+// residue = solo aziende mai lavorate in quella vista. Con più destinatari si alternano (metà e metà).
+app.post("/api/admin/sposta-aziende", needAdmin, wrap(async (req, res) => {
+  const B = req.body || {}; const from = String(B.from || ""); const to = (Array.isArray(B.to) ? B.to : []).map(String).filter(u => u && u !== from);
+  if (!from || !to.length) return res.status(400).json({ error: "Scegli da chi e a chi" });
+  for (const u of to) if (!(await validUid(u))) return res.status(400).json({ error: "Utente non valido" });
+  const campagna = String(B.campagna || "").slice(0, 60); const camp = campagna ? slugC(campagna) : "";
+  const { rows: as } = await pool.query("SELECT id, data->>'campagna' campagna FROM docs WHERE col='assegna' AND NOT deleted AND data->>'uid'=$1", [from]);
+  let lista = as.map(r => ({ aid: r.id.split("@")[0], slot: r.id.split("@")[1] || "", campagna: r.campagna || "Generale" })).filter(r => !camp || r.slot.split(":")[0] === camp);
+  if (B.residue) {
+    const { rows: az } = await pool.query("SELECT id FROM docs WHERE col='aziende' AND NOT deleted AND id LIKE '%@%' AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
+    const { rows: st } = await pool.query("SELECT data->>'aid' aid, split_part(id,'@',2) slot FROM docs WHERE col='stato' AND NOT deleted AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
+    const lav = new Set(az.map(r => r.id).concat(st.map(r => r.aid + "@" + r.slot)));
+    lista = lista.filter(r => !lav.has(r.aid + "@" + r.slot));
+  }
+  lista.sort((a, b) => a.aid.localeCompare(b.aid, undefined, { numeric: true }));
+  const per = {}; to.forEach(u => per[u] = 0);
+  const gruppi = {}; lista.forEach((r, i) => { const u = to[i % to.length]; per[u]++; const k = u + "|" + r.campagna; (gruppi[k] = gruppi[k] || []).push(r.aid); });
+  if (!B.prova && lista.length) {
+    const client = await pool.connect();
+    try { await client.query("BEGIN"); for (const k of Object.keys(gruppi)) { const [u, c] = [k.split("|")[0], k.slice(k.indexOf("|") + 1)]; await assignMany(gruppi[k], u, "u" + req.user.id, client, { campagna: c, sposta: true }); } await client.query("COMMIT"); }
+    catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }
+  res.json({ ok: true, prova: !!B.prova, n: lista.length, per });
+}));
+
 // ---------- gestione utenti (admin) ----------
 app.get("/api/users", needAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query("SELECT id,username,name,role,attio_email,active,created_at,(password_hash IS NOT NULL) AS has_password,(invite_expires>now()) AS invite_open FROM users ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, name");
@@ -465,7 +491,7 @@ app.patch("/api/users/:id", needAdmin, wrap(async (req, res) => {
   if (b.name != null) await pool.query("UPDATE users SET name=$1 WHERE id=$2", [String(b.name).slice(0, 80), id]);
   if (b.role && ROLES.includes(b.role)) await pool.query("UPDATE users SET role=$1 WHERE id=$2", [b.role, id]);
   if (b.attio_email !== undefined) await pool.query("UPDATE users SET attio_email=$1 WHERE id=$2", [b.attio_email ? String(b.attio_email).trim() : null, id]);
-  // admin: giorni lavorativi e ferie/permessi di un SDR, per qualsiasi mese
+  // admin: giorni lavorativi e ferie/permessi di un BDR, per qualsiasi mese
   if ((b.giorni && typeof b.giorni === "object") || (b.ferie && typeof b.ferie === "object")) {
     const { rows: pr } = await pool.query("SELECT profilo FROM users WHERE id=$1", [id]);
     const p = Object.assign({}, (pr[0] && pr[0].profilo) || {});
@@ -528,7 +554,7 @@ async function writeDoc(req, col, id, mode, body) {
     } else {
       if (mode === "update" && !prev) { await client.query("ROLLBACK"); return { status: 404 }; }
       next = mode === "update" ? Object.assign({}, prev, body) : body;
-      // Gli SDR non possono cambiare la lista del giorno di un collega
+      // I BDR non possono cambiare la lista del giorno di un collega
       if (col === "oggi" && !isAdminRole(req.user.role) && next.uid && next.uid !== "u" + req.user.id) { await client.query("ROLLBACK"); return { status: 403 }; }
       await putDoc(col, id, next, client);
     }
@@ -563,7 +589,7 @@ const SICILIA = /sicil|palermo|catania|messina|siracusa|syracuse|ragusa|trapani|
 const SARDEGNA = /sardegna|sardinia|cagliari|sassari|nuoro|oristano|olbia|alghero|carbonia|iglesias|quartu/i;
 function pick(row, names) { for (const n of names) { const k = Object.keys(row).find(k => k.trim().toLowerCase() === n); if (k && row[k] != null && String(row[k]).trim() !== "") return String(row[k]).trim(); } return ""; }
 // ---------- Blacklist dei numeri (scelta utente 2026-12-10) ----------
-// blacklist/<chiave numero> {tel, motivo, nota, by, at, cid, aid, nome, az, attivo}. Aggiunge chiunque (SDR compresi), toglie solo l'admin.
+// blacklist/<chiave numero> {tel, motivo, nota, by, at, cid, aid, nome, az, attivo}. Aggiunge chiunque (BDR compresi), toglie solo l'admin.
 const BL_MOTIVI = { noncontattare: "Ha chiesto di non essere più chiamato", errato: "Numero errato o inesistente", privato: "Numero personale o privato", nontarget: "Non pertinente / fuori target", altro: "Altro" };
 function blKey(v) { let d = String(v || "").replace(/\D/g, ""); if (d.startsWith("0039")) d = d.slice(4); else if (d.startsWith("39") && d.length > 10) d = d.slice(2); return d.length >= 6 ? d.slice(-9) : ""; }
 app.post("/api/blacklist", needUser, wrap(async (req, res) => {
@@ -586,7 +612,7 @@ app.post("/api/blacklist/:k/togli", needUser, needAdmin, wrap(async (req, res) =
   res.json({ ok: true });
 }));
 
-// Nuovo contatto trovato al telefono: lo aggiunge all'azienda (anche gli SDR)
+// Nuovo contatto trovato al telefono: lo aggiunge all'azienda (anche i BDR)
 app.post("/api/contacts", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const aid = String(b.aid || "");
   const s = v => String(v || "").trim().slice(0, 200);
@@ -665,10 +691,10 @@ async function syncFissoContatti() {
 setInterval(() => syncFissoContatti(), 2 * 60000);
 setTimeout(() => syncFissoContatti(), 20000);
 
-// Nuova azienda a mano (SDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
+// Nuova azienda a mano (BDR e admin). Le aziende vivono nei contatti: se non c'è un primo contatto
 // si salva un segnaposto nascosto che porta i dati dell'azienda.
 // Esito automatico (scelta utente 2026-12-06): chiamata dal telefono a un contatto, uscente, sotto i 10 secondi,
-// senza esito dello stesso SDR entro 15 minuti → evento "Non risponde / segreteria" con nota automatica e durata.
+// senza esito dello stesso BDR entro 15 minuti → evento "Non risponde / segreteria" con nota automatica e durata.
 const AUTO_NR_MAX = 10, AUTO_NR_WAIT = 15 * 60000;
 async function autoEsiti() {
   await pool.query("ALTER TABLE calllog ADD COLUMN IF NOT EXISTS auto_done BOOLEAN");
@@ -770,7 +796,7 @@ app.post("/api/aziende/new", needUser, wrap(async (req, res) => {
   } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } finally { client.release(); }
 }));
 
-// Modifica anagrafica (SDR e admin): dati del contatto (cid) o dell'azienda (aid, su tutti i suoi contatti),
+// Modifica anagrafica (BDR e admin): dati del contatto (cid) o dell'azienda (aid, su tutti i suoi contatti),
 // più campi personalizzati: x = { "Etichetta": "valore" } (contatto) / ax (azienda). Un valore vuoto cancella il dato.
 const EDIT_C = ["n", "c", "t", "sen", "dep", "tel", "em", "li"];
 const EDIT_A = ["az", "set", "dip", "web", "lia", "cit", "ind", "reg"];
@@ -834,7 +860,7 @@ function parseImportDate(v) {
 }
 // ---------- pre-qualifica AI delle aziende ----------
 // Breve scheda (circa 10 righe) su chi è l'azienda e come approcciarla, scritta da Claude con una ricerca sul web.
-// Si salva sul doc condiviso aziende/<aid> (campo prequal), così la vedono tutte le campagne e gli SDR.
+// Si salva sul doc condiviso aziende/<aid> (campo prequal), così la vedono tutte le campagne e i BDR.
 // Chiave: OPENROUTER_API_KEY (scelta dell'utente) oppure, in alternativa, ANTHROPIC_API_KEY.
 let anthropic = null;
 function aiProvider() { return process.env.OPENROUTER_API_KEY ? "openrouter" : process.env.ANTHROPIC_API_KEY ? "anthropic" : null; }
@@ -892,9 +918,9 @@ async function askAnthropic(system, user) {
   let first = last; while (first > 0 && blocks[first - 1].type === "text") first--;
   return { text: blocks.slice(first, last + 1).map(b => b.text).join(""), model: msg.model, cut: msg.stop_reason === "max_tokens" };
 }
-// ---------- Nota vocale: l'SDR detta com'è andata, Ponte trascrive e prepara la nota (solo la voce dell'SDR) ----------
+// ---------- Nota vocale: il BDR detta com'è andata, Ponte trascrive e prepara la nota (solo la voce del BDR) ----------
 const STT_MODEL = process.env.OPENROUTER_STT_MODEL || "openai/whisper-large-v3";
-const VOCE_SYSTEM = `Sei l'assistente di un SDR (venditore al telefono) italiano. Ricevi la trascrizione di un suo vocale dettato subito dopo una chiamata.
+const VOCE_SYSTEM = `Sei l'assistente di un BDR (venditore al telefono) italiano. Ricevi la trascrizione di un suo vocale dettato subito dopo una chiamata.
 Scrivi la nota da salvare nel CRM, in italiano, testo semplice senza markdown, al massimo 5 righe:
 Riassunto: chi ha sentito e com'è andata, in una o due frasi.
 Prossimi passi: cosa fare e quando, se detto (altrimenti scrivi "nessuno").
@@ -926,9 +952,9 @@ app.post("/api/voce", needUser, wrap(async (req, res) => {
   } finally { const k = (voceBusy.get(req.user.id) || 1) - 1; if (k > 0) voceBusy.set(req.user.id, k); else voceBusy.delete(req.user.id); }
 }));
 
-// ---------- Task dalle note: l'AI legge la nota e propone le cose da fare; l'SDR conferma prima che nascano ----------
-const NOTE_TASK_SYSTEM = `Sei l'assistente di un SDR (venditore al telefono) italiano. Ricevi una nota scritta dopo una chiamata.
-Estrai solo le azioni concrete che l'SDR deve fare dopo (richiamare, mandare email o listino, fissare la demo, cercare un altro referente...).
+// ---------- Task dalle note: l'AI legge la nota e propone le cose da fare; il BDR conferma prima che nascano ----------
+const NOTE_TASK_SYSTEM = `Sei l'assistente di un BDR (venditore al telefono) italiano. Ricevi una nota scritta dopo una chiamata.
+Estrai solo le azioni concrete che il BDR deve fare dopo (richiamare, mandare email o listino, fissare la demo, cercare un altro referente...).
 Rispondi SOLO con JSON valido, senza altro testo: {"task":[{"testo":"...","giorno":"YYYY-MM-DD o vuoto","ora":"HH:MM o vuoto","tipo":"richiama|email|demo|altro"}]}
 - testo: breve e all'imperativo, max 80 caratteri, con il nome della persona se c'è (es. "Richiamare Mario Rossi per il preventivo").
 - giorno: calcola la data se la nota la indica anche in modo relativo (domani, giovedì, settimana prossima = lunedì prossimo, tra 15 giorni). Se non c'è, vuoto.
@@ -979,7 +1005,7 @@ app.get("/api/admin/ai-uso", needAdmin, wrap(async (req, res) => {
   const inMese = d => { if (!d) return false; const x = new Date(d); return !isNaN(x) && x.toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).slice(0, 7) === meseOra; };
   const liste = lr.map(r => ({ id: r.data.id, user_id: r.user_id, creato: r.data.creato || r.at, descr: r.data.descr || r.data.targetDescription || "", aziende: r.data.contactsCount || 0, euro: (Number(r.data.subtotal) || 0) / 100, pagato: !!r.data.pagato, pagatoAt: r.data.purchasedAt || r.data.pagatoVisto || null, importato: r.data.importato || null, righe: r.data.righe || null }))
     .filter(o => inMese(o.creato) || inMese(o.pagatoAt) || inMese(o.importato));
-  // budget del mese corrente per ogni SDR attivo
+  // budget del mese corrente per ogni BDR attivo
   const { rows: sdr } = await pool.query("SELECT id, role FROM users WHERE active ORDER BY name");
   const usati = await bdgUsati(null), budget = [];
   for (const u of sdr) { if (isAdminRole(u.role)) continue; const lim = await bdgLimiti(u.id); const x = { uid: u.id };
@@ -1002,7 +1028,7 @@ async function aziendaInfo(aid) {
   const campagne = ca.map(r => r.c).filter(Boolean).map(c => descr[c] ? c + " (" + descr[c] + ")" : c);
   return { nome: az.az || "", settore: az.set || "", citta: az.cit || "", regione: az.reg || "", dipendenti: az.dip != null ? az.dip : "", sito: az.web || "", linkedin: az.lia || "", ruoli, campagne };
 }
-const PREQUAL_SYSTEM = `Sei un analista che prepara gli SDR (venditori al telefono) di un'azienda italiana prima di una chiamata a freddo.
+const PREQUAL_SYSTEM = `Sei un analista che prepara i BDR (venditori al telefono) di un'azienda italiana prima di una chiamata a freddo.
 Scrivi in italiano al massimo 4 righe brevi, testo semplice senza markdown, esattamente così:
 Chi sono: cosa fa l'azienda, dimensione e sede, in una o due frasi.
 Market fit: Alto, Medio o Basso, poi il motivo in una frase rispetto alle campagne per cui la chiamiamo.
@@ -1026,7 +1052,7 @@ async function runPrequal(aid, uid) {
     [aid, JSON.stringify({ aid, bucket, storico: [], esito: "", chiamate: 0, ultimo: "", by: null, prequal })]);
   return prequal;
 }
-// Limiti pre-qualifica (scelta utente 2026-12-11): config/ai_limiti {pqGiorno: per SDR al giorno, pqMese: spesa massima del mese in $ per tutte le pre-qualifiche}
+// Limiti pre-qualifica (scelta utente 2026-12-11): config/ai_limiti {pqGiorno: per BDR al giorno, pqMese: spesa massima del mese in $ per tutte le pre-qualifiche}
 const PQ_DEF = { pqGiorno: 20, pqMese: 60, pqGiornoTot: 1 }; // pqGiornoTot: tetto di spesa al giorno per tutti (utente 2026-12-11: 1 al giorno)
 async function pqStato(user) {
   const c = Object.assign({}, PQ_DEF, (await getDoc("config", "ai_limiti")) || {});
@@ -1513,9 +1539,9 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
   // Scelte fatte nell'import guidato: nome azienda (minuscolo) -> utente. Hanno la precedenza su tutto.
   const chosen = new Map();
   const abc = (req.body.assignByCompany && typeof req.body.assignByCompany === "object") ? req.body.assignByCompany : {};
-  // Il valore può essere solo l'utente ("u3") oppure {uid, campagna, momento, giorno}: in quel caso nasce anche il task del giorno per l'SDR
+  // Il valore può essere solo l'utente ("u3") oppure {uid, campagna, momento, giorno}: in quel caso nasce anche il task del giorno per il BDR
   const planByKey = new Map(); const okUid = new Map();
-  // Ogni campo è facoltativo: SDR, giorno, orario e campagna possono mancare
+  // Ogni campo è facoltativo: BDR, giorno, orario e campagna possono mancare
   for (const [k, v] of Object.entries(abc)) {
     const uid = (v && typeof v === "object" ? v.uid : v) || null;
     if (uid) {
@@ -1612,7 +1638,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     fresh.push(c);
     if (hasHist) histList.push({ c, h: hist });
   }
-  // Guardrail: senza conferma l'import non cambia l'SDR di un'azienda già assegnata né le aggiunge una campagna
+  // Guardrail: senza conferma l'import non cambia il BDR di un'azienda già assegnata né le aggiunge una campagna
   if (!req.body.confermaConflitti) {
     const { rows: ex } = await pool.query("SELECT id, data->>'uid' uid, data->>'campagna' n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%'");
     const byA = new Map(); for (const r of ex) { const [a, k] = r.id.split("@"); if (!byA.has(a)) byA.set(a, []); byA.get(a).push({ k, uid: r.uid, n: r.n || k }); }
@@ -1622,14 +1648,14 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       const camp = slugC((planByAid.get(aid) || {}).campagna || impCamp || (new Set(L.map(x => x.n)).size === 1 ? L[0].n : "Generale")) + ":" + uid;
       if (!L.some(x => x.k === camp)) conf.push(nameByAid.get(aid) || (existing.find(c => c.aid === aid) || {}).az || aid);
     }
-    if (conf.length) return res.status(409).json({ error: "L'import aggiungerebbe un SDR o una campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
+    if (conf.length) return res.status(409).json({ error: "L'import aggiungerebbe un BDR o una campagna a " + conf.length + " aziende già assegnate (" + conf.slice(0, 5).join(", ") + (conf.length > 5 ? "…" : "") + "). Ricarica la pagina e conferma nel riquadro Attenzione.", conflitti: conf.slice(0, 50) });
   }
-  // Guardrail: note/richiami dal file per un'azienda con più SDR, senza SDR scelto → non si sa di chi sono: stop
+  // Guardrail: note/richiami dal file per un'azienda con più BDR, senza BDR scelto → non si sa di chi sono: stop
   {
     const { rows: ex2 } = await pool.query("SELECT split_part(id,'@',1) a, count(*)::int n FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE '%@%' GROUP BY 1 HAVING count(*)>1");
     const multi = new Set(ex2.map(r => r.a)); const amb = new Set();
     for (const { c } of histList) if (multi.has(c.aid) && !assignByAid.has(c.aid)) amb.add(c.az || c.aid);
-    if (amb.size) return res.status(409).json({ error: [...amb].length + " aziende hanno note o richiami nel file ma più SDR in Ponte (" + [...amb].slice(0, 5).join(", ") + (amb.size > 5 ? "…" : "") + "): scegli l'SDR per queste aziende e importa di nuovo.", ambigue: [...amb].slice(0, 50) });
+    if (amb.size) return res.status(409).json({ error: [...amb].length + " aziende hanno note o richiami nel file ma più BDR in Ponte (" + [...amb].slice(0, 5).join(", ") + (amb.size > 5 ? "…" : "") + "): scegli il BDR per queste aziende e importa di nuovo.", ambigue: [...amb].slice(0, 50) });
   }
   // Riempie l'ultimo blocco e poi crea blocchi nuovi da 100
   const newTasks = []; let taskCount = 0;
@@ -1669,19 +1695,19 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     const campImp = aid => slugC(campNameImp(aid));
     const byUid = new Map(); for (const [aid, uid] of assignByAid) { if (planByAid.has(aid)) continue; if (!byUid.has(uid)) byUid.set(uid, []); byUid.get(uid).push(aid); }
     for (const [uid, aids] of byUid) for (const aid of aids) await assignMany([aid], uid, "u" + req.user.id, client, { campagna: campNameImp(aid) });
-    // Aziende con campagna, giorno e momento: assegnazione + task "Chiamare <azienda>" per l'SDR in quel giorno
+    // Aziende con campagna, giorno e momento: assegnazione + task "Chiamare <azienda>" per il BDR in quel giorno
     const by = "u" + req.user.id, now = new Date().toISOString();
     for (const [aid, plan] of planByAid) {
-      // senza SDR scelto: tiene l'assegnazione che l'azienda ha già (o la lascia libera) e salva solo il piano
+      // senza BDR scelto: tiene l'assegnazione che l'azienda ha già (o la lascia libera) e salva solo il piano
       let uid = assignByAid.get(aid) || null;
       const pcampagna = plan.campagna || impCamp || "Generale", pcamp = slugC(pcampagna);
       if (!uid) { const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id LIKE $1 AND NOT deleted ORDER BY id LIMIT 1", [aid + "@" + pcamp + ":%"]); uid = (ar[0] && ar[0].data.uid) || null; }
-      if (!uid) continue; // senza SDR non c'è una vista da creare
+      if (!uid) continue; // senza BDR non c'è una vista da creare
       const slot = pcamp + ":" + uid;
       await putDoc("assegna", aid + "@" + slot, Object.assign({ uid, at: now, by }, plan, { aid, camp: slot, campagna: pcampagna }), client);
       if (!plan.giorno) continue;
       const { rows: chk } = await client.query("SELECT data->>'esito' AS e FROM docs WHERE col='aziende' AND id=$1 AND NOT deleted", [aid + "@" + slot]);
-      if (chk[0] && chk[0].e === "chiusa") continue; // azienda chiusa per questo SDR e campagna: non si ripropone
+      if (chk[0] && chk[0].e === "chiusa") continue; // azienda chiusa per questo BDR e campagna: non si ripropone
       let tid = "imp_" + aid + "_" + plan.giorno.replace(/-/g, "") + (pcamp === "generale" ? "" : "_" + pcamp);
       let { rows: tr } = await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid]);
       if (tr[0] && tr[0].data.by !== uid) { tid += "_" + uid; tr = (await client.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [tid])).rows; }
@@ -1691,7 +1717,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
       await putDoc("task", tid, task, client); taskCount++;
       if (!prev) newTasks.push({ tid, task, uid });
     }
-    // Storico dal file: "Note" diventa una nota del contatto, "Azione futura" il suo esito, "Data azione futura" il richiamo (con task per l'SDR)
+    // Storico dal file: "Note" diventa una nota del contatto, "Azione futura" il suo esito, "Data azione futura" il richiamo (con task per il BDR)
     const uidOfAid = async aid => { if (assignByAid.has(aid)) return assignByAid.get(aid); const { rows: ar } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [aid + "@" + campImp(aid)]); if (ar[0]) return ar[0].data.uid || null; const { rows: a2 } = await client.query("SELECT data FROM docs WHERE col='assegna' AND id LIKE $1 AND NOT deleted ORDER BY id LIMIT 1", [aid + "@" + campImp(aid) + ":%"]); return (a2[0] && a2[0].data.uid) || null; };
     for (const { c, h } of histList) {
       const az = h.azione.toLowerCase();
@@ -1719,7 +1745,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
         if (pa.esito !== "nt") await putDoc("aziende", c.aid + "@" + hc, Object.assign({}, pa, { esito: "nt", storico: (pa.storico || []).concat([{ at: now, by, tipo: "feedback", esito: "nt", imp: true, nota: "Dal file: " + h.azione + (h.nota ? " · " + h.nota.slice(0, 300) : "") }]), ultimo: pa.ultimo || now }), client);
       }
       }
-      // Azione futura con una data: task sul contatto (all'SDR dell'azienda, o a chi importa se è libera); non per gli esiti chiusi
+      // Azione futura con una data: task sul contatto (al BDR dell'azienda, o a chi importa se è libera); non per gli esiti chiusi
       if (when.giorno && (h.azione || h.nota) && !["no", "nt", "nref", "err", "priv"].includes(esito)) {
         const uid = huid;
         let tid = (esito === "ric" ? "impric_" : "impaz_") + c.id + "_" + when.giorno.replace(/-/g, "") + (hcamp === "generale" ? "" : "_" + hcamp);
@@ -1734,7 +1760,7 @@ app.post("/api/import", needAdmin, wrap(async (req, res) => {
     }
     await client.query("COMMIT");
   } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-  // I task nuovi vanno anche su Attio, assegnati all'SDR
+  // I task nuovi vanno anche su Attio, assegnati al BDR
   if (newTasks.length) {
     const { rows: us } = await pool.query("SELECT id,name,username,attio_email FROM users");
     const byId = new Map(us.map(u => ["u" + u.id, { name: u.name, attio_email: u.attio_email || (u.username.includes("@") ? u.username : null) }]));
@@ -1754,7 +1780,7 @@ const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail
 const pauseApi = require("./pause")({ app, pool, wrap, needAdmin, putDoc });
 const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO, ensureAzContatto, assignMany: async (aids, uid, by, campagna) => { const c = await pool.connect(); try { await c.query("BEGIN"); await assignMany(aids, uid, by, c, { campagna }); await c.query("COMMIT"); } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); } } });
 
-// Esito della demo dato dall'SDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
+// Esito della demo dato dal BDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
 const ESITI_DEMO = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
 app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
   const b = req.body || {}; const id = String(b.id || ""); const esito = String(b.esito || ""); const nota = String(b.nota || "").trim().slice(0, 2000);
@@ -1772,7 +1798,7 @@ app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
     const ev = { esito, nota, at, by: uid };
     next = Object.assign({}, prev, { esitoSdr: esito, esitoSdrAt: at, esitoSdrBy: uid, esitiSdr: (Array.isArray(prev.esitiSdr) ? prev.esitiSdr : []).concat([ev]).slice(-30) });
     await putDoc("demo", id, next, client);
-    // no show o da riprogrammare: task di recupero per l'SDR della demo (o per chi esita)
+    // no show o da riprogrammare: task di recupero per il BDR della demo (o per chi esita)
     if (esito === "noshow" || esito === "riprogrammare") {
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
       const tid = "dsdr_" + id + "_" + day.replace(/-/g, "");
@@ -1784,7 +1810,7 @@ app.post("/api/demo/esito", needUser, wrap(async (req, res) => {
   attio.onWrite({ col: "demo", id, prev, next, user: req.user }).catch(e => console.error("attio enqueue", e.message));
   res.json({ ok: true });
 }));
-// AE/admin: task di recupero per chi ha preso la demo (o un altro SDR), es. dopo un no show
+// AE/admin: task di recupero per chi ha preso la demo (o un altro BDR), es. dopo un no show
 app.post("/api/demo/task", needAdmin, wrap(async (req, res) => {
   const b = req.body || {}; const id = String(b.id || ""); const uid = String(b.uid || ""); const giorno = String(b.giorno || ""); const ora = String(b.ora || ""); const testo = String(b.testo || "").trim().slice(0, 300);
   if (!validId(id) || !/^u\d+$/.test(uid) || !/^\d{4}-\d{2}-\d{2}$/.test(giorno) || !/^(\d{2}:\d{2})?$/.test(ora) || !testo) return res.status(400).json({ error: "Dati non validi" });
@@ -1835,7 +1861,7 @@ async function oneTimeFixes() {
   console.log("fix assegnazioni: " + n + " aziende passate a " + dst.username);
   await assignAllToDenise();
 }
-// 2026-12-03 (dopo): su richiesta del titolare TUTTE le aziende (e quindi i loro contatti), anche quelle libere o di altri SDR, vanno a Denise Guerrera
+// 2026-12-03 (dopo): su richiesta del titolare TUTTE le aziende (e quindi i loro contatti), anche quelle libere o di altri BDR, vanno a Denise Guerrera
 async function assignAllToDenise() {
   const key = "fix_tutte_a_denise_20261203";
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
@@ -1963,7 +1989,7 @@ async function fixImpSuperati(key = "fix_imp_superati_20261204") {
   console.log("task import superati chiusi: " + chiusi.join(", "));
 }
 
-// Import del 4/12 (lista Denise): Denise era scelta nel menu SDR ma senza "Assegna le selezionate", quindi nessuna azienda assegnata.
+// Import del 4/12 (lista Denise): Denise era scelta nel menu BDR ma senza "Assegna le selezionate", quindi nessuna azienda assegnata.
 // Se non c'è nessuna assegnazione, tutte le aziende presenti vanno a Denise.
 async function fixAssegnaDenise(key = "fix_assegna_denise_20261204") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
@@ -2023,8 +2049,8 @@ async function fixMultiCampagna(key = "fix_multi_campagna_20261204") {
   console.log("multi-campagna: " + JSON.stringify(n));
 }
 
-// Multi-SDR (2026-12-05, richiesta utente): più SDR anche sulla stessa campagna. Le viste passano da <id>@<campagna> a
-// <id>@<campagna>:<uid>, con l'SDR assegnato oggi a quella campagna (o, se non c'è, chi ha lavorato la scheda). Backup prima.
+// Multi-BDR (2026-12-05, richiesta utente): più BDR anche sulla stessa campagna. Le viste passano da <id>@<campagna> a
+// <id>@<campagna>:<uid>, con il BDR assegnato oggi a quella campagna (o, se non c'è, chi ha lavorato la scheda). Backup prima.
 async function fixMultiSdr(key = "fix_multi_sdr_20261205") {
   if ((await pool.query("SELECT 1 FROM meta WHERE key=$1", [key])).rows[0]) return;
   const client = await pool.connect(); const n = { assegna: 0, stato: 0, aziende: 0, senzaSdr: 0 };
