@@ -498,6 +498,23 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
       return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
     }
+    // ?residue=1: per SDR e campagna, aziende assegnate, già lavorate (almeno un evento) e residue (mai lavorate in quella vista)
+    if (req.query.residue) {
+      const { rows: as } = await pool.query("SELECT id, data->>'uid' uid, data->>'campagna' camp FROM docs WHERE col='assegna' AND NOT deleted AND COALESCE(data->>'uid','')<>''");
+      const { rows: az } = await pool.query("SELECT id, jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) n, data->>'esito' e FROM docs WHERE col='aziende' AND NOT deleted AND id LIKE '%@%'");
+      const azN = new Map(az.map(r => [r.id, r]));
+      const { rows: st } = await pool.query("SELECT data->>'aid' aid, split_part(id,'@',2) slot FROM docs WHERE col='stato' AND NOT deleted AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
+      const lav = new Set(st.map(r => r.aid + "@" + r.slot));
+      const out = {};
+      for (const r of as) {
+        const aid = r.id.split("@")[0], slot = r.id.split("@")[1] || ""; const k = r.uid + " · " + (r.camp || slot.split(":")[0]);
+        const o = out[k] || (out[k] = { assegnate: 0, lavorate: 0, residue: 0, chiuse: 0 }); o.assegnate++;
+        const a2 = azN.get(aid + "@" + slot); const fatta = (a2 && a2.n > 0) || lav.has(aid + "@" + slot);
+        if (a2 && ["chiusa", "no", "nt"].includes(a2.e)) o.chiuse++;
+        if (fatta) o.lavorate++; else o.residue++;
+      }
+      return res.json(out);
+    }
     // ?demos=1: tutte le demo con chi le ha prese e da dove viene l'attribuzione
     if (req.query.demos) {
       const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted ORDER BY data->>'creata' DESC");
