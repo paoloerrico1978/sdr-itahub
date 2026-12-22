@@ -587,7 +587,9 @@ function prioRank(c){ return (c&&isStar(c.id)?2:0)+(c&&isPrio(c)?1:0); }
 function starBtn(c){ const on=isStar(c.id); return '<button type="button" class="starbtn'+(on?' on':'')+'" data-star="'+esc(c.id)+'" title="'+(on?'Importante: tocca per togliere la stella':'Segna come importante (va in alto)')+'" aria-label="'+(on?'Togli la stella':'Segna come importante')+'" aria-pressed="'+on+'">'+(on?'★':'☆')+'</button>'; }
 // Busta (utente 2026-12-22): email segnate come inviate sul contatto, da chiunque; il numero se più di una
 let EMC={at:0,m:new Map()};
-function emailCount(cid){ if(Date.now()-EMC.at>1500){ const m=new Map(); for(const [id,st] of S.statoRaw) if(st) for(const ev of st.storico||[]) if(ev.tipo==="email"){ const k=id.split("@")[0]; const x=m.get(k)||{n:0,last:""}; x.n++; if((ev.at||"")>x.last) x.last=ev.at||""; m.set(k,x); } EMC={at:Date.now(),m}; } return EMC.m.get(cid)||null; }
+// la busta vale solo per le email, non per i messaggi LinkedIn (utente 22/12)
+function isLiEv(ev){ return !!ev&&(ev.canale==="linkedin"||/linked\s*in/i.test(String(ev.nota||""))); }
+function emailCount(cid){ if(Date.now()-EMC.at>1500){ const m=new Map(); for(const [id,st] of S.statoRaw) if(st) for(const ev of st.storico||[]) if(ev.tipo==="email"&&!isLiEv(ev)){ const k=id.split("@")[0]; const x=m.get(k)||{n:0,last:""}; x.n++; if((ev.at||"")>x.last) x.last=ev.at||""; m.set(k,x); } EMC={at:Date.now(),m}; } return EMC.m.get(cid)||null; }
 function envTag(c){ const x=emailCount(c.id); if(!x) return ""; return '<span class="envtag" title="'+esc(x.n+(x.n===1?' email inviata':' email inviate')+(x.last?' · ultima il '+fmtDT(x.last):''))+'">✉️'+(x.n>1?'<b>'+x.n+'</b>':'')+'</span>'; }
 document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-star]"); if(!b) return; e.preventDefault(); e.stopPropagation();
   if(!S.canWrite){ toast("Accesso in sola lettura"); return; } const c=S.byId.get(b.dataset.star); if(!c) return; b.disabled=true;
@@ -950,20 +952,21 @@ function renderContatti(){
   h+='</div>'; if(res.length>F.show) h+='<div style="margin-top:12px;text-align:center"><button class="btn" id="more">Mostra altri ('+(res.length-F.show)+')</button></div>';
   box.innerHTML=h; const m=$("#more"); if(m) m.addEventListener("click",()=>{F.show+=100;renderContatti();});
 }
-// Scheda azienda: per chi è da richiamare, le note del richiamo apribili con la freccina
+// Scheda azienda: sotto ogni contatto lo storico completo (utente 22/12): chiamate, esiti, note, email, LinkedIn e task; prima era solo per i richiami
 function ricNote(c){
-  const s=S.stato.get(c.id)||{}; const st=(s.storico||[]);
-  const tasks=[...allTasks()].filter(([id,t])=>!t.fatto&&t.cid===c.id).sort((x,y)=>(x[1].giorno+(x[1].ora||"")).localeCompare(y[1].giorno+(y[1].ora||"")));
-  const t0=tasks[0]&&tasks[0][1];
-  const quando=t0?fmtD(t0.giorno)+(t0.ora?' alle '+t0.ora:''):(s.richiamo?fmtD(s.richiamo):'');
-  const righe=[];
-  for(const ev of st.slice().reverse()){ if(!ev.nota&&!ev.esito) continue; if(ev.tipo==="click") continue; righe.push(ev); if(righe.length>=3) break; }
-  const notaTT=tasks.filter(([id,t])=>t.nota).map(([id,t])=>t), notaT=notaTT.map(t=>t.nota);
-  if(!quando&&!righe.length&&!notaT.length) return "";
-  let h='<details class="ricdet"><summary>Note del richiamo'+(quando?' · <b>'+esc(quando)+'</b>':'')+'</summary><div class="ricbody">';
-  for(const t of notaTT) h+='<p class="tnota mini"><span class="muted">'+esc(t.creato?fmtDT(t.creato):fmtD(t.giorno))+(t.by?' · '+esc(who(t.by)):'')+'</span><br>📝 '+esc(String(t.nota).replace(/\s*\n\s*/g," "))+'</p>';
-  for(const ev of righe){ const nt=ev.nota&&!notaT.includes(ev.nota)?ev.nota:""; if(!nt&&!ev.esito) continue;
-    h+='<p class="tnota mini"><span class="muted">'+esc(fmtDT(ev.at))+(ev.imp?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+(ev.esito?' · '+esc(labC(ev.esito)):'')+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+'</span>'+(nt?'<br>'+esc(String(nt).replace(/\s*\n\s*/g," ")):'')+'</p>'; }
+  const s=S.stato.get(c.id)||{}; const st=storicoAll(S.statoRaw,c.id,s.storico||[]).filter(ev=>ev.tipo!=="click"&&(ev.nota||ev.esito||ev.tipo==="email"));
+  const all=[...allTasks()].filter(([id,t])=>t.cid===c.id);
+  const aperti=all.filter(([id,t])=>!t.fatto).sort((x,y)=>(x[1].giorno+(x[1].ora||"")).localeCompare(y[1].giorno+(y[1].ora||"")));
+  const t0=aperti[0]&&aperti[0][1];
+  const quando=t0?fmtD(t0.giorno)+(t0.ora?' alle '+t0.ora:''):(s.richiamo&&stC(c.id)==="ric"?fmtD(s.richiamo):'');
+  const notaT=all.filter(([id,t])=>t.nota).map(([id,t])=>({at:t.creato||t.giorno,by:t.by,tipo:"tnota",nota:t.nota,testo:t.testo,fatto:t.fatto}));
+  const evs=st.concat(notaT.filter(t=>!st.some(e=>e.nota===t.nota))).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+  if(!quando&&!evs.length) return "";
+  const lab=ev=>ev.tipo==="email"?(isLiEv(ev)?'💬 Messaggio LinkedIn':'✉️ Email inviata'):ev.tipo==="tnota"?'📝 Task'+(ev.testo?': '+String(ev.testo).slice(0,60):'')+(ev.fatto?' (fatto)':''):ev.esito?'📞 '+labC(ev.esito):'🗒 Nota';
+  let h='<details class="ricdet"><summary>Storico del contatto · '+evs.length+(evs.length===1?' attività':' attività')+(quando?' · prossimo: <b>'+esc(quando)+'</b>':'')+'</summary><div class="ricbody">';
+  if(aperti.length) h+='<p class="tnota mini"><b>Task aperti:</b> '+aperti.map(([id,t])=>esc((t.testo||LT[tipoOf(t)]||"task")+' · '+fmtD(t.giorno)+(t.ora?' '+t.ora:''))).join(' · ')+'</p>';
+  for(const ev of evs.slice(0,15)) h+='<p class="tnota mini"><span class="muted">'+esc(ev.at?(String(ev.at).length>10?fmtDT(ev.at):fmtD(ev.at)):'')+(ev.imp?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+'</span> · <b>'+esc(lab(ev))+'</b>'+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+(ev.nota?'<br>'+esc(String(ev.nota).replace(/\s*\n\s*/g," ")):'')+'</p>';
+  if(evs.length>15) h+='<p class="mini"><a href="#c-'+esc(c.id)+'">Vedi tutto lo storico ('+evs.length+')</a></p>';
   return h+'</div></details>';
 }
 function contactItem(c,inCompany){
@@ -1239,7 +1242,7 @@ function renderAzienda(arg){
   // ② i contatti
   h+='<div class="panel stack step"><div class="sec-t"><h2><span class="stepn">2</span>Chiama i contatti</h2><span class="muted mini">esita al volo dai tasti, tocca il nome per la scheda</span></div><div class="list">'+(()=>{ let L=prioSort(a.contacts.filter(c=>!isSopp(c.id)||(pt&&c.id===pt.cid))); const fcid=pt&&pt.cid; if(fcid){ const x=L.find(c=>c.id===fcid); if(x) L=[x].concat(L.filter(c=>c!==x)); }
     const nolav=c=>NOLAV.includes(stC(c.id))&&c.id!==fcid; const H=L.filter(nolav); L=L.filter(c=>!nolav(c));
-    const row=c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); if(stC(c.id)==="ric") it=it.replace(/<\/div>$/,ricNote(c)+'</div>'); if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; };
+    const row=c=>{ let it=LCH[k]?contactItem(c,true):contactItem(c,true).replace(/<\/div>$/,quickBar(c,a)+'</div>'); { const rn=ricNote(c); if(rn) it=it.replace(/<\/div>$/,rn+'</div>'); } if(c.id===fcid) it=it.replace('<div class="item','<div class="item hl'); return it; };
     return (L.map(row).join("")||(H.length?'<div class="muted">Nessun contatto da lavorare: gli altri hanno numero errato o referente non corretto.</div>':'<div class="muted">Nessun contatto: aggiungine uno o cercali su Apollo.</div>'))
       +(H.length?'<details class="nolav"><summary>Non lavorabili ('+H.length+') · numero errato o referente non corretto</summary><div class="list">'+H.map(row).join("")+'</div></details>':''); })()+'</div>'+(()=>{ const SP=a.contacts.filter(c=>isSopp(c.id)&&!(pt&&c.id===pt.cid)); return SP.length?'<details class="nolav"><summary>🚫 Contatti soppressi ('+SP.length+') · non si chiamano, apri per vederli o ripristinarli</summary><div class="list">'+SP.map(c=>contactItem(c,true)).join("")+'</div></details>':''; })();
   if(S.canWrite&&!LCH[k]){
@@ -1298,6 +1301,7 @@ function emModal(c){
     +(n>=EMAIL_MAX?'<div class="banner warn">Oggi a questo contatto sono già state segnate '+n+' email: il massimo è '+EMAIL_MAX+' al giorno per contatto. Riprova domani.</div><div class="pager"><button type="button" class="btn" id="emlNo">Chiudi</button></div>'
     :'<div class="mini muted">Resta nello storico con data e ora. Il contatto non viene esitato. Oggi a questo contatto: '+n+' di '+EMAIL_MAX+'.</div><div><label class="lbl" for="emlN">Nota (facoltativa)</label><textarea id="emlN" rows="3" maxlength="2000" placeholder="Es. mandata presentazione Signitic"></textarea></div>'
     +(mine.length?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="emlT" checked> Segna come fatto il task: <span class="et"></span></label>':'')
+    +'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="emlLi"> Era un messaggio LinkedIn, non un’email (niente busta)</label>'
     +'<div class="pager"><button type="button" class="btn pri" id="emlOk">Segna email inviata</button><button type="button" class="btn" id="emlNo">Annulla</button></div>')+'</div>';
   m.querySelector(".en").textContent=nome(c); m.querySelector(".ew").textContent=[c.em||"",a?a.nome:""].filter(Boolean).join(" · ");
   if(mine.length) m.querySelector(".et").textContent=mine[0][1].testo||LT[tipoOf(mine[0][1])]||"task";
@@ -1307,7 +1311,7 @@ function emModal(c){
   const ok=m.querySelector("#emlOk"); if(ok) ok.addEventListener("click",async()=>{
     if(emailsToday(c.id)>=EMAIL_MAX){ toast("Oggi a "+nome(c)+" sono già state segnate "+EMAIL_MAX+" email"); m.remove(); return; }
     ok.disabled=true;
-    try{ const ev={at:new Date().toISOString(),by:S.uid||null,tipo:"email"}; const nt=(ta.value||"").trim(); if(nt) ev.nota=nt.slice(0,2000); if(c.em) ev.em=c.em;
+    try{ const ev={at:new Date().toISOString(),by:S.uid||null,tipo:"email"}; const nt=(ta.value||"").trim(); if(nt) ev.nota=nt.slice(0,2000); if(c.em) ev.em=c.em; const li=m.querySelector("#emlLi"); if(li&&li.checked){ ev.canale="linkedin"; delete ev.em; }
       await writeStato(c,ev,()=>({}));
       const cb=m.querySelector("#emlT"); if(cb&&cb.checked&&mine[0]) await closeTask(mine[0][0]);
       m.remove(); toast("✉️ Email segnata"+(cb&&cb.checked&&mine[0]?" e task chiuso":"")+" · oggi a questo contatto "+emailsToday(c.id)+" di "+EMAIL_MAX); render(true); }

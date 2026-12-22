@@ -147,6 +147,30 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     if (!prova) for (const r of rows) await putDoc("task", r.id, Object.assign({}, r.data, { fatto: true, fattoAt: new Date().toISOString(), chiusoAuto: "fuori da Ponte: richiami e rifissaggi di questo BDR solo su Attio" }));
     res.json({ prova, esclusi: E, n: rows.length, task: rows.map(r => ({ id: r.id, by: r.data.by, tipo: r.data.tipo, testo: String(r.data.testo || "").slice(0, 80), giorno: r.data.giorno })) });
   }));
+  // Togli tutto a un BDR (utente 2026-12-22, Francesca): {from, mappa:{<slug campagna>:uid}, prova}
+  // Sposta le assegnazioni (assignMany sposta) per campagna e TUTTI i suoi task aperti secondo la campagna del task
+  // (o, se manca, l'unica campagna in cui l'azienda è assegnata a lui). Lo storico resta a suo nome.
+  app.post("/api/bridge/sposta-bdr", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const prova = req.query.prova === "1"; const from = String(B.from || ""); const mappa = B.mappa || {};
+    if (!from || !Object.keys(mappa).length) return res.status(400).json({ error: "from e mappa" });
+    const slug = v => String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const { rows: as } = await pool.query("SELECT id, data->>'campagna' campagna FROM docs WHERE col='assegna' AND NOT deleted AND data->>'uid'=$1", [from]);
+    const campAz = new Map(); const gruppi = {}; const fuori = {};
+    for (const r of as) { const aid = r.id.split("@")[0]; const cs = (r.id.split("@")[1] || "").split(":")[0]; (campAz.get(aid) || campAz.set(aid, new Set()).get(aid)).add(cs);
+      const to = mappa[cs]; if (!to) { fuori[cs] = (fuori[cs] || 0) + 1; continue; } const k = to + "|" + (r.campagna || cs); (gruppi[k] = gruppi[k] || []).push(aid); }
+    const { rows: ts } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND COALESCE(data->>'fatto','false')<>'true'", [from]);
+    const mosse = []; const senza = [];
+    for (const t of ts) { let cs = t.data.campagna ? slug(t.data.campagna) : ""; if (!cs && t.data.aid && campAz.has(t.data.aid) && campAz.get(t.data.aid).size === 1) cs = [...campAz.get(t.data.aid)][0];
+      const to = mappa[cs]; if (to) mosse.push([t, to]); else senza.push({ id: t.id, tipo: t.data.tipo, testo: String(t.data.testo || "").slice(0, 70), campagna: t.data.campagna || null, aid: t.data.aid || null }); }
+    const perAz = {}; Object.keys(gruppi).forEach(k => perAz[k] = gruppi[k].length); const perTask = {}; mosse.forEach(([, u]) => perTask[u] = (perTask[u] || 0) + 1);
+    if (!prova) {
+      const c = await pool.connect();
+      try { await c.query("BEGIN"); for (const k of Object.keys(gruppi)) await assignMany(gruppi[k], k.split("|")[0], "bridge", c, { campagna: k.slice(k.indexOf("|") + 1), sposta: true });
+        for (const [t, to] of mosse) { const cur = (await c.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [t.id])).rows[0]; if (!cur || cur.data.by !== from) continue; await putDoc("task", t.id, Object.assign({}, cur.data, { by: to, byPrima: from }), c); }
+        await c.query("COMMIT"); } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+    }
+    res.json({ prova, aziende: perAz, fuoriMappa: fuori, task: perTask, senzaCampagna: senza.length, senza: senza.slice(0, 40), backup: prova ? { assegna: as.map(r => r.id), task: ts.map(t => t.id) } : undefined });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
