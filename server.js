@@ -452,7 +452,7 @@ app.post("/api/admin/sposta-aziende", needAdmin, wrap(async (req, res) => {
   const gruppi = {}; lista.forEach((r, i) => { const u = to[i % to.length]; per[u]++; const k = u + "|" + r.campagna; (gruppi[k] = gruppi[k] || []).push(r.aid); });
   if (!B.prova && lista.length) {
     const client = await pool.connect();
-    try { await client.query("BEGIN"); for (const k of Object.keys(gruppi)) { const [u, c] = [k.split("|")[0], k.slice(k.indexOf("|") + 1)]; await assignMany(gruppi[k], u, "u" + req.user.id, client, { campagna: c }); await assignMany(gruppi[k], from, "u" + req.user.id, client, { campagna: c, rimuovi: true }); for (const aid of gruppi[k]) await moveCompanyWork(aid, u, client, slugC(c)); } await client.query("COMMIT"); }
+    try { await client.query("BEGIN"); for (const k of Object.keys(gruppi)) { const [u, c] = [k.split("|")[0], k.slice(k.indexOf("|") + 1)]; await assignMany(gruppi[k], u, "u" + req.user.id, client, { campagna: c }); await assignMany(gruppi[k], from, "u" + req.user.id, client, { campagna: c, rimuovi: true }); const { rows: tk } = await client.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND data->>'aid' = ANY($2) AND COALESCE(data->>'fatto','false')<>'true'", [from, gruppi[k]]); for (const t of tk) if (!t.data.campagna || slugC(t.data.campagna) === slugC(c)) await putDoc("task", t.id, Object.assign({}, t.data, { by: u, byPrima: from }), client); } await client.query("COMMIT"); }
     catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   }
   res.json({ ok: true, prova: !!B.prova, n: lista.length, per });
