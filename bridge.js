@@ -174,6 +174,17 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     res.json({ prova, aziende: perAz, fuoriMappa: fuori, task: perTask, senzaCampagna: senza.length, senza: senza.slice(0, 40), backup: prova ? { assegna: as.map(r => r.id), task: ts.map(t => t.id) } : undefined });
   }));
+  // Ripristina assegnazioni tolte per errore: {aids, escludi:[uid], dopo: ISO, prova}
+  app.post("/api/bridge/assegna-ripristina", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const prova = req.query.prova === "1"; const aids = (B.aids || []).map(String); const escl = (B.escludi || []).map(String);
+    const { rows } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND deleted AND updated_at > $1 AND split_part(id,'@',1) = ANY($2) AND id NOT LIKE '%@object-object:%'", [B.dopo, aids]);
+    const { rows: nomi } = await pool.query("SELECT DISTINCT split_part(split_part(id,'@',2),':',1) s, data->>'campagna' n FROM docs WHERE col='assegna' AND NOT deleted AND data->>'campagna' IS NOT NULL");
+    const nm = new Map(nomi.map(r => [r.s, r.n])); const out = [];
+    for (const r of rows) { const [aid, slot] = r.id.split("@"); const [cs, uid] = slot.split(":"); if (!uid || escl.includes(uid)) continue;
+      const vivo = (await pool.query("SELECT 1 FROM docs WHERE col='assegna' AND id=$1 AND NOT deleted", [r.id])).rows[0]; if (vivo) continue;
+      out.push(r.id); if (!prova) await putDoc("assegna", r.id, { uid, aid, camp: slot, campagna: nm.get(cs) || cs, at: new Date().toISOString(), by: "ripristino" }); }
+    res.json({ prova, n: out.length, ids: out });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
