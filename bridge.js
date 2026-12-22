@@ -4,7 +4,7 @@
 // Protetto da BRIDGE_TOKEN (header Authorization: Bearer <token>).
 const crypto = require("crypto");
 
-const LC = { nr: "Non risponde", ric: "Richiamare", int: "Interessato", demo: "Demo fissata", app: "Demo fissata", no: "Non interessato", nref: "Referente non corretto", err: "Numero errato", nt: "No target", priv: "Numero privato", li: "Inviato msg LinkedIn" };
+const LC = { nr: "Non risponde", ric: "Richiamare", int: "Interessato", demo: "Demo fissata", app: "Demo fissata", no: "Non interessato", nref: "Referente non corretto", err: "Numero errato", nt: "No target", priv: "Numero privato", li: "Inviato msg LinkedIn", lic: "Richiesto collegamento LinkedIn" };
 const LA = { in: "In lavorazione", int: "Interessata", demo: "Demo fissata", no: "Non interessata", nt: "Non in target", chiusa: "Chiusa" };
 const LCH = { vinta: "Vinto", persa: "Perso", nonposs: "Non lavorabile", altro: "Altro" };
 const TZ = process.env.TZ_CRM || "Europe/Rome";

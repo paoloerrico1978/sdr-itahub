@@ -81,7 +81,7 @@ h1{font-size:30px;letter-spacing:-.035em} h2{font-size:19px} h3{font-size:15px}
 .s-int{background:var(--accent-soft);color:var(--accent)}
 .s-app{background:var(--good-soft);color:var(--good)}
 .s-no,.s-err{background:var(--bad-soft);color:var(--bad)}
-.s-priv,.s-li{background:var(--info-soft);color:var(--info)}
+.s-priv,.s-li,.s-lic{background:var(--info-soft);color:var(--info)}
 .s-chiusa,.s-nonposs,.s-altro{background:var(--text,#222);color:var(--surface,#fff)} .c-chiusa,.c-nonposs,.c-altro{background:var(--text,#222)}
 .s-vinta{background:var(--good-soft);color:var(--good)} .c-vinta{background:var(--good)} .s-persa{background:var(--bad-soft);color:var(--bad)} .c-persa{background:var(--bad)}
 .c-nuovo{background:var(--line)} .c-nr{background:var(--warn)} .c-ric{background:var(--info)} .c-int{background:var(--accent)} .c-app{background:var(--good)} .c-no{background:var(--bad)} .c-err{background:var(--muted)}
@@ -135,7 +135,7 @@ dl.f dt{color:var(--muted)} dl.f dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .s-in{background:var(--warn-soft);color:var(--warn)}
 .s-demo{background:var(--good-soft);color:var(--good)}
 .s-nt,.s-nref{background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
-.c-in{background:var(--warn)} .c-demo{background:var(--good)} .c-nt,.c-nref{background:var(--muted)} .c-priv,.c-li{background:var(--info)} .c-nota{background:var(--line)} .c-call{background:var(--info)}
+.c-in{background:var(--warn)} .c-demo{background:var(--good)} .c-nt,.c-nref{background:var(--muted)} .c-priv,.c-li,.c-lic{background:var(--info)} .c-nota{background:var(--line)} .c-call{background:var(--info)}
 nav.tabs{overflow-x:auto;max-width:100%}
 nav.tabs a{white-space:nowrap}
 @media (max-width:520px){nav.tabs{order:3;width:100%}nav.tabs a{flex:0 0 auto;padding:7px 11px}}
@@ -462,10 +462,10 @@ const DEMO_LABEL = "Inserisci demo";
 
 const ESITI_C = [
   {k:"ric",t:"Richiamare"},{k:"no",t:"Non interessato"},{k:"demo",t:"Demo fissata"},{k:"nt",t:"No target"},
-  {k:"nref",t:"Referente non corretto"},{k:"err",t:"Numero errato"},{k:"priv",t:"Numero privato"},{k:"li",t:"Inviato msg LinkedIn"}
+  {k:"nref",t:"Referente non corretto"},{k:"err",t:"Numero errato"},{k:"priv",t:"Numero privato"},{k:"li",t:"Inviato msg LinkedIn"},{k:"lic",t:"Richiesto collegamento LinkedIn"}
 ];
 // esiti che non sono una risposta del contatto (per la % di risposta)
-const NO_RISP=["nr","err","priv","li"];
+const NO_RISP=["nr","err","priv","li","lic"];
 // Esiti azienda: tutti chiudono l'azienda. "Da lavorare" e "In lavorazione" sono stati automatici.
 const ESITI_A = [
   {k:"vinta",t:"Vinto"},{k:"persa",t:"Perso"},{k:"nonposs",t:"Non lavorabile"},{k:"altro",t:"Altro"}
@@ -1030,8 +1030,12 @@ function byTag(ev){
   return '<span class="own'+(ev.by===S.uid?' me':'')+'">👤 '+esc(ev.by?whoFull(ev.by):"—")+'</span>'+(ev._camp?' <span class="camp">'+esc(campName(ev._camp))+'</span>':'')+(ev.imp?' <span class="muted">dal file</span>':'');
 }
 // admin: lo storico di tutte le viste (campagne e BDR) di un contatto o di un'azienda, insieme
+const STORICO_DA=["u7"]; // BDR i cui vecchi esiti e note restano visibili a chi ha preso le sue aziende
 function storicoAll(raw,base,fallback){
-  // anche i BDR vedono le note dei colleghi sullo stesso contatto (utente 22/12: "vanno scoperte"), così sanno cosa è già stato detto
+  // il BDR vede il proprio lavoro e, sulle aziende passate a lui, quello di Francesca (utente 22/12: solo le sue, non di tutti i colleghi)
+  if(!S.isOwner){ const c=S.byId.get(base); const aid=c?c.aid:base; if(!(S.assignAll.get(aid)||[]).some(x=>x.uid===S.uid)) return fallback||[];
+    const own=(fallback||[]).slice(); for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; for(const e of (d.storico||[])) if(STORICO_DA.includes(e.by)&&!own.includes(e)) own.push(Object.assign({},e)); }
+    own.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(own.map(e=>e.by).filter(Boolean)); return own; }
   const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
   out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
 }
@@ -2262,8 +2266,9 @@ async function planTasks(aids,day){
 const hm2m=s=>{ const [h,m]=String(s).split(":"); return (+h)*60+(+m||0); };
 const m2hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 // Priorità dentro la coda: in ritardo, no show e task degli AE, richiami, poi aziende con marketing/comunicazione/tech
-function planRank(t){
+function planRank(t,id){
   const day=today(); const k=tipoOf(t); let r=t.giorno<day?0:(t.daIeri?6:10);
+  if(isRecTask(id||"",t)) return -20+(t.giorno<day?0:1); // rifissare le demo: sempre per primi (utente 22/12)
   r+=({noshow:0,ae:1,richiama:2,nonint:3,contatto:4,sopprimere:4,azienda:5})[k]??4;
   if(k==="azienda"&&!azPrio(S.az.get(t.aid))) r+=1;
   if(k==="richiama"&&t.cid&&isPrio(S.byId.get(t.cid))) r-=0.5; if(t.cid&&isStar(t.cid)) r-=0.7;
@@ -2282,14 +2287,14 @@ function dayPlan(uid){
   const fixed=open.filter(([id,t])=>t.ora).sort((a,b)=>a[1].ora.localeCompare(b[1].ora));
   for(const [id,t] of fixed){ const m=hm2m(t.ora); let at=slots.find(x=>x>=m-step/2&&!used.has(x)); if(at==null) at=Math.max(m,0); else used.add(at); out.push({id,t,m:at,fix:true,late:m<nowM-step}); }
   // 2) gli altri riempiono i posti liberi: mattina prima, pomeriggio dopo le 14
-  const flex=open.filter(([id,t])=>!t.ora).sort((a,b)=>planRank(a[1])-planRank(b[1])||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
+  const flex=open.filter(([id,t])=>!t.ora).sort((a,b)=>planRank(a[1],a[0])-planRank(b[1],b[0])||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
   const pm=hm2m(PLAN.slots[1][0]);
   const free=slots.filter(x=>!used.has(x));
-  const amQ=flex.filter(([id,t])=>momentoOf(t)!=="pomeriggio"), pmQ=flex.filter(([id,t])=>momentoOf(t)==="pomeriggio");
+  const amQ=flex.filter(([id,t])=>isRecTask(id,t)||momentoOf(t)!=="pomeriggio"), pmQ=flex.filter(([id,t])=>!isRecTask(id,t)&&momentoOf(t)==="pomeriggio");
   const freeAm=free.filter(x=>x<pm), freePm=free.filter(x=>x>=pm);
   const rest=[];
   amQ.forEach((x,i)=>{ if(i<freeAm.length) out.push({id:x[0],t:x[1],m:freeAm[i]}); else rest.push(x); });
-  const pmFree=freePm.slice(); const pmAll=pmQ.concat(rest);
+  const pmFree=freePm.slice(); const pmAll=rest.filter(([id,t])=>isRecTask(id,t)).concat(pmQ,rest.filter(([id,t])=>!isRecTask(id,t)));
   pmAll.forEach((x,i)=>{ out.push({id:x[0],t:x[1],m:i<pmFree.length?pmFree[i]:null}); });
   out.sort((a,b)=>(a.m??99999)-(b.m??99999));
   const doneItems=done.map(([id,t])=>({id,t,done:true,m:t.fattoAt?(new Date(t.fattoAt).getHours()*60+new Date(t.fattoAt).getMinutes()):null}));
@@ -2731,7 +2736,7 @@ function demoPanel(){
 }
 
 // ---------- Esito veloce dalla scheda azienda ----------
-const QK=[["ric","Richiamare"],["no","Non interessato"],["demo","Demo fissata"],["nt","No target"],["nref","Ref. non corretto"],["err","N. errato"],["priv","N. privato"],["li","Msg LinkedIn"]];
+const QK=[["ric","Richiamare"],["no","Non interessato"],["demo","Demo fissata"],["nt","No target"],["nref","Ref. non corretto"],["err","N. errato"],["priv","N. privato"],["li","Msg LinkedIn"],["lic","Collegamento LinkedIn"]];
 S.qk={cid:"",mode:"",ric:"",nota:""};
 function quickBar(c,a){
   const Q=S.qk; const open=Q.cid===c.id;
