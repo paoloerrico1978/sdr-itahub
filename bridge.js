@@ -154,6 +154,8 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const B = req.body || {}; const prova = req.query.prova === "1"; const from = String(B.from || ""); const mappa = B.mappa || {};
     if (!from || !Object.keys(mappa).length) return res.status(400).json({ error: "from e mappa" });
     const slug = v => String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    // pulizia una tantum: assegnazioni nate col nome campagna sbagliato ("[object Object]") il 22/12
+    if (!prova) await pool.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND NOT deleted AND id LIKE '%@object-object:%'");
     const { rows: as } = await pool.query("SELECT id, data->>'campagna' campagna FROM docs WHERE col='assegna' AND NOT deleted AND data->>'uid'=$1", [from]);
     const campAz = new Map(); const gruppi = {}; const fuori = {};
     for (const r of as) { const aid = r.id.split("@")[0]; const cs = (r.id.split("@")[1] || "").split(":")[0]; (campAz.get(aid) || campAz.set(aid, new Set()).get(aid)).add(cs);
@@ -164,8 +166,9 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const to = mappa[cs]; if (to) mosse.push([t, to]); else senza.push({ id: t.id, tipo: t.data.tipo, testo: String(t.data.testo || "").slice(0, 70), campagna: t.data.campagna || null, aid: t.data.aid || null }); }
     const perAz = {}; Object.keys(gruppi).forEach(k => perAz[k] = gruppi[k].length); const perTask = {}; mosse.forEach(([, u]) => perTask[u] = (perTask[u] || 0) + 1);
     if (!prova) {
+      for (const k of Object.keys(gruppi)) await assignMany(gruppi[k], k.split("|")[0], "bridge", { campagna: k.slice(k.indexOf("|") + 1), sposta: true });
       const c = await pool.connect();
-      try { await c.query("BEGIN"); for (const k of Object.keys(gruppi)) await assignMany(gruppi[k], k.split("|")[0], "bridge", c, { campagna: k.slice(k.indexOf("|") + 1), sposta: true });
+      try { await c.query("BEGIN");
         for (const [t, to] of mosse) { const cur = (await c.query("SELECT data FROM docs WHERE col='task' AND id=$1 AND NOT deleted", [t.id])).rows[0]; if (!cur || cur.data.by !== from) continue; await putDoc("task", t.id, Object.assign({}, cur.data, { by: to, byPrima: from }), c); }
         await c.query("COMMIT"); } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
     }

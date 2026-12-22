@@ -1778,7 +1778,7 @@ const phoneApi = require("./phone")({ app, pool, wrap, needUser });
 require("./apollo")({ app, pool, wrap, needUser, needAdmin, putDoc, domainForApollo, logExt, bdgCheck });
 const calllogApi = require("./calllog")({ app, pool, wrap, putDoc, tooMany, fail });
 const pauseApi = require("./pause")({ app, pool, wrap, needAdmin, putDoc });
-const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO, ensureAzContatto, assignMany: async (aids, uid, by, campagna) => { const c = await pool.connect(); try { await c.query("BEGIN"); await assignMany(aids, uid, by, c, { campagna }); await c.query("COMMIT"); } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); } } });
+const bridgeApi = require("./bridge")({ app, pool, putDoc, wrap, romeToISO: attio._romeToISO, ensureAzContatto, assignMany: async (aids, uid, by, campagna) => { const plan = (campagna && typeof campagna === "object") ? campagna : { campagna }; const c = await pool.connect(); try { await c.query("BEGIN"); await assignMany(aids, uid, by, c, plan); await c.query("COMMIT"); } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); } } });
 
 // Esito della demo dato dal BDR su Ponte (resta accanto allo stato che arriva da Attio) e va su Attio come nota sul deal
 const ESITI_DEMO = { confermata: "Confermata col cliente", fatta: "Demo fatta", noshow: "No show", riprogrammare: "Da riprogrammare", annullata: "Annullata dal cliente" };
