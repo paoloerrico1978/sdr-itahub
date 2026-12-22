@@ -1031,7 +1031,7 @@ function byTag(ev){
 }
 // admin: lo storico di tutte le viste (campagne e BDR) di un contatto o di un'azienda, insieme
 function storicoAll(raw,base,fallback){
-  if(!S.isOwner) return fallback||[];
+  // anche i BDR vedono le note dei colleghi sullo stesso contatto (utente 22/12: "vanno scoperte"), così sanno cosa è già stato detto
   const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
   out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
 }
