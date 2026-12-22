@@ -717,7 +717,7 @@ function schedule(){ if(pending) return; pending=true; requestAnimationFrame(()=
 document.getElementById("logout").addEventListener("click",async e=>{ e.currentTarget.disabled=true; try{ await fetch("/api/logout",{method:"POST",credentials:"same-origin"}); }catch(x){} location.replace("/login"); });
 window.addEventListener("hashchange",()=>{ render(true); window.scrollTo(0,0); });
 function route(){ return (location.hash||"#oggi").slice(1)||"oggi"; }
-function typing(){ const ae=document.activeElement; return ae && ["nota","ricDate","ricTime","qRic","qRicT","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ","deNota"].includes(ae.id); }
+function typing(){ if(VOCE.on) return true; const ae=document.activeElement; if(ae&&ae.classList&&(ae.classList.contains("voce")||ae.classList.contains("voce-task"))) return true; return ae && ["nota","ricDate","ricTime","qRic","qRicT","aNota","tTxt","tDay","tTime","newCamp","uUser","uName","uPass","uEmail","pOld","pNew","pNew2","iq","dNota","dRic","dRicT","dRetryDay","ncN","ncC","ncT","ncTel","ncEm","qNota","qRic","tChi","tTel","tEm","teTxt","teChi","teTel","teEm","nNew","fQ","fDay","nFisso","dQ","deNota"].includes(ae.id); }
 
 function render(force){
   const r=route();
@@ -1572,6 +1572,8 @@ function adminReport(){
 }
 
 // ---------- Nota vocale: 🎙 accanto alla nota, registra solo la voce del BDR, poi trascrizione + riassunto ----------
+// mentre si registra o si trascrive la pagina NON si ridisegna (prima il ridisegno della sincronizzazione staccava il microfono: "si blocca", utente 22/12)
+const VOCE={on:0}; const voceTa=ta=>(ta&&document.body.contains(ta))?ta:(ta&&ta.id&&document.getElementById(ta.id))||ta;
 const VOCE_IDS=["emlN","aNota","nota","dNota","deNota","nNew","qNota","wfNota"], VOCE_MAX=120;
 function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
   const d=buf.getChannelData(0), n=d.length, out=new DataView(new ArrayBuffer(44+n*2)), w=(o,t)=>{ for(let i=0;i<t.length;i++) out.setUint8(o+i,t.charCodeAt(i)); };
@@ -1581,30 +1583,32 @@ function voceWav(buf){ // AudioBuffer mono 16 kHz -> base64 WAV 16 bit
   const u=new Uint8Array(out.buffer); let bin=""; for(let i=0;i<u.length;i+=0x8000) bin+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(bin);
 }
 async function voceInvia(blob,ta,btn){
-  btn.disabled=true; btn.textContent=btn.dataset.ico?"⏳":"⏳ Trascrivo…";
+  VOCE.on++; btn.disabled=true; btn.textContent=btn.dataset.ico?"⏳":"⏳ Trascrivo…";
   try{
     const ac=new (window.AudioContext||window.webkitAudioContext)(); const src=await ac.decodeAudioData(await blob.arrayBuffer()); try{ ac.close(); }catch(e){}
     const off=new OfflineAudioContext(1,Math.ceil(src.duration*16000),16000); const bs=off.createBufferSource(); bs.buffer=src; bs.connect(off.destination); bs.start();
-    const r=await CRM.api("POST","/api/voce",{audio:voceWav(await off.startRendering()),format:"wav"});
+    const r=await Promise.race([CRM.api("POST","/api/voce",{audio:voceWav(await off.startRendering()),format:"wav"}),new Promise((_,no)=>setTimeout(()=>no(new Error("La trascrizione ci mette troppo: riprova")),100000))]);
     if(!r.nota){ toast("Non ho sentito niente: riprova parlando vicino al microfono"); return; }
+    ta=voceTa(ta);
     if(!document.body.contains(ta)){ try{ await navigator.clipboard.writeText(r.nota); toast("Nota copiata: la pagina è cambiata, incollala"); }catch(e){} return; }
     ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+r.nota; ta.dispatchEvent(new Event("input",{bubbles:true})); ta.focus();
     toast("Nota pronta: controllala e salva"); noteTask(ta,true);
   }catch(e){ toast((e&&e.message)||"Trascrizione non riuscita"); }
-  finally{ btn.disabled=false; btn.textContent=btn.dataset.ico?"🎙":"🎙 Detta la nota"; }
+  finally{ VOCE.on=Math.max(0,VOCE.on-1); btn.disabled=false; btn.textContent=btn.dataset.ico?"🎙":"🎙 Detta la nota"; }
 }
 function voceBtn(ta){
   if(!navigator.mediaDevices||!window.MediaRecorder||ta.dataset.voce) return; ta.dataset.voce="1";
   const btn=document.createElement("button"); btn.type="button"; btn.className="btn mini voce"; btn.textContent="🎙 Detta la nota"; btn.title="Registra la tua voce (non il cliente): Ponte trascrive e prepara la nota";
   let rec=null, tmr=null;
   btn.addEventListener("click",async()=>{
-    if(rec){ rec.stop(); return; }
+    if(rec){ if(rec.state!=="inactive") rec.stop(); return; }
     let st; try{ st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}); }catch(e){ toast("Microfono non disponibile: consenti l'accesso al microfono"); return; }
-    const parts=[]; rec=new MediaRecorder(st); const t0=Date.now();
+    const parts=[]; try{ rec=new MediaRecorder(st); }catch(e){ st.getTracks().forEach(t=>t.stop()); toast("Registrazione non disponibile su questo dispositivo"); return; } const t0=Date.now(); VOCE.on++;
     rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); };
-    rec.onstop=()=>{ clearInterval(tmr); st.getTracks().forEach(t=>t.stop()); const bl=new Blob(parts,{type:rec.mimeType||"audio/webm"}); rec=null; btn.classList.remove("pri"); if(Date.now()-t0<1200){ btn.textContent=btn.dataset.ico?"🎙":"🎙 Detta la nota"; toast("Troppo corto"); return; } voceInvia(bl,ta,btn); };
-    rec.start(); btn.classList.add("pri");
-    const tick=()=>{ const s=Math.floor((Date.now()-t0)/1000); btn.textContent=(btn.dataset.ico?"⏹ ":"⏹ Fine (")+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+(btn.dataset.ico?"":")"); if(s>=VOCE_MAX&&rec) rec.stop(); }; tick(); tmr=setInterval(tick,500);
+    rec.onerror=()=>{ try{ rec&&rec.state!=="inactive"&&rec.stop(); }catch(e){} };
+    rec.onstop=()=>{ VOCE.on=Math.max(0,VOCE.on-1); clearInterval(tmr); st.getTracks().forEach(t=>t.stop()); const bl=new Blob(parts,{type:rec.mimeType||"audio/webm"}); rec=null; btn.classList.remove("pri"); if(Date.now()-t0<1200){ btn.textContent=btn.dataset.ico?"🎙":"🎙 Detta la nota"; toast("Troppo corto"); return; } voceInvia(bl,ta,btn); };
+    rec.start(1000); btn.classList.add("pri");
+    const tick=()=>{ const s=Math.floor((Date.now()-t0)/1000); btn.textContent=(btn.dataset.ico?"⏹ ":"⏹ Fine (")+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+(btn.dataset.ico?"":")"); if(s>=VOCE_MAX&&rec&&rec.state!=="inactive") rec.stop(); }; tick(); tmr=setInterval(tick,500);
   });
   const nx=ta.nextElementSibling;
   const tb=document.createElement("button"); tb.type="button"; tb.className="btn mini voce-task"; tb.textContent="✨ Task dalla nota"; tb.title="Crea i task dalle cose da fare scritte nella nota"; tb.addEventListener("click",()=>noteTask(ta,false));
