@@ -411,6 +411,8 @@ a.tlink{color:inherit;text-decoration:none;font-weight:600}a.tlink:hover{text-de
 .nolav{margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}.nolav>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);padding:6px 0;min-height:32px}.nolav>summary:hover{color:var(--fg)}.nolav .list{opacity:.75;margin-top:6px}
 #permBanner{margin:10px 16px 0}
 .sem-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--line);flex:none;vertical-align:middle;margin-right:6px}.sem-verde{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}.sem-giallo{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.2)}.sem-rosso{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+.starbtn{position:relative;z-index:3;background:none;border:0;padding:0 4px 0 0;font-size:19px;line-height:1;color:#c9c9cf;cursor:pointer;vertical-align:-2px}.starbtn.on{color:#f5a524}.starbtn:hover{color:#f5a524}
+.item.star{box-shadow:inset 3px 0 0 #f5a524}.envtag{display:inline-flex;align-items:center;gap:2px;font-size:13px;margin:0 4px;vertical-align:1px}.envtag b{font-size:11px;background:var(--brand,#eb6752);color:#fff;border-radius:8px;padding:0 5px;line-height:15px}
 details.pz-sdr{border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:10px 12px}details.pz-sdr>summary{cursor:pointer;font-size:15px;margin-bottom:6px}
 details.legenda{margin-top:4px;border-top:1px dashed var(--line,#ddd);padding-top:8px;font-size:13px}details.legenda summary{cursor:pointer;color:var(--muted);font-weight:600}details.legenda p{margin:8px 0}details.legenda dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 14px;margin:8px 0 0}details.legenda dt{font-weight:700}details.legenda dd{margin:0;color:var(--muted)}@media (max-width:640px){details.legenda dl{grid-template-columns:1fr}details.legenda dd{margin-bottom:6px}}
 #pzBtn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:700}#pzBtn[hidden]{display:none}
@@ -556,7 +558,21 @@ function ruoli(c){ const t=(c&&c.t)||""; if(!t) return []; let r=_ruoliC.get(t);
 function isPrio(c){ return ruoli(c).length>0; }
 function ruoliTag(c){ return ruoli(c).map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""); }
 function azPrio(a){ return !!(a&&a.contacts.some(c=>isPrio(c)&&!isSopp(c.id))); }
-function prioSort(list){ return list.slice().sort((x,y)=>(isPrio(y)?1:0)-(isPrio(x)?1:0)); }
+function prioSort(list){ return list.slice().sort((x,y)=>prioRank(y)-prioRank(x)); }
+// Stella (utente 2026-12-22): l'SDR segna a mano un contatto importante; va in alto, prima dei ruoli marketing/tech
+function isStar(cid){ const s=S.stato.get(cid); return !!(s&&s.stella); }
+function prioRank(c){ return (c&&isStar(c.id)?2:0)+(c&&isPrio(c)?1:0); }
+function starBtn(c){ const on=isStar(c.id); return '<button type="button" class="starbtn'+(on?' on':'')+'" data-star="'+esc(c.id)+'" title="'+(on?'Importante: tocca per togliere la stella':'Segna come importante (va in alto)')+'" aria-label="'+(on?'Togli la stella':'Segna come importante')+'" aria-pressed="'+on+'">'+(on?'★':'☆')+'</button>'; }
+// Busta (utente 2026-12-22): email segnate come inviate sul contatto, da chiunque; il numero se più di una
+let EMC={at:0,m:new Map()};
+function emailCount(cid){ if(Date.now()-EMC.at>1500){ const m=new Map(); for(const [id,st] of S.statoRaw) if(st) for(const ev of st.storico||[]) if(ev.tipo==="email"){ const k=id.split("@")[0]; const x=m.get(k)||{n:0,last:""}; x.n++; if((ev.at||"")>x.last) x.last=ev.at||""; m.set(k,x); } EMC={at:Date.now(),m}; } return EMC.m.get(cid)||null; }
+function envTag(c){ const x=emailCount(c.id); if(!x) return ""; return '<span class="envtag" title="'+esc(x.n+(x.n===1?' email inviata':' email inviate')+(x.last?' · ultima il '+fmtDT(x.last):''))+'">✉️'+(x.n>1?'<b>'+x.n+'</b>':'')+'</span>'; }
+document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-star]"); if(!b) return; e.preventDefault(); e.stopPropagation();
+  if(!S.canWrite){ toast("Accesso in sola lettura"); return; } const c=S.byId.get(b.dataset.star); if(!c) return; b.disabled=true;
+  try{ const ref=S.db.collection("stato").doc(sidC(c)); const snap=await ref.get(); const prev=snap.exists?snap.data():{}; const on=!prev.stella;
+    const doc=Object.assign({cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),esito:"",tentativi:0,ultimo:"",by:null,richiamo:"",noCamp:{},soppresso:false,storico:[]},prev,{stella:on,stellaAt:new Date().toISOString(),stellaBy:S.uid||null});
+    await ref.set(doc); S.stato.set(c.id,doc); toast(on?"⭐ "+nome(c)+" è importante: va in alto":"Stella tolta a "+nome(c)); render(true); }
+  catch(x){ b.disabled=false; failSave(x); } },true);
 function bucketOf(id){ return (parseInt(baseOf(id).replace(/\D/g,""),10)||0)%BUCKETS; }
 // ---------- campagne: la stessa azienda può essere lavorata su più campagne, ognuna con il suo SDR, stato ed esiti ----------
 // Documenti per campagna: stato/<cid>@<camp>, aziende/<aid>@<camp>, assegna/<aid>@<camp>. aziende/<aid> resta condiviso (fisso).
@@ -681,7 +697,7 @@ function typing(){ const ae=document.activeElement; return ae && ["nota","ricDat
 
 function render(force){
   const r=route();
-  const tab = r.startsWith("report")?"report":r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
+  const tab = r.startsWith("report")?"report":r.startsWith("demo")?"demo":r.startsWith("t-")?"task":r.startsWith("a-")?"aziende":r.startsWith("c-")?"contatti":r.startsWith("admin")||r.startsWith("import")?"admin":r.startsWith("lavora")?"oggi":r;
   ["oggi","task","demo","dashboard","aziende","contatti","report","admin","workflow","podio","risultati"].forEach(t=>{ const el=$("#t-"+t); if(el) el.classList.toggle("on",t===tab); });
   if(!S.db) return;
   if(!S.loaded){ app.innerHTML='<div class="panel empty">Caricamento di aziende e contatti…</div>'; return; }
@@ -706,6 +722,7 @@ function render(force){
   if(r==="report"||r.startsWith("report/")){ if(!S.isOwner){ location.replace("#oggi"); return; } return renderReport(r.slice(7)); }
   if(r==="oggi") return renderOggi();
   if(r==="demo") return renderDemoPage();
+  if(r==="demo/rifissare") return renderRifissare();
   if(r==="task") return renderTaskPage();
   if(r.startsWith("t-")) return renderTaskCard(r.slice(2));
   if(r==="lavora"||r.startsWith("lavora/")) return renderLavora(r.slice(7));
@@ -860,11 +877,11 @@ function renderAziende(){
 function renderBulk(){
   const b=$("#bulk"); if(!b) return;
   if(!S.isOwner||!S.sel.size){ b.innerHTML=""; return; }
-  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><select id="bulkCamp" aria-label="Campagna">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'"'+(S.campFilter===slugC(n)?' selected':'')+'>'+esc(n)+'</option>').join("")+'</select><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
+  b.innerHTML='<div class="bulk"><b>'+S.sel.size+' aziende selezionate</b><select id="bulkTo" aria-label="Assegna a"><option value="">Rendi libere</option>'+ownerOpts(false)+'</select><select id="bulkCamp" aria-label="Campagna">'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'"'+(S.campFilter===slugC(n)?' selected':'')+'>'+esc(n)+'</option>').join("")+'</select><label class="chk" title="Toglie l’azienda agli altri SDR su questa campagna e passa anche i suoi task aperti"><input type="checkbox" id="bulkMove"> Sposta (togli agli altri SDR)</label><button class="btn pri" id="bulkGo">Assegna</button><button class="btn" id="bulkNone">Annulla selezione</button></div>';
   $("#bulkNone").addEventListener("click",()=>{ S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); });
   $("#bulkGo").addEventListener("click",async()=>{
-    const uid=$("#bulkTo").value||null; const aids=[...S.sel]; const campagna=$("#bulkCamp").value; $("#bulkGo").disabled=true;
-    try{ await CRM.api("POST","/api/assign",{aids,uid,campagna}); await CRM.sync(); toast(aids.length+" aziende "+(uid?"assegnate a "+teamName(uid):"rese libere")); S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); }
+    const uid=$("#bulkTo").value||null; const aids=[...S.sel]; const campagna=$("#bulkCamp").value; const sposta=!!($("#bulkMove")&&$("#bulkMove").checked&&uid); $("#bulkGo").disabled=true;
+    try{ await CRM.api("POST","/api/assign",{aids,uid,campagna,sposta}); await CRM.sync(); toast(aids.length+" aziende "+(uid?"assegnate a "+teamName(uid):"rese libere")); S.sel.clear(); const sa=$("#selAll"); if(sa) sa.checked=false; renderAziende(); }
     catch(e){ toast(e.message); $("#bulkGo").disabled=false; }
   });
 }
@@ -877,7 +894,7 @@ function filtC(){
     if(F.reg && (c.reg||"Altro")!==F.reg) return false;
     if(F.tel && !c.tel) return false;
     if(F.mine && (!s||s.by!==S.uid)) return false;
-    if(F.prio && !isPrio(c)) return false;
+    if(F.prio && !prioRank(c)) return false;
     if(q){ const hay=(nome(c)+" "+(c.az||"")+" "+(c.cit||"")+" "+(c.t||"")+" "+(c.set||"")+" "+(c.tel||"")+" "+(c.em||"")).toLowerCase(); if(!hay.includes(q)&&!telHit(c.tel,qd)) return false; }
     return true;
   });
@@ -885,7 +902,7 @@ function filtC(){
     recenti:(a,b)=>((S.stato.get(b.id)||{}).ultimo||"").localeCompare((S.stato.get(a.id)||{}).ultimo||""),
     richiamo:(a,b)=>((S.stato.get(a.id)||{}).richiamo||"9").localeCompare((S.stato.get(b.id)||{}).richiamo||"9")}[F.sort];
   if(cmp) out.sort(cmp);
-  return F.sort==="az"?out.sort((a,b)=>(a.az||"").localeCompare(b.az||"","it")||(isPrio(b)?1:0)-(isPrio(a)?1:0)):out;
+  return F.sort==="az"?out.sort((a,b)=>(a.az||"").localeCompare(b.az||"","it")||prioRank(b)-prioRank(a)):out;
 }
 function renderContatti(){
   const F=S.fc;
@@ -936,7 +953,7 @@ function contactItem(c,inCompany){
   const l1=inCompany?[c.t,c.sen].filter(Boolean).join(" · "):[c.t,c.az].filter(Boolean).join(" · ");
   const tel=c.tel?'<a class="telbtn" href="'+esc(telHref(c.tel))+'" aria-label="Chiama '+esc(nome(c))+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span>senza cellulare</span>';
   const em=c.em?'<a class="telbtn mailbtn" href="'+esc(mailHref(c.em))+'" target="_blank" rel="noopener" aria-label="Scrivi a '+esc(nome(c))+'">✉ '+esc(c.em)+'</a>':'<span class="mini muted">Email non disponibile</span>';
-  return '<div class="item'+(isPrio(c)?' prio':'')+'"><span class="nm"><a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'+tel+em+'</span></div>';
+  return '<div class="item'+(isPrio(c)?' prio':'')+(isStar(c.id)?' star':'')+'"><span class="nm">'+starBtn(c)+'<a class="stretch" href="#c-'+esc(c.id)+'">'+esc(nome(c))+'</a> '+envTag(c)+ruoliTag(c)+'</span><span class="rt">'+right+'</span><span class="sub">'+esc(l1)+(inCompany||!c.cit?"":" · "+esc(c.cit))+'</span><span class="sub" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'+tel+em+'</span></div>';
 }
 
 // ---------- note come record ----------
@@ -1294,7 +1311,7 @@ function renderContatto(id){
     +(prev?'<a class="btn mini" href="#c-'+esc(prev.id)+'" aria-label="Contatto precedente">◀<span class="lg"> Contatto prec.</span></a>':'<button class="btn mini" disabled aria-label="Contatto precedente">◀<span class="lg"> Contatto prec.</span></button>')
     +(next?'<a class="btn mini" href="#c-'+esc(next.id)+'" aria-label="Contatto successivo"><span class="lg">Contatto succ. </span>▶</a>':(nextAz?'<a class="btn mini" href="#a-'+esc(nextAz.aid)+'" aria-label="Azienda successiva"><span class="lg">Azienda succ. </span>▶</a>':''))+'</div>';
   // ① chi è
-  h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a>'+fitTag(c.aid)+'</div><h1>'+esc(nome(c))+'</h1><div class="facts">'+[c.t,c.sen].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join("")+(c.li?'<span><a href="'+esc(safeUrl(c.li))+'" target="_blank" rel="noopener">LinkedIn</a></span>':'')+(c.em?'<span><a href="mailto:'+esc(c.em)+'">'+esc(c.em)+'</a></span>':'')+'</div></div><div class="hdside">'+pillC(k)+demoChk(c)+demoBtn()+'</div></div>';
+  h+='<div class="panel stack step"><div class="toolbar" style="align-items:flex-start"><div style="min-width:0"><div class="lbl"><span class="stepn" style="width:22px;height:22px;font-size:12px;margin-right:6px">1</span>Contatto '+(i+1)+' di '+sib.length+' in <a class="co-link" href="#a-'+esc(c.aid)+'">'+esc(c.az||"azienda")+'</a>'+fitTag(c.aid)+'</div><h1>'+starBtn(c)+esc(nome(c))+' '+envTag(c)+'</h1><div class="facts">'+[c.t,c.sen].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join("")+(c.li?'<span><a href="'+esc(safeUrl(c.li))+'" target="_blank" rel="noopener">LinkedIn</a></span>':'')+(c.em?'<span><a href="mailto:'+esc(c.em)+'">'+esc(c.em)+'</a></span>':'')+'</div></div><div class="hdside">'+pillC(k)+demoChk(c)+demoBtn()+'</div></div>';
   { const pl=pqLine(pqOf(c.aid),"Chi sono"); if(pl) h+='<div class="pqmini mini"><b>'+esc(c.az||"L'azienda")+':</b> '+esc(pl)+'</div>'; }
   if(c.tel){
     h+=blBanner(c.tel)+'<div class="callbox"><a class="btn pri callbtn" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama <span class="cnum">'+esc(c.tel)+'</span></a><button class="btn mini dsk" id="qrBtn">QR</button><button class="btn mini dsk" id="copy">Copia</button>'+blBtn(c.tel,c)+'</div>';
@@ -1728,7 +1745,7 @@ const WF_N=10, NATIVE=window.PonteNative||null;
 function wfCfg(){ const c=S.config.get("workflow")||{}; return {autoNR:!!c.autoNR}; }
 function wfPick(t){ const {a,list}=taskContacts(t); const camp=t.campagna||"";
   const ok=c=>c.tel&&!isSopp(c.id)&&!(camp&&noCampOf(c.id)[camp])&&!ESITI_CHIUSI.includes(stC(c.id));
-  const c=(t.cid&&list.find(x=>x.id===t.cid&&x.tel&&!isSopp(x.id)))||list.find(x=>ok(x)&&isPrio(x))||list.find(ok); return c?{c,a}:null; }
+  const c=(t.cid&&list.find(x=>x.id===t.cid&&x.tel&&!isSopp(x.id)))||list.find(x=>ok(x)&&isStar(x.id))||list.find(x=>ok(x)&&isPrio(x))||list.find(ok); return c?{c,a}:null; }
 function wfBuild(){ const q=[]; for(const [id,t] of dialQueue()){ if(t.fatto||tipoOf(t)==="sopprimere") continue; const p=wfPick(t); if(p) q.push({tid:id,cid:p.c.id}); if(q.length>=WF_N) break; } return q; }
 function wfMotivo(it){
   const t=allTasks().get(it.tid)||{}, c=S.byId.get(it.cid), a=c&&S.az.get(c.aid), pq=a&&pqOf(a.aid);
@@ -2219,7 +2236,7 @@ function planRank(t){
   const day=today(); const k=tipoOf(t); let r=t.giorno<day?0:(t.daIeri?6:10);
   r+=({noshow:0,ae:1,richiama:2,nonint:3,contatto:4,sopprimere:4,azienda:5})[k]??4;
   if(k==="azienda"&&!azPrio(S.az.get(t.aid))) r+=1;
-  if(k==="richiama"&&t.cid&&isPrio(S.byId.get(t.cid))) r-=0.5;
+  if(k==="richiama"&&t.cid&&isPrio(S.byId.get(t.cid))) r-=0.5; if(t.cid&&isStar(t.cid)) r-=0.7;
   return r;
 }
 function taskWorked(t){ return !t.fatto&&((tipoOf(t)==="azienda"&&t.aid&&workedOn(t.aid,today()))||ricSuperato(t)); }
@@ -2786,7 +2803,7 @@ function renderLavora(tid){
   if(!visible.length) h+='<div class="muted">Nessun contatto per questa azienda. Aggiungine uno qui sotto o usa la <a href="#a-'+esc(a?a.aid:"")+'">scheda azienda</a>.</div>';
   for(const c of visible){
     const s=S.stato.get(c.id)||{}; const blocked=camp&&noCampOf(c.id)[camp];
-    h+='<div class="dc'+(isPrio(c)?' prio':'')+(c.id===st.cid?' on':'')+(blocked||isSopp(c.id)?' dim':'')+'" data-cid="'+esc(c.id)+'"><div class="dcn"><b>'+esc(nome(c))+'</b> '+ruoliTag(c)+(c.nuovo?' <span class="tipo t-contatto">nuovo</span>':'')+'<div class="mini muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div><div class="mini">'+pillC(stC(c.id))+(s.tentativi?' <span class="muted">'+s.tentativi+' chiamate</span>':'')+' '+noCampTxt(c.id)+'</div></div>'
+    h+='<div class="dc'+(isPrio(c)?' prio':'')+(c.id===st.cid?' on':'')+(blocked||isSopp(c.id)?' dim':'')+'" data-cid="'+esc(c.id)+'"><div class="dcn">'+starBtn(c)+'<b>'+esc(nome(c))+'</b> '+envTag(c)+ruoliTag(c)+(c.nuovo?' <span class="tipo t-contatto">nuovo</span>':'')+'<div class="mini muted">'+esc([c.t,c.sen].filter(Boolean).join(" · "))+'</div><div class="mini">'+pillC(stC(c.id))+(s.tentativi?' <span class="muted">'+s.tentativi+' chiamate</span>':'')+' '+noCampTxt(c.id)+'</div></div>'
       +(c.tel?'<a class="btn pri dcall" href="'+esc(telHref(c.tel))+'" data-call="'+esc(c.id)+'">'+TEL_ICO+' '+esc(c.tel)+'</a>':'<span class="mini muted">senza cellulare</span>')+'</div>';
   }
   h+='</div>';
@@ -3167,6 +3184,27 @@ async function rolloverTasks(){
 
 // ---------- Demo prese: le proprie per l'SDR, tutte per admin e superadmin ----------
 S.demoF={sdr:"",stato:"",q:""};
+// ---------- Demo › Da rifissare (utente 2026-12-22): no show e demo da riprendere, con il loro task di richiamo ----------
+function isRecTask(id,t){ return !!t&&(tipoOf(t)==="noshow"||!!t.demo||/^(noshow|drec|hsrec)_/.test(id)); }
+function recTasks(){ const out=[]; for(const [id,t] of allTasks()) if(!t.fatto&&isRecTask(id,t)&&(S.isOwner||t.by===S.uid)) out.push([id,t]); return out.sort((a,b)=>(a[1].giorno||"").localeCompare(b[1].giorno||"")||(a[1].ora||"").localeCompare(b[1].ora||"")); }
+function demoNav(sub){ const n=recTasks().length; return '<div style="display:flex;gap:6px;flex-wrap:wrap">'+[["","Tutte le demo"],["rifissare","📅 Da rifissare ("+n+")"]].map(([k,l])=>'<a class="chip" href="#demo'+(k?"/"+k:"")+'" style="text-decoration:none'+(k===sub?';background:var(--pri,#703df2);color:#fff;border-color:transparent':'')+'">'+esc(l)+'</a>').join("")+'</div>'; }
+function renderRifissare(){
+  const own=S.isOwner, F=S.rfF||(S.rfF={sdr:""}); const t0=today();
+  let L=recTasks(); const sdrs=[...new Set(L.map(([,t])=>t.by).filter(Boolean))]; resolveNames(sdrs);
+  if(own&&F.sdr) L=L.filter(([,t])=>t.by===F.sdr);
+  let h='<div class="stack"><div><h1>Demo da rifissare</h1><div class="muted">'+(own?'Tutti i no show e le demo da riprendere, con il task di richiamo di ogni SDR.':'I tuoi no show e le demo da riprendere: richiama e rifissa con Calic.')+'</div></div>'+demoNav("rifissare");
+  if(own) h+='<div class="panel"><label class="lbl">SDR <select id="rfSdr" style="width:auto"><option value="">Tutti</option>'+sdrs.sort((a,b)=>teamName(a).localeCompare(teamName(b),"it")).map(u=>'<option value="'+esc(u)+'"'+(F.sdr===u?' selected':'')+'>'+esc(teamName(u))+' ('+recTasks().filter(([,t])=>t.by===u).length+')</option>').join("")+'</select></label></div>';
+  const late=L.filter(([,t])=>t.giorno&&t.giorno<t0).length, oggi=L.filter(([,t])=>t.giorno===t0).length;
+  h+='<div class="kpis"><div class="kpi"><span class="lbl">Da rifissare</span><b>'+L.length+'</b></div><div class="kpi"><span class="lbl">Per oggi</span><b>'+oggi+'</b></div><div class="kpi"><span class="lbl">In ritardo</span><b>'+late+'</b></div></div>';
+  if(!L.length) h+='<div class="panel muted">Nessuna demo da rifissare 👍</div>';
+  else { h+='<div class="panel stack"><div class="list">';
+    for(const [id,t] of L){ const c=t.cid&&S.byId.get(t.cid), a=t.aid&&S.az.get(t.aid); const d=t.demo&&S.demo&&S.demo.get(t.demo);
+      const az=(a&&a.nome)||(d&&(d.azienda||d.nome))||(c&&c.az)||"Azienda";
+      h+='<div class="item" style="grid-template-columns:1fr auto;align-items:center"><span><span class="nm"><a class="stretch" href="'+esc(planHref(id))+'">'+esc(az)+'</a></span>'+(c?' '+envTag(c):'')+'<span class="sub" style="display:block">'+(c?esc(nome(c))+(c.t?' · '+esc(c.t):'')+' · ':'')+esc((t.testo||"").replace(/\s+/g," ").slice(0,140))+'</span><span class="sub" style="display:block">'+(d&&d.meeting?'demo era il '+esc(fmtD(d.meeting))+' · ':'')+(own?'<b>'+esc(teamName(t.by))+'</b> · ':'')+'<span'+(t.giorno&&t.giorno<t0?' style="color:var(--bad);font-weight:700"':'')+'>da richiamare '+esc(t.giorno?fmtD(t.giorno):'—')+(t.ora?' '+esc(t.ora):'')+'</span></span></span><span class="rt" style="position:relative;z-index:2;display:flex;gap:6px">'+(c&&c.tel?'<a class="btn mini" href="'+esc(telHref(c.tel))+'">'+TEL_ICO+' Chiama</a>':'')+'<a class="btn mini pri" href="'+esc(DEMO_URL)+'" target="_blank" rel="noopener">Rifissa</a></span></div>'; }
+    h+='</div></div>'; }
+  app.innerHTML=h+'</div>';
+  const sel=$("#rfSdr"); if(sel) sel.addEventListener("change",e=>{ F.sdr=e.target.value; renderRifissare(); });
+}
 function renderDemoPage(){
   const F=S.demoF; const own=S.isOwner;
   let all=[...(S.demo||new Map())].map(([id,d])=>Object.assign({_id:id},d));
@@ -3178,7 +3216,7 @@ function renderDemoPage(){
     .sort((a,b)=>(b.creata||"").localeCompare(a.creata||""));
   const t=today(), mese=t.slice(0,8)+"01", wk=ymd(new Date(Date.now()-6*864e5));
   const cnt=k=>list.filter(d=>d.creata&&dayOf(d.creata)>=k).length;
-  let h='<div class="stack"><div><h1>'+(own?'Demo prese dal team':'Le mie demo')+'</h1><div class="muted">'+(own?'Tutte le demo prese dagli SDR, da Attio.':'Le demo che hai preso tu, da Attio.')+' Si aggiornano a ogni giro di sync.</div></div>';
+  let h='<div class="stack"><div><h1>'+(own?'Demo prese dal team':'Le mie demo')+'</h1><div class="muted">'+(own?'Tutte le demo prese dagli SDR, da Attio.':'Le demo che hai preso tu, da Attio.')+' Si aggiornano a ogni giro di sync.</div></div>'+demoNav("");
   { // "Demo fissata" segnata su Ponte ma non ancora trovata tra le demo di Attio
     const pend=S.contacts.filter(c=>stC(c.id)==="demo"&&!demoCheck(c).ok).map(c=>({c,s:S.stato.get(c.id)||{}})).filter(x=>own||x.s.by===S.uid).sort((x,y)=>(y.s.ultimo||"").localeCompare(x.s.ultimo||""));
     if(pend.length){ h+='<div class="panel stack"><div class="sec-t"><h2>Demo fissate da verificare</h2><span class="muted mini">segnate su Ponte, non ancora trovate in Attio · si ricontrollano a ogni sync</span></div><div class="list">';

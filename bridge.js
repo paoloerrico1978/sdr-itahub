@@ -640,6 +640,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const d = rows[0].data; out.push({ id: x.id, prima: d.sdr || null, dopo: sdr });
       const ch = {}; if (x.sdr !== undefined && d.sdr !== sdr) Object.assign(ch, { sdr, sdrFrom: sdr ? (x.from || "attio") : null, sdrPrima: d.sdr || null, sdrFix: new Date().toISOString() });
       if (x.stato && x.stato !== d.stato) Object.assign(ch, { stato: x.stato, outcome: x.outcome || d.outcome, statoPrima: d.stato, statoAt: new Date().toISOString(), storia: (d.storia || []).concat([{ stato: x.stato, at: new Date().toISOString(), meeting: d.meeting || "" }]) });
+      if (x.definitiva) Object.assign(ch, { definitiva: true, motivoDef: String(x.motivo || "annullata definitivamente (nota Attio)").slice(0, 300), motivoDefAt: new Date().toISOString() });
       out[out.length - 1].stato = x.stato || d.stato;
       if (!prova && Object.keys(ch).length) await putDoc("demo", x.id, Object.assign({}, d, ch), null);
     }

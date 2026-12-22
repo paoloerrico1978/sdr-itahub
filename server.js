@@ -362,11 +362,16 @@ async function fixRiassegnate(key = "fix_riassegnate_20261204") {
 // Si toglie solo su richiesta: rimuovi=true con l'SDR, oppure "rendi libera" (uid vuoto) per tutta la campagna.
 async function assignMany(aids, uid, by, client, plan) {
   const campagna = String((plan && plan.campagna) || "Generale").slice(0, 60); const camp = slugC(campagna);
-  const rimuovi = !!(plan && plan.rimuovi); const p = Object.assign({}, plan || {}); delete p.rimuovi;
+  const rimuovi = !!(plan && plan.rimuovi), sposta = !!(plan && plan.sposta); const p = Object.assign({}, plan || {}); delete p.rimuovi; delete p.sposta;
   const del = (q, v) => client.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col='assegna' AND NOT deleted AND " + q, v);
   for (const aid of aids) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid)) continue;
     if (uid && rimuovi) await del("id=$1", [aid + "@" + camp + ":" + uid]);
+    else if (uid && sposta) { // sposta: la vista di questa campagna passa solo a uid (tolta agli altri SDR), e con lei i task aperti dell'azienda
+      await del("id LIKE $1 AND id<>$2", [aid + "@" + camp + ":%", aid + "@" + camp + ":" + uid]);
+      await putDoc("assegna", aid + "@" + camp + ":" + uid, Object.assign({ uid, at: new Date().toISOString(), by }, p, { aid, camp: camp + ":" + uid, campagna }), client);
+      await moveCompanyWork(aid, uid, client, camp);
+    }
     else if (uid) await putDoc("assegna", aid + "@" + camp + ":" + uid, Object.assign({ uid, at: new Date().toISOString(), by }, p, { aid, camp: camp + ":" + uid, campagna }), client);
     else await del("(id=$1 OR id LIKE $2)", [aid + "@" + camp, aid + "@" + camp + ":%"]);
   }
@@ -422,7 +427,7 @@ app.post("/api/assign", needAdmin, wrap(async (req, res) => {
   if (!(await validUid(uid))) return res.status(400).json({ error: "Utente non valido" });
   const client = await pool.connect();
   const campagna = String((req.body && req.body.campagna) || "Generale").slice(0, 60);
-  try { await client.query("BEGIN"); await assignMany(aids, uid, "u" + req.user.id, client, { campagna, rimuovi: !!(req.body && req.body.rimuovi) }); await client.query("COMMIT"); }
+  try { await client.query("BEGIN"); await assignMany(aids, uid, "u" + req.user.id, client, { campagna, rimuovi: !!(req.body && req.body.rimuovi), sposta: !!(req.body && req.body.sposta) }); await client.query("COMMIT"); }
   catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   res.json({ ok: true, n: aids.length });
 }));
