@@ -489,7 +489,7 @@ function spostaAzModal(){
   const bdr=(S.team||[]).filter(t=>t.active&&t.role==="sdr");
   const opts=bdr.map(t=>'<option value="'+esc(t.id)+'">'+esc(teamName(t.id))+'</option>').join("");
   const w=document.createElement("div"); w.className="modal"; w.id="spAzW"; w.setAttribute("role","dialog");
-  w.innerHTML='<div class="box tbox stack" style="max-width:520px"><h2 style="margin:0">↔ Sposta aziende tra BDR</h2><p class="muted">Le aziende passano ai BDR scelti, insieme ai loro task aperti, e vengono tolte a chi le aveva. Con più BDR si dividono a metà.</p>'+
+  w.innerHTML='<div class="box tbox stack" style="max-width:520px"><h2 style="margin:0">↔ Sposta aziende tra BDR</h2><p class="muted">Le aziende passano ai BDR scelti, insieme ai loro task aperti, e vengono tolte al BDR di partenza (gli altri BDR che le condividono le tengono). Con più BDR si dividono a metà.</p>'+
    '<label>Da<select id="spFrom"><option value="">Scegli…</option>'+opts+'</select></label>'+
    '<label>Campagna<select id="spCamp"><option value="">Tutte le campagne</option>'+campagne().concat(["Generale"]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</select></label>'+
    '<div><b>A</b><div id="spTo">'+bdr.map(t=>'<label class="chk"><input type="checkbox" value="'+esc(t.id)+'"> '+esc(teamName(t.id))+'</label>').join(" ")+'</div></div>'+

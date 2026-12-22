@@ -452,7 +452,7 @@ app.post("/api/admin/sposta-aziende", needAdmin, wrap(async (req, res) => {
   const gruppi = {}; lista.forEach((r, i) => { const u = to[i % to.length]; per[u]++; const k = u + "|" + r.campagna; (gruppi[k] = gruppi[k] || []).push(r.aid); });
   if (!B.prova && lista.length) {
     const client = await pool.connect();
-    try { await client.query("BEGIN"); for (const k of Object.keys(gruppi)) { const [u, c] = [k.split("|")[0], k.slice(k.indexOf("|") + 1)]; await assignMany(gruppi[k], u, "u" + req.user.id, client, { campagna: c, sposta: true }); } await client.query("COMMIT"); }
+    try { await client.query("BEGIN"); for (const k of Object.keys(gruppi)) { const [u, c] = [k.split("|")[0], k.slice(k.indexOf("|") + 1)]; await assignMany(gruppi[k], u, "u" + req.user.id, client, { campagna: c }); await assignMany(gruppi[k], from, "u" + req.user.id, client, { campagna: c, rimuovi: true }); for (const aid of gruppi[k]) await moveCompanyWork(aid, u, client, slugC(c)); } await client.query("COMMIT"); }
     catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   }
   res.json({ ok: true, prova: !!B.prova, n: lista.length, per });
