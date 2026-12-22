@@ -17,7 +17,7 @@ function fmtRome(iso) { try { return new Date(iso).toLocaleString("it-IT", { tim
 function romeDay(iso) { try { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); } catch (e) { return ""; } }
 function romeTime(iso) { try { return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)); } catch (e) { return ""; } }
 
-module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzContatto }) {
+module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzContatto, assignMany }) {
   const TOKEN = () => (process.env.BRIDGE_TOKEN || "").trim();
   const auth = (req, res, next) => {
     const t = TOKEN(); const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -54,8 +54,11 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
   // Chi riprende le demo saltate: config "sostituti" {u8:"u7", default:"u7"} (Francesca sostituisce Giorgia; senza SDR -> default)
   async function sostituti() {
     const { rows } = await pool.query("SELECT data FROM docs WHERE col='config' AND id='sostituti' AND NOT deleted");
-    return rows[0] ? rows[0].data : { u8: "u7", default: "u7" };
+    return rows[0] ? rows[0].data : { u7: ["u5", "u6"], u8: ["u5", "u6"], default: ["u5", "u6"] };
   }
+  // un sostituto può essere una lista (utente 2026-12-22: metà a Filippo, metà a Denise): scelta fissa per demo/task (hash dell'id)
+  const hashId = t => { let h = 0; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  const pickSost = (v, id) => Array.isArray(v) ? (v.length ? v[hashId(id) % v.length] : null) : (v || null);
   const STATI_REC = ["saltata", "riprogrammare", "annullata"];
   // Regola utente 2026-12-11: per i no show si legge la nota di Attio (scritta da AE/SDR, non da Calic).
   // La nota più recente che dice qualcosa decide: "annullata definitivamente / non rifissare / non interessato" -> niente task,
@@ -93,13 +96,13 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     sost = sost || await sostituti();
     if (doc.stato === "annullata" && !doc.sdr) return null; // annullate senza SDR (prenotate dal sito): niente task
-    const target = sost[doc.sdr] || doc.sdr || sost.default || null; if (!target) return { demo: id, motivo: "nessun SDR" };
+    const target = pickSost(sost[doc.sdr], id) || doc.sdr || pickSost(sost.default, id) || null; if (!target) return { demo: id, motivo: "nessun SDR" };
     const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND (id LIKE $1 OR id LIKE $2 OR data->>'demo'=$3)", ["noshow\\_" + id + "\\_%", "drec\\_" + id + "\\_%", id]);
     const aperti = tk.filter(r => !r.data.fatto);
     const res = { demo: id, azienda: doc.azienda || doc.nome, stato: doc.stato, sdr: doc.sdr || null, a: target };
     if (aperti.length) {
       const t = aperti[0]; res.task = t.id;
-      if (t.data.by !== target) { res.spostato = t.data.by; if (!prova) await putDoc("task", t.id, Object.assign({}, t.data, { by: target, byPrima: t.data.by })); }
+      if (t.data.by !== target && (sost[t.data.by] || !t.data.by)) { res.spostato = t.data.by; if (!prova) await putDoc("task", t.id, Object.assign({}, t.data, { by: target, byPrima: t.data.by })); }
       if (!t.data.aid && !prova) { try { await collegaNoShow(t.id, Object.assign({}, t.data, { by: target })); res.collegato = true; } catch (e) { res.errore = e.message; } }
       return res;
     }
@@ -117,6 +120,22 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='demo' AND NOT deleted");
     const out = []; for (const r of rows) { try { const x = await ensureRecupero(r.id, r.data, prova, sost); if (x) out.push(x); } catch (e) { out.push({ demo: r.id, errore: e.message }); } }
     res.json({ prova, sostituti: sost, out });
+  }));
+  // Sposta i recuperi aperti (no show, demo da rifissare) di un SDR assente su altri SDR, a metà; l'azienda viene assegnata anche a loro.
+  // Body {from:"u7", to:["u5","u6"], sostituti:true} (sostituti: aggiorna anche la regola per i prossimi). ?prova=1 a secco.
+  app.post("/api/bridge/sposta-recuperi", auth, wrap(async (req, res) => {
+    const prova = req.query.prova === "1"; const b = req.body || {}; const from = String(b.from || ""); const to = (Array.isArray(b.to) ? b.to : []).map(String).filter(u => /^u\d+$/.test(u));
+    if (!/^u\d+$/.test(from) || !to.length) return res.status(400).json({ error: "from e to obbligatori" });
+    const { rows } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND COALESCE(data->>'fatto','false')<>'true' AND (data->>'tipo'='noshow' OR id LIKE 'noshow\\_%' OR id LIKE 'drec\\_%' OR id LIKE 'hsrec\\_%' OR COALESCE(data->>'demo','')<>'') ORDER BY data->>'giorno', id", [from]);
+    const out = []; const per = {}; let i = 0;
+    for (const r of rows) {
+      const u = to[i++ % to.length]; per[u] = (per[u] || 0) + 1; out.push({ id: r.id, a: u, aid: r.data.aid || null, giorno: r.data.giorno });
+      if (prova) continue;
+      await putDoc("task", r.id, Object.assign({}, r.data, { by: u, byPrima: from, spostatoAt: new Date().toISOString() }));
+      if (r.data.aid && assignMany) await assignMany([r.data.aid], u, "sposta-recuperi", r.data.campagna || "Generale");
+    }
+    if (!prova && b.sostituti) { const sv = await sostituti(); const ns = Object.assign({}, sv, { [from]: to, default: to }); for (const k of Object.keys(ns)) if (ns[k] === from || (Array.isArray(ns[k]) && ns[k].includes(from))) ns[k] = to; await putDoc("config", "sostituti", ns); }
+    res.json({ prova, n: out.length, per, out });
   }));
   app.post("/api/bridge/collega-noshow", auth, wrap(async (req, res) => {
     const prova = req.query.prova === "1";
