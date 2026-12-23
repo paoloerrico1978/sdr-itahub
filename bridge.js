@@ -572,6 +572,19 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
       return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
     }
+    // ?senzacamp=1: aziende senza nessuna campagna vera (solo "Generale" o nessuna assegnazione)
+    if (req.query.senzacamp) {
+      const { rows: bl } = await pool.query("SELECT DISTINCT it->>'aid' aid FROM docs, jsonb_array_elements(COALESCE(data->'items','[]'::jsonb)) it WHERE col='contatti' AND NOT deleted AND COALESCE(it->>'aid','')<>'' AND COALESCE(it->>'test','')<>'true'");
+      const { rows: as } = await pool.query("SELECT id, data->>'uid' uid FROM docs WHERE col='assegna' AND NOT deleted");
+      const camps = new Map(); for (const r of as) { const aid = r.id.split("@")[0]; const cs = (r.id.split("@")[1] || "generale").split(":")[0] || "generale"; (camps.get(aid) || camps.set(aid, []).get(aid)).push({ cs, uid: r.uid }); }
+      const { rows: cfg } = await pool.query("SELECT data FROM docs WHERE col='config' AND id='campagne' AND NOT deleted");
+      const out = { aziende: bl.length, senzaCampagna: 0, soloGenerale: 0, maiAssegnate: 0, perUtenteGenerale: {}, esempi: [] };
+      for (const { aid } of bl) { const L = camps.get(aid) || []; if (L.some(x => x.cs !== "generale")) continue; out.senzaCampagna++;
+        if (L.length) { out.soloGenerale++; for (const x of L) out.perUtenteGenerale[x.uid || "libera"] = (out.perUtenteGenerale[x.uid || "libera"] || 0) + 1; } else out.maiAssegnate++;
+        if (out.esempi.length < 10) out.esempi.push(aid); }
+      out.campagne = cfg[0] ? cfg[0].data : null;
+      return res.json(out);
+    }
     // ?residue=1: per BDR e campagna, aziende assegnate, già lavorate (almeno un evento) e residue (mai lavorate in quella vista)
     if (req.query.residue) {
       const { rows: as } = await pool.query("SELECT id, data->>'uid' uid, data->>'campagna' camp FROM docs WHERE col='assegna' AND NOT deleted AND COALESCE(data->>'uid','')<>''");
