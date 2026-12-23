@@ -582,6 +582,8 @@ function ruoliTag(c){ return ruoli(c).map(k=>'<span class="rtag r-'+k+'">'+RUOLI
 function azPrio(a){ return !!(a&&a.contacts.some(c=>isPrio(c)&&!isSopp(c.id))); }
 function prioSort(list){ return list.slice().sort((x,y)=>prioRank(y)-prioRank(x)); }
 // Stella (utente 2026-12-22): il BDR segna a mano un contatto importante; va in alto, prima dei ruoli marketing/tech
+// la stella resta quando si salva un esito o una nota (utente 23/12: "si toglie dopo le note")
+function keepStar(prev,doc){ if(prev&&prev.stella&&!("stella" in doc)){ doc.stella=true; doc.stellaAt=prev.stellaAt||""; doc.stellaBy=prev.stellaBy||null; } if(prev&&prev.soppressoAt&&!doc.soppressoAt){ doc.soppressoAt=prev.soppressoAt; doc.soppressoDa=prev.soppressoDa||null; } return doc; }
 function isStar(cid){ const s=S.stato.get(cid); return !!(s&&s.stella); }
 function prioRank(c){ return (c&&isStar(c.id)?2:0)+(c&&isPrio(c)?1:0); }
 function starBtn(c){ const on=isStar(c.id); return '<button type="button" class="starbtn'+(on?' on':'')+'" data-star="'+esc(c.id)+'" title="'+(on?'Importante: tocca per togliere la stella':'Segna come importante (va in alto)')+'" aria-label="'+(on?'Togli la stella':'Segna come importante')+'" aria-pressed="'+on+'">'+(on?'★':'☆')+'</button>'; }
@@ -1421,6 +1423,7 @@ async function saveContatto(c,tipo){
     storico.push(ev);
     const doc={cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),storico,esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso};
     if(prev.soppressoAt){ doc.soppressoAt=prev.soppressoAt; doc.soppressoDa=prev.soppressoDa||null; }
+    keepStar(prev,doc);
     if(tipo==="chiamata"){ doc.esito=fc.esito; doc.tentativi++; doc.ultimo=now; doc.by=S.uid||null; doc.richiamo=fc.esito==="ric"?fc.richiamo:""; }
     else if(!doc.ultimo){ doc.ultimo=now; doc.by=S.uid||null; }
     await ref.set(doc); S.stato.set(c.id,doc);
@@ -2906,7 +2909,7 @@ document.addEventListener("keydown",e=>{
 async function writeStato(c,ev,extra){
   const ref=S.db.collection("stato").doc(sidC(c)); const snap=await ref.get(); const prev=snap.exists?snap.data():{};
   const storico=(prev.storico||[]).slice(); storico.push(ev);
-  const doc=Object.assign({cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso},{storico},extra(prev)||{});
+  const doc=Object.assign({cid:c.id,aid:c.aid,camp:campOf(c.aid),campagna:campName(campOf(c.aid)),bucket:bucketOf(c.id),esito:prev.esito||"",tentativi:prev.tentativi||0,ultimo:prev.ultimo||"",by:prev.by||null,richiamo:prev.richiamo||"",noCamp:prev.noCamp||{},soppresso:!!prev.soppresso},{storico},extra(prev)||{}); keepStar(prev,doc);
   await ref.set(doc); S.stato.set(c.id,doc); return doc;
 }
 async function newTask(doc){ const r=S.db.collection("task").doc(); const d=Object.assign({ora:"",momento:"mattina",campagna:"",fatto:false,by:S.uid||null,creato:new Date().toISOString()},doc); if(!d.campagna&&d.aid){ const k=campOf(d.aid); if(k!=="generale") d.campagna=campName(k); } await r.set(d); S.taskOpen.set(r.id,d); return r.id; }
