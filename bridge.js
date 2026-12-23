@@ -185,6 +185,13 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       out.push(r.id); if (!prova) await putDoc("assegna", r.id, { uid, aid, camp: slot, campagna: nm.get(cs) || cs, at: new Date().toISOString(), by: "ripristino" }); }
     res.json({ prova, n: out.length, ids: out });
   }));
+  // Assegna aziende da qui: {aids, uid, campagna, rimuovi} (stessa logica di /api/assign, senza sposta)
+  app.post("/api/bridge/assegna", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const aids = (B.aids || []).map(String).filter(a => /^[A-Za-z0-9_-]{1,40}$/.test(a));
+    if (!aids.length || !B.uid) return res.status(400).json({ error: "aids e uid" });
+    await assignMany(aids, String(B.uid), "bridge", { campagna: String(B.campagna || "Generale"), rimuovi: !!B.rimuovi });
+    res.json({ ok: true, n: aids.length });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
