@@ -2398,10 +2398,10 @@ function planPanel(uid){
     const lab=k==="oltre"?"Oltre l'orario":k+"–"+m2hm(hm2m(k)+60);
     h+='<div class="plan-h"><b>'+lab+'</b><span class="muted mini">'+arr.length+' chiamate</span><div class="bar"><i class="c-int" style="width:'+Math.min(100,arr.length/PLAN.per*100)+'%"></i></div></div><div>';
     for(const x of arr){ const t=x.t; const isNow=k!=="oltre"&&hm2m(k)===curH;
-      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" data-s="'+esc(planSearch(t))+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+(t.aid?fitTag(t.aid)+(()=>{ const l=pqLine(pqOf(t.aid),"Chi sono"); return l?'<span class="pq-l">✨ '+esc(l)+'</span>':''; })():'')+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
+      h+='<a class="plan-i'+(isNow&&x===arr[0]?' now':'')+'" data-st="'+(taskStar(t)?1:0)+'" data-s="'+esc(planSearch(t))+'" href="'+esc(planHref(x.id))+'"><span class="tm'+(x.fix?' fix':'')+'">'+(x.m==null?'—':m2hm(x.m))+'</span><span class="tx">'+tipoTag(t)+(t.campagna?'<span class="camp">'+esc(t.campagna)+'</span>':'')+esc(t.testo)+planWho(t)+(t.aid?fitTag(t.aid)+(()=>{ const l=pqLine(pqOf(t.aid),"Chi sono"); return l?'<span class="pq-l">✨ '+esc(l)+'</span>':''; })():'')+'</span><span class="mini '+(t.giorno<day?'late':'muted')+'">'+(t.giorno<day?'da '+esc(fmtD(t.giorno)):(x.fix?'fissato':''))+'</span></a>'; }
     h+='</div>';
   }
-  if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" data-s="'+esc(planSearch(x.t))+'" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
+  if(nDone){ h+='<details><summary class="mini muted">'+nDone+' già fatte oggi</summary>'; for(const x of P.done) h+='<a class="plan-i done" data-st="'+(taskStar(x.t)?1:0)+'" data-s="'+esc(planSearch(x.t))+'" href="'+(x.t.aid?'#a-'+esc(x.t.aid):'#task')+'"><span class="tm">'+(x.m!=null?m2hm(x.m):'')+'</span><span class="tx">'+tipoTag(x.t)+esc(x.t.testo)+'</span><span></span></a>'; h+='</details>'; }
   return h+'</div>';
 }
 // testo cercabile di una riga del piano: task, campagna, nota, azienda, contatto, persone dell'azienda
@@ -2411,13 +2411,17 @@ function planSearch(t){
   const c=t.cid&&S.byId.get(t.cid); if(c) bits.push(nome(c),c.t,c.az,c.tel);
   return bits.filter(Boolean).join(" ").toLowerCase().slice(0,2000);
 }
+// task con la stella: il contatto del task, o per i task azienda almeno un contatto dell'azienda (utente 23/12: filtro in Oggi e Task)
+function taskStar(t){ if(!t) return false; if(t.cid) return isStar(t.cid); const a=t.aid&&S.az.get(t.aid); return !!(a&&a.contacts.some(c=>isStar(c.id))); }
 function oggiFilter(){
   const inp=$("#oggiQ"); if(!inp) return; const q=(S.oggiQ||"").trim().toLowerCase(); const words=q.split(/\s+/).filter(Boolean); let n=0;
-  app.querySelectorAll(".plan-i").forEach(el=>{ const ok=!words.length||words.every(w=>(el.dataset.s||"").includes(w)); el.hidden=!ok; if(ok) n++; });
+  const st=!!S.oggiStar; if(st) words.push("\u0000star");
+  app.querySelectorAll(".plan-i").forEach(el=>{ const ok=(!st||el.dataset.st==="1")&&words.filter(w=>w!=="\u0000star").every(w=>(el.dataset.s||"").includes(w)); el.hidden=!ok; if(ok) n++; });
   app.querySelectorAll(".plan-h").forEach(h=>{ const box=h.nextElementSibling; const any=box&&[...box.querySelectorAll(".plan-i")].some(x=>!x.hidden); h.hidden=!!words.length&&!any; if(box) box.hidden=!!words.length&&!any; });
   const d=app.querySelector(".panel details"); if(d&&words.length) d.open=true;
   app.querySelectorAll("details.sqd").forEach(x=>{ x.open=words.length?[...x.querySelectorAll(".plan-i")].some(i=>!i.hidden):!!(S.oggiOpen&&S.oggiOpen.has(x.dataset.sqd)); });
-  const r=$("#oggiQn"); if(r) r.textContent=words.length?(n?n+(n===1?" risultato":" risultati"):"nessun risultato nel piano di oggi"):"";
+  const r=$("#oggiQn"); if(r) r.textContent=words.length?(n?n+(n===1?" risultato":" risultati"):(st?"nessun task con la stella nel piano di oggi":"nessun risultato nel piano di oggi")):"";
+  const b=$("#oggiStar"); if(b){ b.classList.toggle("pri",st); b.setAttribute("aria-pressed",st); }
 }
 function planWho(t){
   if(tipoOf(t)==="azienda"&&t.aid){ const a=S.az.get(t.aid); if(!a) return ""; const p=a.contacts.filter(c=>isPrio(c)&&!isSopp(c.id)); const ks=[...new Set(p.flatMap(c=>ruoli(c)))]; return p.length?' <span class="mini muted">· '+p.length+(p.length===1?' contatto prioritario':' contatti prioritari')+'</span> '+ks.map(k=>'<span class="rtag r-'+k+'">'+RUOLI[k]+'</span>').join(""):' <span class="mini muted">· '+a.contacts.length+' contatti</span>'; }
@@ -2995,7 +2999,7 @@ function renderOggi(){
     S.oggiOpen=S.oggiOpen||new Set();
     plans='<div class="stack"><h2 style="margin:0">La squadra oggi</h2>'+teamConflicts()+(rows.length?rows.map(x=>'<details class="more sqd" data-sqd="'+esc(x.u)+'"'+(S.oggiOpen.has(x.u)?' open':'')+'><summary>'+uidSemDot(x.u)+'<b>'+esc(teamName(x.u))+'</b><span class="sp"></span><span class="mini muted">'+x.P.done.length+' fatte · '+x.P.items.length+' da fare</span></summary><div class="stack">'+planPanel(x.u)+'</div></details>').join(""):'<div class="panel muted">Nessuno ha chiamate in programma oggi.</div>')+'</div>';
   } else plans=planPanel(ow==="me"?S.uid:ow);
-  if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><span id="oggiQn" class="mini muted"></span></div>'+plans;
+  if(S.uid) h+='<div class="oggiq"><input type="search" id="oggiQ" placeholder="🔎 Cerca nel piano di oggi: azienda, contatto, campagna, nota…" value="'+esc(S.oggiQ||"")+'" aria-label="Cerca nel piano di oggi"><button type="button" class="btn mini'+(S.oggiStar?' pri':'')+'" id="oggiStar" aria-pressed="'+!!S.oggiStar+'" title="Mostra solo i task dei contatti con la stella">⭐ Solo stella</button><span id="oggiQn" class="mini muted"></span></div>'+plans;
   h+='<div class="pager">'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+'<a class="btn" href="#task">Tutti i task</a></div>';
   h+='</div>';
   app.innerHTML=h;
@@ -3006,6 +3010,7 @@ function renderOggi(){
   app.querySelectorAll("details.sqd").forEach(d=>d.addEventListener("toggle",()=>{ if(S.oggiQ&&S.oggiQ.trim()) return; const u=d.dataset.sqd; if(d.open) S.oggiOpen.add(u); else S.oggiOpen.delete(u); }));
   const ows=$("#oggiWho"); if(ows){ ows.value=ow; ows.addEventListener("change",()=>{ S.oggiWho=ows.value; renderOggi(); }); }
   const oq=$("#oggiQ"); if(oq){ oq.addEventListener("input",()=>{ S.oggiQ=oq.value; oggiFilter(); }); oggiFilter(); }
+  const osb=$("#oggiStar"); if(osb) osb.addEventListener("click",()=>{ S.oggiStar=!S.oggiStar; oggiFilter(); });
   wireTasks(null);
 }
 
@@ -3324,18 +3329,19 @@ function renderTaskPage(){
     &&(F.st==="all"||(F.st==="done"?t.fatto:!t.fatto))
     &&(!F.camp||(F.camp==="_"?!t.campagna:t.campagna===F.camp))
     &&(!F.day||t.giorno===F.day)
+    &&(!F.star||taskStar(t))
     &&(!q||hay(t).includes(q)));
   resolveNames(list.flatMap(x=>[x[1].by,x[1].assegnatoDa]).filter(Boolean));
   sortTasks(list);
   const nOpen=dialQueue().length;
   let h='<div class="stack"><div class="toolbar"><h1>Tutti i task</h1><span class="sp"></span>'+(S.canWrite?'<button class="btn" data-newtask>+ Nuovo task</button>':'')+(nOpen?'<a class="btn pri" href="#lavora">▶ Inizia a chiamare ('+nOpen+')</a>':'')+'</div>';
-  h+='<div class="panel"><div class="tfil"><input type="search" id="fQ" placeholder="Cerca per motivazione, contatto, azienda…" aria-label="Cerca nei task"><input type="date" id="fDay" aria-label="Giorno"><select id="fSt" aria-label="Stato"><option value="open">Da fare</option><option value="done">Fatti (ultimi 7 gg)</option><option value="all">Tutti</option></select><select id="fWho" aria-label="Di chi"><option value="mine">I miei task</option><option value="all">Di tutti</option>'+(S.isOwner?(S.team||[]).filter(t=>t.active&&t.id!==S.uid).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join(""):'')+'</select><select id="fCamp" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'<option value="_">Senza campagna</option></select><button class="btn mini" id="fReset">Azzera</button></div></div>';
+  h+='<div class="panel"><div class="tfil"><input type="search" id="fQ" placeholder="Cerca per motivazione, contatto, azienda…" aria-label="Cerca nei task"><input type="date" id="fDay" aria-label="Giorno"><label class="chk"><input type="checkbox" id="fStar"'+(F.star?' checked':'')+'> ⭐ Solo stella</label><select id="fSt" aria-label="Stato"><option value="open">Da fare</option><option value="done">Fatti (ultimi 7 gg)</option><option value="all">Tutti</option></select><select id="fWho" aria-label="Di chi"><option value="mine">I miei task</option><option value="all">Di tutti</option>'+(S.isOwner?(S.team||[]).filter(t=>t.active&&t.id!==S.uid).map(t=>'<option value="'+esc(t.id)+'">Di '+esc(teamName(t.id))+'</option>').join(""):'')+'</select><select id="fCamp" aria-label="Campagna"><option value="">Tutte le campagne</option>'+campagne().map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'<option value="_">Senza campagna</option></select><button class="btn mini" id="fReset">Azzera</button></div></div>';
   const groups=new Map();
   for(const x of list){ const t=x[1]; const k=!t.fatto&&t.giorno<day?"late":t.giorno; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(x); }
   const keys=[...groups.keys()].sort((a,b)=>a==="late"?-1:b==="late"?1:a.localeCompare(b));
   if(!list.length) h+='<div class="panel muted">Nessun task trovato con questi filtri.</div>';
   // giorni chiusi: si vede solo il giorno con il numero di task, un click apre la lista (con una ricerca attiva si aprono tutti)
-  const OPEN=S.tDayOpen||(S.tDayOpen=new Set()); const searching=!!((F.q||"").trim()||F.day);
+  const OPEN=S.tDayOpen||(S.tDayOpen=new Set()); const searching=!!((F.q||"").trim()||F.day||F.star);
   if(keys.length>1) h+='<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn mini" id="tdAll">Apri tutti</button><button class="btn mini" id="tdNone">Chiudi tutti</button></div>';
   let shown=0;
   for(const k of keys){
@@ -3350,13 +3356,14 @@ function renderTaskPage(){
   h+='</div>';
   app.innerHTML=h;
   $("#fWho").value=F.who; $("#fCamp").value=F.camp; $("#fSt").value=F.st; $("#fDay").value=F.day||""; $("#fQ").value=F.q||"";
-  fBar($(".tfil").parentElement,[["#fQ",""],["#fDay",""],["#fSt","open"],["#fWho",S.isOwner?"all":"mine"],["#fCamp",""]],()=>{ Object.assign(F,{q:"",day:"",st:"open",who:S.isOwner?"all":"mine",camp:""}); renderTaskPage(); });
+  fBar($(".tfil").parentElement,[["#fQ",""],["#fDay",""],["#fSt","open"],["#fWho",S.isOwner?"all":"mine"],["#fCamp",""]],()=>{ Object.assign(F,{q:"",day:"",st:"open",who:S.isOwner?"all":"mine",camp:"",star:false}); renderTaskPage(); });
   $("#fWho").addEventListener("change",e=>{F.who=e.target.value;renderTaskPage();});
   $("#fCamp").addEventListener("change",e=>{F.camp=e.target.value;renderTaskPage();});
   $("#fSt").addEventListener("change",e=>{F.st=e.target.value;renderTaskPage();});
   $("#fDay").addEventListener("change",e=>{F.day=e.target.value;renderTaskPage();});
+  $("#fStar").addEventListener("change",e=>{F.star=e.target.checked;renderTaskPage();});
   let qt; $("#fQ").addEventListener("input",e=>{ F.q=e.target.value; clearTimeout(qt); qt=setTimeout(()=>{ renderTaskPage(); const i=$("#fQ"); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },250); });
-  $("#fReset").addEventListener("click",()=>{ Object.assign(F,{who:S.isOwner?"all":"mine",camp:"",st:"open",q:"",day:""}); renderTaskPage(); });
+  $("#fReset").addEventListener("click",()=>{ Object.assign(F,{who:S.isOwner?"all":"mine",camp:"",st:"open",q:"",day:"",star:false}); renderTaskPage(); });
   app.querySelectorAll("[data-tday]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.tday; if(S.tDayOpen.has(k)) S.tDayOpen.delete(k); else S.tDayOpen.add(k); renderTaskPage(); }));
   const ta=$("#tdAll"); if(ta) ta.addEventListener("click",()=>{ keys.forEach(k=>S.tDayOpen.add(k)); renderTaskPage(); });
   const tn=$("#tdNone"); if(tn) tn.addEventListener("click",()=>{ S.tDayOpen.clear(); renderTaskPage(); });
