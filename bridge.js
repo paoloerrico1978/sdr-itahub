@@ -581,7 +581,15 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const out = { aziende: bl.length, senzaCampagna: 0, soloGenerale: 0, maiAssegnate: 0, perUtenteGenerale: {}, esempi: [] };
       for (const { aid } of bl) { const L = camps.get(aid) || []; if (L.some(x => x.cs !== "generale")) continue; out.senzaCampagna++;
         if (L.length) { out.soloGenerale++; for (const x of L) out.perUtenteGenerale[x.uid || "libera"] = (out.perUtenteGenerale[x.uid || "libera"] || 0) + 1; } else out.maiAssegnate++;
-        if (out.esempi.length < 10) out.esempi.push(aid); }
+        out.esempi.push(aid); }
+      if (req.query.dett) { const set = new Set(out.esempi);
+        const { rows: it } = await pool.query("SELECT DISTINCT ON (it->>'aid') it->>'aid' aid, it->>'az' az, it->>'fonte' fonte, it->>'da' da, it->>'creato' creato, it->>'imp' imp, it->>'lista' lista, it->>'file' file, it->>'set' sett, id blk FROM docs, jsonb_array_elements(COALESCE(data->'items','[]'::jsonb)) it WHERE col='contatti' AND NOT deleted AND it->>'aid' = ANY($1)", [[...set]]);
+        const asd = new Map(as.filter(r => set.has(r.id.split("@")[0])).map(r => [r.id.split("@")[0], r]));
+        const { rows: ad } = await pool.query("SELECT id, data FROM docs WHERE col='assegna' AND NOT deleted AND split_part(id,'@',1) = ANY($1)", [[...set]]);
+        const { rows: dm } = await pool.query("SELECT data->>'aid' aid, data->>'azienda' az, data->>'stato' st FROM docs WHERE col='demo' AND NOT deleted AND data->>'aid' = ANY($1)", [[...set]]);
+        const { rows: tk } = await pool.query("SELECT data->>'aid' aid, id FROM docs WHERE col='task' AND NOT deleted AND data->>'aid' = ANY($1)", [[...set]]);
+        out.dett = it.map(r => ({ ...r, assegna: ad.filter(x => x.id.startsWith(r.aid + "@") || x.id === r.aid).map(x => ({ id: x.id, by: x.data.by, at: x.data.at, uid: x.data.uid })), demo: dm.filter(x => x.aid === r.aid).map(x => x.st), task: tk.filter(x => x.aid === r.aid).map(x => x.id.slice(0, 22)) }));
+      }
       out.campagne = cfg[0] ? cfg[0].data : null;
       return res.json(out);
     }
