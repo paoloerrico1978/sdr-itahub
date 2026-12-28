@@ -2269,6 +2269,7 @@ async function planTasks(aids,day){
 const hm2m=s=>{ const [h,m]=String(s).split(":"); return (+h)*60+(+m||0); };
 const m2hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 // Priorità dentro la coda: in ritardo, no show e task degli AE, richiami, poi aziende con marketing/comunicazione/tech
+function isNoTel(t){ return /\b(e-?mail|mail|linkedin|linked in)\b/i.test(String(t.testo||"")); }
 function planRank(t,id){
   const day=today(); const k=tipoOf(t); let r=t.giorno<day?0:(t.daIeri?6:10);
   if(isRecTask(id||"",t)) return -20+(t.giorno<day?0:1); // rifissare le demo: sempre per primi (utente 22/12)
@@ -2290,7 +2291,11 @@ function dayPlan(uid){
   const fixed=open.filter(([id,t])=>t.ora).sort((a,b)=>a[1].ora.localeCompare(b[1].ora));
   for(const [id,t] of fixed){ const m=hm2m(t.ora); let at=slots.find(x=>x>=m-step/2&&!used.has(x)); if(at==null) at=Math.max(m,0); else used.add(at); out.push({id,t,m:at,fix:true,late:m<nowM-step}); }
   // 2) gli altri riempiono i posti liberi: mattina prima, pomeriggio dopo le 14
-  const flex=open.filter(([id,t])=>!t.ora).sort((a,b)=>planRank(a[1],a[0])-planRank(b[1],b[0])||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
+  // attività non al telefono (Mail / LinkedIn nel titolo): dalle 17:30 alle 18:00 (utente 28/12)
+  const noTel=open.filter(([id,t])=>!t.ora&&isNoTel(t)).sort((a,b)=>planRank(a[1],a[0])-planRank(b[1],b[0]));
+  const late=slots.filter(x=>x>=hm2m("17:30")&&!used.has(x));
+  noTel.forEach(([id,t],i)=>{ const m=i<late.length?late[i]:Math.max(hm2m("17:30"),nowM); if(i<late.length) used.add(m); out.push({id,t,m}); });
+  const flex=open.filter(([id,t])=>!t.ora&&!isNoTel(t)).sort((a,b)=>planRank(a[1],a[0])-planRank(b[1],b[0])||(a[1].testo||"").localeCompare(b[1].testo||"","it"));
   const pm=hm2m(PLAN.slots[1][0]);
   const free=slots.filter(x=>!used.has(x));
   const amQ=flex.filter(([id,t])=>isRecTask(id,t)||momentoOf(t)!=="pomeriggio"), pmQ=flex.filter(([id,t])=>!isRecTask(id,t)&&momentoOf(t)==="pomeriggio");
