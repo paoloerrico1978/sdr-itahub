@@ -213,6 +213,29 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     res.json({ prova, n: out.length, out, backup: prova ? rows : undefined });
   }));
+  // Cede N aziende MAI lavorate (nessuno storico su nessuna vista dell'azienda e dei suoi contatti) da un BDR a un altro su una campagna:
+  // {from, to, campagna, n, prova}. Toglie solo a "from", passa i suoi task aperti di quelle aziende.
+  app.post("/api/bridge/cedi", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const prova = req.query.prova === "1"; const from = String(B.from || ""), to = String(B.to || ""); const campagna = String(B.campagna || ""); const n = Math.min(500, parseInt(B.n, 10) || 0);
+    const cs = campagna.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (!from || !to || !cs || !n) return res.status(400).json({ error: "from, to, campagna, n" });
+    const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE $1", ["%@" + cs + ":" + from]);
+    const { rows: alt } = await pool.query("SELECT split_part(id,'@',1) aid, count(*)::int k FROM docs WHERE col='assegna' AND NOT deleted GROUP BY 1");
+    const nAss = new Map(alt.map(r => [r.aid, r.k]));
+    const { rows: w1 } = await pool.query("SELECT DISTINCT split_part(id,'@',1) aid FROM docs WHERE col='aziende' AND NOT deleted AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
+    const { rows: w2 } = await pool.query("SELECT DISTINCT data->>'aid' aid FROM docs WHERE col='stato' AND NOT deleted AND (jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0 OR COALESCE(data->>'esito','')<>'')");
+    const lav = new Set(w1.map(r => r.aid).concat(w2.map(r => r.aid)));
+    let cand = as.map(r => r.id.split("@")[0]).filter(a => !lav.has(a));
+    cand.sort((x, y) => (nAss.get(x) || 0) - (nAss.get(y) || 0) || x.localeCompare(y, undefined, { numeric: true }));
+    const pick = cand.slice(0, n); let nt = 0;
+    if (!prova && pick.length) {
+      await assignMany(pick, to, "bridge", { campagna });
+      await assignMany(pick, from, "bridge", { campagna, rimuovi: true });
+      const { rows: tk } = await pool.query("SELECT id,data FROM docs WHERE col='task' AND NOT deleted AND data->>'by'=$1 AND data->>'aid' = ANY($2) AND COALESCE(data->>'fatto','false')<>'true'", [from, pick]);
+      for (const t of tk) { await putDoc("task", t.id, Object.assign({}, t.data, { by: to, byPrima: from })); nt++; }
+    }
+    res.json({ prova, disponibili: cand.length, spostate: pick.length, task: nt, aids: pick });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
