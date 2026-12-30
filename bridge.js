@@ -222,9 +222,12 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted AND id LIKE $1", ["%@" + cs + ":" + from]);
     const { rows: alt } = await pool.query("SELECT split_part(id,'@',1) aid, count(*)::int k FROM docs WHERE col='assegna' AND NOT deleted GROUP BY 1");
     const nAss = new Map(alt.map(r => [r.aid, r.k]));
-    const { rows: w1 } = await pool.query("SELECT DISTINCT split_part(id,'@',1) aid FROM docs WHERE col='aziende' AND NOT deleted AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
-    const { rows: w2 } = await pool.query("SELECT DISTINCT data->>'aid' aid FROM docs WHERE col='stato' AND NOT deleted AND (jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0 OR COALESCE(data->>'esito','')<>'')");
-    const lav = new Set(w1.map(r => r.aid).concat(w2.map(r => r.aid)));
+    // ignora: lavoro di questi BDR non conta (es. ridare a Francesca le aziende che aveva toccato solo lei)
+    const ign = new Set((B.ignora || []).map(String));
+    const { rows: w } = await pool.query("SELECT col, id, data->>'aid' aid, data->'storico' st, data->>'esito' es, data->>'by' by FROM docs WHERE col IN ('aziende','stato') AND NOT deleted AND (jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0 OR COALESCE(data->>'esito','')<>'')");
+    const lav = new Set();
+    for (const r of w) { const aid = r.col === "aziende" ? r.id.split("@")[0] : r.aid; const st = Array.isArray(r.st) ? r.st : [];
+      if (st.some(e => !ign.has(String(e.by || ""))) || (!st.length && r.es && !ign.has(String(r.by || "")))) lav.add(aid); }
     let cand = as.map(r => r.id.split("@")[0]).filter(a => !lav.has(a));
     cand.sort((x, y) => (nAss.get(x) || 0) - (nAss.get(y) || 0) || x.localeCompare(y, undefined, { numeric: true }));
     const pick = cand.slice(0, n); let nt = 0;
