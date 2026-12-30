@@ -207,7 +207,7 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const newer = b && String(b.ultimo || "") > String(a.ultimo || "") ? b : a;
       const doc = Object.assign({}, a, b || {}, { storico, camp: to }, { esito: newer.esito || (b && b.esito) || a.esito || "", richiamo: newer.richiamo || "", ultimo: newer.ultimo || a.ultimo || "", by: newer.by || a.by || null, tentativi: (a.tentativi || 0) + (b ? (b.tentativi || 0) : 0) });
       if (a.stella || (b && b.stella)) doc.stella = true;
-      if (a.campagna && b && b.campagna) doc.campagna = b.campagna;
+      if (b && b.campagna) doc.campagna = b.campagna; else if (B.campagna) doc.campagna = String(B.campagna);
       out.push({ col: r.col, da: r.id, a: nid, eventi: storico.length, esito: doc.esito, esisteva: !!b });
       if (!prova) { await putDoc(r.col, nid, doc); await pool.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND id=$2", [r.col, r.id]); }
     }
