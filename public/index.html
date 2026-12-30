@@ -967,7 +967,7 @@ function ricNote(c){
   const lab=ev=>ev.tipo==="email"?(isLiEv(ev)?'💬 Messaggio LinkedIn':'✉️ Email inviata'):ev.tipo==="tnota"?'📝 Task'+(ev.testo?': '+String(ev.testo).slice(0,60):'')+(ev.fatto?' (fatto)':''):ev.esito?'📞 '+labC(ev.esito):'🗒 Nota';
   let h='<details class="ricdet"><summary>Storico del contatto · '+evs.length+(evs.length===1?' attività':' attività')+(quando?' · prossimo: <b>'+esc(quando)+'</b>':'')+'</summary><div class="ricbody">';
   if(aperti.length) h+='<p class="tnota mini"><b>Task aperti:</b> '+aperti.map(([id,t])=>esc((t.testo||LT[tipoOf(t)]||"task")+' · '+fmtD(t.giorno)+(t.ora?' '+t.ora:''))).join(' · ')+'</p>';
-  for(const ev of evs.slice(0,15)) h+='<p class="tnota mini"><span class="muted">'+esc(ev.at?(String(ev.at).length>10?fmtDT(ev.at):fmtD(ev.at)):'')+(ev.imp?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+'</span> · <b>'+esc(lab(ev))+'</b>'+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+(ev.nota?'<br>'+esc(String(ev.nota).replace(/\s*\n\s*/g," ")):'')+'</p>';
+  for(const ev of evs.slice(0,15)) h+='<p class="tnota mini"><span class="muted">'+esc(ev.at?(String(ev.at).length>10?fmtDT(ev.at):fmtD(ev.at)):'')+(ev.imp&&!ev.copia?' · dal file importato':ev.by?' · '+esc(who(ev.by)):'')+'</span> · <b>'+esc(lab(ev))+'</b>'+(ev.richiamo?' → '+esc(fmtD(ev.richiamo))+(ev.richiamoOra?' '+esc(ev.richiamoOra):''):'')+(ev.nota?'<br>'+esc(String(ev.nota).replace(/\s*\n\s*/g," ")):'')+'</p>';
   if(evs.length>15) h+='<p class="mini"><a href="#c-'+esc(c.id)+'">Vedi tutto lo storico ('+evs.length+')</a></p>';
   return h+'</div></details>';
 }
@@ -1028,7 +1028,7 @@ function notesForAz(a){
 // ---------- storico ----------
 // chi ha fatto cosa: per gli admin un tag col nome del BDR (e la campagna), per i BDR "tu"/"collega"
 function byTag(ev){
-  if(!S.isOwner) return esc(who(ev.by))+(ev.imp?' · dal file':'');
+  if(!S.isOwner) return esc(who(ev.by))+(ev.imp&&!ev.copia?' · dal file':'');
   return '<span class="own'+(ev.by===S.uid?' me':'')+'">👤 '+esc(ev.by?whoFull(ev.by):"—")+'</span>'+(ev._camp?' <span class="camp">'+esc(campName(ev._camp))+'</span>':'')+(ev.imp?' <span class="muted">dal file</span>':'');
 }
 // admin: lo storico di tutte le viste (campagne e BDR) di un contatto o di un'azienda, insieme
@@ -1036,9 +1036,9 @@ const STORICO_DA=["u7"]; // BDR i cui vecchi esiti e note restano visibili a chi
 function storicoAll(raw,base,fallback){
   // il BDR vede il proprio lavoro e, sulle aziende passate a lui, quello di Francesca (utente 22/12: solo le sue, non di tutti i colleghi)
   if(!S.isOwner){ const c=S.byId.get(base); const aid=c?c.aid:base; if(!(S.assignAll.get(aid)||[]).some(x=>x.uid===S.uid)) return fallback||[];
-    const own=(fallback||[]).slice(); for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; for(const e of (d.storico||[])) if(STORICO_DA.includes(e.by)&&!own.includes(e)) own.push(Object.assign({},e)); }
+    const own=(fallback||[]).slice(); for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const key=e=>e.at+"|"+e.by+"|"+(e.tipo||""); const have=new Set(own.map(key)); for(const e of (d.storico||[])) if(STORICO_DA.includes(e.by)&&!have.has(key(e))){ have.add(key(e)); own.push(Object.assign({},e)); } }
     own.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(own.map(e=>e.by).filter(Boolean)); return own; }
-  const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) out.push(Object.assign({},e,{_camp:k})); }
+  const out=[]; for(const [id,d] of raw){ if(!d||(id!==base&&!id.startsWith(base+"@"))) continue; const k=id.split("@")[1]||""; for(const e of (d.storico||[])) if(!e.copia) out.push(Object.assign({},e,{_camp:k})); } // copia = esiti di Francesca copiati al nuovo BDR (l'admin vede già l'originale)
   out.sort((a,b)=>String(a.at).localeCompare(String(b.at))); resolveNames(out.map(e=>e.by).filter(Boolean)); return out;
 }
 function timeline(list,labFn,tl){

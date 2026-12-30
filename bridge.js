@@ -239,6 +239,38 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     }
     res.json({ prova, disponibili: cand.length, spostate: pick.length, task: nt, aids: pick });
   }));
+  // Copia il lavoro di un BDR (from) nelle viste di chi ha preso le sue aziende (utente 30/12, Francesca -> Denise/Filippo).
+  // Eventi copiati con copia:from e imp:true (fuori da statistiche e Attio). Esito del nuovo BDR tenuto se più recente. ?prova=1
+  app.post("/api/bridge/copia-vista", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const prova = req.query.prova === "1"; const from = String(B.from || ""); if (!from) return res.status(400).json({ error: "from" });
+    const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted"); const ass = new Set(as.map(r => r.id));
+    const per = new Map(); for (const id of ass) { const [aid, slot] = id.split("@"); if (slot) (per.get(aid) || per.set(aid, []).get(aid)).push(slot); }
+    const { rows: src } = await pool.query("SELECT col,id,data FROM docs WHERE col IN ('aziende','stato') AND NOT deleted AND id LIKE $1 AND (jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0 OR COALESCE(data->>'esito','')<>'')", ["%:" + from]);
+    const out = []; const backup = [];
+    for (const r of src) {
+      const base = r.id.split("@")[0], slot = r.id.split("@")[1], cs = slot.split(":")[0]; const aid = r.col === "aziende" ? base : r.data.aid; if (!aid) continue;
+      if (ass.has(aid + "@" + slot)) continue; // l'azienda è ancora sua
+      const targets = (per.get(aid) || []).filter(x => x.split(":")[0] === cs && x.split(":")[1] !== from);
+      const a = r.data; const evs = (a.storico || []).filter(e => !e.copia);
+      for (const t of targets) {
+        const nid = base + "@" + t; const cur = (await pool.query("SELECT data FROM docs WHERE col=$1 AND id=$2 AND NOT deleted", [r.col, nid])).rows[0]; const b = cur ? cur.data : null;
+        const old = b ? (b.storico || []) : []; const key = e => e.at + "|" + e.by + "|" + (e.tipo || "");
+        const have = new Set(old.map(key)); const add = evs.filter(e => !have.has(key(e))).map(e => Object.assign({}, e, { copia: from, imp: true }));
+        if (!add.length && b && (b.esito || !a.esito)) continue;
+        const own = b && b.esito && String(b.ultimo || "") >= String(a.ultimo || "");
+        const doc = Object.assign({}, a, b || {}, { storico: old.concat(add).sort((x, y) => String(x.at).localeCompare(String(y.at))), camp: t, copiaDa: from });
+        delete doc.stella; if (b && b.stella) { doc.stella = true; doc.stellaAt = b.stellaAt; doc.stellaBy = b.stellaBy; }
+        if (!own) { for (const f of ["esito", "richiamo", "richiamoOra", "chiusura", "noCamp"]) if (a[f] !== undefined) doc[f] = a[f]; doc.ultimo = a.ultimo || doc.ultimo || ""; doc.by = a.by || doc.by || null; if (a.soppresso) { doc.soppresso = true; doc.soppressoAt = a.soppressoAt; doc.soppressoDa = a.soppressoDa; } }
+        doc.tentativi = Math.max(a.tentativi || 0, b ? (b.tentativi || 0) : 0);
+        if (b && b.campagna) doc.campagna = b.campagna;
+        out.push({ col: r.col, da: r.id, a: nid, eventi: add.length, esito: doc.esito || "", tenutoSuo: !!own, esisteva: !!b });
+        if (b) backup.push({ col: r.col, id: nid, data: b });
+        if (!prova) await putDoc(r.col, nid, doc);
+      }
+    }
+    const per2 = {}; for (const x of out) { const u = x.a.split(":").pop(); const k = u + " " + x.col; per2[k] = (per2[k] || 0) + 1; }
+    res.json({ prova, n: out.length, per: per2, tenutiSuoi: out.filter(x => x.tenutoSuo).length, esempi: out.slice(0, 15), backup: prova ? backup : undefined });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
