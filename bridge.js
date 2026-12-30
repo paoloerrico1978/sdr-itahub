@@ -626,6 +626,21 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
       return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
     }
+    // ?viste=1: lavoro rimasto in viste campagna:BDR che il BDR non vede più
+    // A = stesso BDR, azienda ancora sua ma su un'altra campagna (caso Marmi); B = azienda passata ad altri BDR (il nuovo non vede quel lavoro)
+    if (req.query.viste) {
+      const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted");
+      const ass = new Set(as.map(r => r.id)); const per = new Map();
+      for (const id of ass) { const [aid, slot] = id.split("@"); if (!slot) continue; (per.get(aid) || per.set(aid, []).get(aid)).push(slot); }
+      const { rows: w } = await pool.query("SELECT col, id, data->>'aid' aid, data->'storico' st FROM docs WHERE col IN ('aziende','stato') AND NOT deleted AND id LIKE '%@%:%' AND jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) > 0");
+      const A = {}, Bm = {};
+      for (const r of w) { const slot = r.id.split("@")[1]; const [cs, uid] = slot.split(":"); const aid = r.col === "aziende" ? r.id.split("@")[0] : r.aid; if (!aid || !uid) continue;
+        if (ass.has(aid + "@" + slot)) continue; const mie = (per.get(aid) || []).filter(x => x.endsWith(":" + uid)); const ev = (r.st || []).filter(e => e.by === uid).length; if (!ev) continue;
+        if (mie.length) { const k = aid + "|" + slot + "→" + mie.join(","); A[k] = (A[k] || 0) + ev; }
+        else { const ora = (per.get(aid) || []).filter(x => x.split(":")[0] === cs).map(x => x.split(":")[1]); const k = uid + "→" + (ora.join("+") || "nessuno") + " · " + cs; (Bm[k] = Bm[k] || new Set()).add(aid); } }
+      const Bo = {}; for (const k of Object.keys(Bm)) Bo[k] = Bm[k].size;
+      return res.json({ A, B: Bo });
+    }
     // ?senzacamp=1: aziende senza nessuna campagna vera (solo "Generale" o nessuna assegnazione)
     if (req.query.senzacamp) {
       const { rows: bl } = await pool.query("SELECT DISTINCT it->>'aid' aid FROM docs, jsonb_array_elements(COALESCE(data->'items','[]'::jsonb)) it WHERE col='contatti' AND NOT deleted AND COALESCE(it->>'aid','')<>'' AND COALESCE(it->>'test','')<>'true'");
