@@ -192,6 +192,27 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
     await assignMany(aids, String(B.uid), "bridge", { campagna: String(B.campagna || "Generale"), rimuovi: !!B.rimuovi });
     res.json({ ok: true, n: aids.length });
   }));
+  // Unisce lo stato di una vista campagna in un'altra (es. generale:u5 -> signitic:u5) quando si cambia campagna a un'azienda:
+  // {aids, from, to, prova}. Storico unito e ordinato, esito/richiamo dalla vista più recente, la vista vecchia viene tolta.
+  app.post("/api/bridge/slot-unisci", auth, wrap(async (req, res) => {
+    const B = req.body || {}; const prova = req.query.prova === "1"; const aids = (B.aids || []).map(String); const from = String(B.from || ""), to = String(B.to || "");
+    if (!aids.length || !from || !to || from === to) return res.status(400).json({ error: "aids, from, to" });
+    const { rows } = await pool.query("SELECT col,id,data FROM docs WHERE NOT deleted AND col IN ('aziende','stato') AND split_part(id,'@',2)=$1 AND (split_part(id,'@',1) = ANY($2) OR data->>'aid' = ANY($2))", [from, aids]);
+    const out = [];
+    for (const r of rows) {
+      const base = r.id.split("@")[0], nid = base + "@" + to;
+      const cur = (await pool.query("SELECT data FROM docs WHERE col=$1 AND id=$2 AND NOT deleted", [r.col, nid])).rows[0];
+      const a = r.data, b = cur ? cur.data : null;
+      const storico = ((a.storico || []).concat(b ? (b.storico || []) : [])).sort((x, y) => String(x.at).localeCompare(String(y.at)));
+      const newer = b && String(b.ultimo || "") > String(a.ultimo || "") ? b : a;
+      const doc = Object.assign({}, a, b || {}, { storico, camp: to }, { esito: newer.esito || (b && b.esito) || a.esito || "", richiamo: newer.richiamo || "", ultimo: newer.ultimo || a.ultimo || "", by: newer.by || a.by || null, tentativi: (a.tentativi || 0) + (b ? (b.tentativi || 0) : 0) });
+      if (a.stella || (b && b.stella)) doc.stella = true;
+      if (a.campagna && b && b.campagna) doc.campagna = b.campagna;
+      out.push({ col: r.col, da: r.id, a: nid, eventi: storico.length, esito: doc.esito, esisteva: !!b });
+      if (!prova) { await putDoc(r.col, nid, doc); await pool.query("UPDATE docs SET deleted=true, data='{}'::jsonb, seq=nextval('docs_seq'), updated_at=now() WHERE col=$1 AND id=$2", [r.col, r.id]); }
+    }
+    res.json({ prova, n: out.length, out, backup: prova ? rows : undefined });
+  }));
   // Elementi della coda verso Attio da non ritentare più: {ids:[...]} -> status skipped
   app.post("/api/bridge/coda-salta", auth, wrap(async (req, res) => {
     const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(Number).filter(Boolean);
