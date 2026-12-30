@@ -658,6 +658,20 @@ module.exports = function bridge({ app, pool, putDoc, wrap, romeToISO, ensureAzC
       const ponte = []; for (const r of ev) for (const e of (r.data.storico || [])) if (e.esito === "demo" && e.at && Date.now() - Date.parse(e.at) < gg * 864e5) ponte.push({ id: r.id, at: e.at, by: e.by, imp: !!e.imp, nota_len: (e.nota || "").length });
       return res.json({ perTipo: k, demoInviate: dm, demoInPonte: ponte.sort((a, b) => b.at.localeCompare(a.at)) });
     }
+    // ?cerca=email1,email2: contatto, azienda, demo, task e ultimo stato per ogni email
+    if (req.query.cerca) {
+      const ems = String(req.query.cerca).toLowerCase().split(",").map(x => x.trim()).filter(Boolean).slice(0, 30); const out = {};
+      for (const em of ems) {
+        const { rows: c } = await pool.query("SELECT it->>'id' id, it->>'aid' aid, it->>'az' az, it->>'n' n, it->>'c' c FROM docs, jsonb_array_elements(COALESCE(data->'items','[]'::jsonb)) it WHERE col='contatti' AND NOT deleted AND lower(it->>'em')=$1", [em]);
+        const dom = em.split("@")[1] || "";
+        const { rows: dm } = await pool.query("SELECT id, data->>'azienda' az, data->>'stato' st, data->>'meeting' m, data->>'meetingAt' mat, data->>'sdr' sdr, data->>'ae' ae, data->>'ae_nome' aen, data->>'person_email' pe, data->>'dominio' dom FROM docs WHERE col='demo' AND NOT deleted AND (lower(data->>'person_email')=$1 OR lower(COALESCE(data->>'dominio',''))=$2 OR data->>'aid' = ANY($3))", [em, dom, c.map(x => x.aid)]);
+        const { rows: tk } = await pool.query("SELECT id, data->>'by' by, data->>'fatto' f, data->>'giorno' g, data->>'ora' o, data->>'testo' t FROM docs WHERE col='task' AND NOT deleted AND (data->>'cid' = ANY($1) OR data->>'aid' = ANY($2)) AND (COALESCE(data->>'fatto','false')<>'true' OR data->>'giorno' >= '2026-12-20') ORDER BY data->>'giorno'", [c.map(x => x.id), c.map(x => x.aid)]);
+        const { rows: st } = await pool.query("SELECT id, data->>'esito' e, data->>'richiamo' r, jsonb_array_length(COALESCE(data->'storico','[]'::jsonb)) n, (data->'storico'->-1)->>'nota' ult, (data->'storico'->-1)->>'at' ultAt FROM docs WHERE col='stato' AND NOT deleted AND split_part(id,'@',1) = ANY($1)", [c.map(x => x.id)]);
+        const { rows: as } = await pool.query("SELECT id FROM docs WHERE col='assegna' AND NOT deleted AND split_part(id,'@',1) = ANY($1)", [c.map(x => x.aid)]);
+        out[em] = { contatti: c, assegna: as.map(r => r.id), stato: st, demo: dm, task: tk };
+      }
+      return res.json(out);
+    }
     // ?viste=1: lavoro rimasto in viste campagna:BDR che il BDR non vede più
     // A = stesso BDR, azienda ancora sua ma su un'altra campagna (caso Marmi); B = azienda passata ad altri BDR (il nuovo non vede quel lavoro)
     if (req.query.viste) {
